@@ -301,6 +301,22 @@ fn dark_mode() -> bool {
     .unwrap_or(true)
 }
 
+/// Windows-Akzentfarbe: Explorer-Accent (ABGR) bevorzugt, sonst DWM-Tint (ARGB).
+fn accent_color() -> Option<String> {
+    if let Some(v) = reg_value(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent",
+        "AccentColorMenu",
+    ) {
+        if let Ok(n) = u32::from_str_radix(v.trim_start_matches("0x"), 16) {
+            // 0xAABBGGRR
+            return Some(format!("#{:02x}{:02x}{:02x}", n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff));
+        }
+    }
+    let v = reg_value(r"HKCU\Software\Microsoft\Windows\DWM", "ColorizationColor")?;
+    let n = u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()?;
+    Some(format!("#{:02x}{:02x}{:02x}", (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff))
+}
+
 
 /// Setzt ein DWM-Window-Attribut (u32-Wert) über dwmapi.
 #[cfg(windows)]
@@ -1480,9 +1496,8 @@ fn main() -> wry::Result<()> {
     }
     extensions::prepare(&ext_dir);
 
-    // Marken-Akzent (Glassea) statt OS-Akzent – passt zum Icon (Cyan/Blau).
-    // Später als Einstellung ausbaubar.
-    let accent = "#5ad1ff".to_string();
+    // Windows-Akzentfarbe als Theme-Tint für Fenster und UI – der Browser gehört dem Nutzer.
+    let accent = accent_color().unwrap_or_else(|| "#60cdff".into());
 
     // Start-Panel lebt im Binary (with_html).
     let mut start_html = firefox::start_page(None, "", &accent);
