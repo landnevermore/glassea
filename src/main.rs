@@ -123,19 +123,56 @@ document.addEventListener('mousemove', (e) => {
     close();
     const dark = !matchMedia('(prefers-color-scheme: light)').matches;
     const box = document.createElement('div');
-    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '220px',
-      padding: '6px', borderRadius: '10px',
+    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '260px',
+      padding: '8px', borderRadius: '10px',
       background: dark ? 'rgba(30,30,32,.97)' : 'rgba(250,250,250,.98)',
       color: dark ? '#fff' : 'rgba(0,0,0,.9)',
       border: '1px solid ' + (dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'),
       boxShadow: '0 12px 32px rgba(0,0,0,.45)',
-      font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+      font: '14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+    // Icon + Farbcode pro Eintrag (Lucide-Pfade, gleiche Optik wie die Leiste).
+    const ICO = {
+      external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+      link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+      copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+      cut: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+      paste: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+      select: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>',
+      left: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+      right: '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+      reload: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
+      bookmark: '<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+      command: '<path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/>',
+    };
+    const NAV = '#6cc4ff', EDIT = '#b197fc', COPY = 'rgba(160,160,160,.95)', MARK = '#ffd43b', CMD = '#69db7c';
+    const META = {
+      'Link im neuen Tab öffnen': ['external', NAV],
+      'Link öffnen': ['link', NAV],
+      'Link-Adresse kopieren': ['copy', COPY],
+      'Bild im neuen Tab öffnen': ['external', NAV],
+      'Bild-Adresse kopieren': ['copy', COPY],
+      'Kopieren': ['copy', COPY],
+      'Ausschneiden': ['cut', EDIT],
+      'Einfügen': ['paste', EDIT],
+      'Alles auswählen': ['select', EDIT],
+      'Zurück': ['left', NAV],
+      'Vorwärts': ['right', NAV],
+      'Neu laden': ['reload', NAV],
+      'Seite als Lesezeichen': ['bookmark', MARK],
+      'User Space': ['command', CMD],
+    };
     const item = (label, fn) => {
+      const meta = META[label] || ['copy', COPY];
       const b = document.createElement('button');
-      b.textContent = label;
-      Object.assign(b.style, { display: 'block', width: '100%', textAlign: 'left', border: '0',
-        background: 'none', color: 'inherit', padding: '8px 12px', borderRadius: '6px',
-        font: 'inherit', cursor: 'pointer' });
+      Object.assign(b.style, { display: 'flex', alignItems: 'center', gap: '12px', width: '100%',
+        textAlign: 'left', border: '0', background: 'none', color: 'inherit', padding: '10px 14px',
+        borderRadius: '8px', font: 'inherit', cursor: 'pointer' });
+      const ic = document.createElement('span');
+      ic.style.cssText = 'display:inline-flex;flex:none;color:' + meta[1];
+      ic.innerHTML = '<svg style="width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24">' + (ICO[meta[0]] || '') + '</svg>';
+      const tx = document.createElement('span');
+      tx.textContent = label;
+      b.append(ic, tx);
       b.onmouseenter = () => b.style.background = 'rgba(127,127,127,.18)';
       b.onmouseleave = () => b.style.background = 'none';
       b.onclick = () => { close(); fn(); };
@@ -783,6 +820,13 @@ impl Browser {
         match cmd {
             "cc:newtab" => self.new_tab(),
             "cc:home" => self.show_start(),
+            "cc:navnewtab" => {
+                // Mittelklick auf Lesezeichen/Verlauf: im neuen Tab öffnen.
+                let u = arg.trim();
+                if u.starts_with("http://") || u.starts_with("https://") {
+                    let _ = self.proxy.send_event(UserEvent::NavigateNewTab(u.to_string()));
+                }
+            }
             "cc:nav" => self.active_load(arg),
             "cc:activate" => {
                 if let Ok(id) = arg.parse() {
@@ -1693,6 +1737,7 @@ fn main() -> wry::Result<()> {
                     browser.push_tabs();
                 }
                 UserEvent::NavigateNewTab(u) => {
+                    browser.close_user_space();
                     browser.new_tab();
                     browser.active_load(&u);
                 }

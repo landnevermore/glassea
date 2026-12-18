@@ -905,6 +905,12 @@
         ib('pencil', 'Umbenennen', () => renameInline(e));
         ib('x', 'Löschen', () => post('cc:bmdelete ' + e.id));
         c.onclick = () => { if (isFolder) { bmPath.push(e.id); draw(); } else { closeUspace(); post('cc:nav ' + e.url); } };
+        // Mittelklick: im neuen Tab öffnen.
+        c.addEventListener('auxclick', (ev) => {
+          if (ev.button !== 1) return;
+          ev.preventDefault();
+          if (!isFolder) post('cc:navnewtab ' + e.url);
+        });
         c.onmouseenter = () => { c.style.transform = 'translateY(-2px) scale(1.02)'; c.style.background = C.hover; };
         c.onmouseleave = () => { c.style.transform = 'none'; c.style.background = 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))'; };
         return c;
@@ -1441,6 +1447,12 @@
           if (isFolder) { path.push(e.id); draw(); }
           else send('cc:nav ' + e.url);
         };
+        // Mittelklick: Lesezeichen im neuen Tab öffnen.
+        t.addEventListener('auxclick', (ev) => {
+          if (ev.button !== 1) return;
+          ev.preventDefault();
+          if (!isFolder) send('cc:navnewtab ' + e.url);
+        });
         // Drag & Drop: sortieren, in Ordner legen, Lesezeichen zu Ordner gruppieren.
         t.draggable = true;
         t.ondragstart = (ev) => { ev.dataTransfer.setData('text/plain', String(e.id)); t.style.opacity = '.35'; };
