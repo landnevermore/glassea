@@ -928,8 +928,18 @@
         viewFocus.length = base;
         crumb.textContent = '';
         let items = bookmarks;
+        const dropTarget = (el, folderId) => {
+          el.ondragover = (ev) => ev.preventDefault();
+          el.ondrop = (ev) => {
+            ev.preventDefault();
+            ev.stopPropagation();
+            const src = Number(ev.dataTransfer.getData('text/plain'));
+            if (src) { bmFlash = src; post('cc:bmmove ' + src + ' ' + folderId); }
+          };
+        };
         const root = mk('span', { cursor: 'pointer' }, 'Alle');
         root.onclick = () => { bmPath.length = 0; draw(); };
+        dropTarget(root, 0);
         crumb.append(root);
         bmPath.forEach((id, idx) => {
           const f = items.find((e) => e.id === id);
@@ -940,6 +950,7 @@
           crumb.append(sep);
           const s = mk('span', { cursor: 'pointer' }, f.name);
           s.onclick = () => { bmPath.length = idx + 1; draw(); };
+          dropTarget(s, id);
           crumb.append(s);
         });
         listBox.textContent = '';
@@ -1295,6 +1306,19 @@
       b.onclick = fn;
       return b;
     };
+    const crumbDrop = (el, folderId) => {
+      el.ondragover = (ev) => { ev.preventDefault(); el.style.outline = '2px solid var(--accent)'; };
+      el.ondragleave = () => { el.style.outline = 'none'; };
+      el.ondrop = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        el.style.outline = 'none';
+        const src = Number(ev.dataTransfer.getData('text/plain'));
+        if (!src) return;
+        send('cc:bmmove ' + src + ' ' + folderId);
+        send('shelfsync ' + folderId);
+      };
+    };
     const closeShelf = () => {
       shelf.style.transition = 'opacity .15s ease, transform .15s ease';
       shelf.style.opacity = '0';
@@ -1316,7 +1340,9 @@
         bk.onmouseleave = () => bk.style.background = 'rgba(255,255,255,.1)';
         head.append(bk);
       }
-      head.append(crumb('Lesezeichen', () => { path = []; draw(); }));
+      const rootC = crumb('Lesezeichen', () => { path = []; draw(); });
+      crumbDrop(rootC, 0);
+      head.append(rootC);
       let items = tree;
       path.forEach((id, i) => {
         const f = items.find((x) => x.id === id) || {};
@@ -1324,7 +1350,9 @@
         const sep = document.createElement('span');
         sep.style.cssText = 'display:inline-flex;opacity:.5;align-self:center';
         sep.innerHTML = ICON('chevronright', 12);
-        head.append(sep, crumb(f.name || '…', () => { path = path.slice(0, i + 1); draw(); }));
+        const pc = crumb(f.name || '…', () => { path = path.slice(0, i + 1); draw(); });
+        crumbDrop(pc, id);
+        head.append(sep, pc);
       });
       grid.textContent = '';
       if (!items.length) {
