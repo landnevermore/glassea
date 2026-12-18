@@ -1334,13 +1334,20 @@ impl Browser {
         self.focus_active();
     }
 
-    fn show_creds(&self) {
+    fn show_creds(&mut self) {
         let users = self
             .creds_for_active()
             .iter()
             .map(|c| js_str(&c.user))
             .collect::<Vec<_>>()
             .join(",");
+        // Leiste kurz expandieren: das Popover liegt unterhalb der 76-px-Leiste und
+        // würde sonst abgeschnitten. Schließen kollabiert über "uspaceclose".
+        if !self.uspace {
+            self.bar_menu = true;
+            self.layout();
+            self.raise_chrome();
+        }
         // Panel lebt in der Chrome-Webview: die Seite sieht nur, dass ein Klick kam.
         let _ = self.chrome.evaluate_script(&format!("profox.showCreds([{users}]);"));
     }

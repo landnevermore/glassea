@@ -1244,12 +1244,20 @@
         cursor: 'pointer', font: '13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' });
       row.onmouseenter = () => row.style.background = T.hover;
       row.onmouseleave = () => row.style.background = 'none';
-      row.onclick = () => { box.remove(); send('credfill ' + i); };
+      row.onclick = () => { closeBox(true); send('credfill ' + i); };
       box.append(row);
     });
-    const onKey = (e) => { if (e.key === 'Escape') { box.remove(); document.removeEventListener('keydown', onKey, true); } };
+    const closeBox = (notify) => {
+      box.remove();
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('mousedown', outside, true);
+      if (notify) send('uspaceclose'); // Leiste wieder einklappen
+    };
+    const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeBox(true); } };
+    const outside = (e) => { if (!box.contains(e.target)) closeBox(true); };
     document.addEventListener('keydown', onKey, true);
-    box.onclick = (e) => { if (e.target === box) box.remove(); };
+    document.addEventListener('mousedown', outside, true);
+    box.onclick = (e) => { if (e.target === box) closeBox(true); };
     document.body.append(box);
   };
   // Antwort der Shell auf cc:credreveal – nur im offenen Panel, nie auf der Seite.
