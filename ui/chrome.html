@@ -605,11 +605,15 @@
       });
       vIconBtn(head, 'download', data.backup ? 'Backup erneut erstellen' : 'Backup erstellen', () => post('cc:credbackup'));
       viewPane.append(form);
+      const credSearch = mk('input', { width: '100%', boxSizing: 'border-box', margin: '2px 0 10px', padding: '10px 14px',
+        border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, color: C.fg,
+        font: 'inherit', outline: 'none' });
+      credSearch.placeholder = 'Logins filtern…';
+      credSearch.onfocus = () => credSearch.style.borderColor = ACCENT;
+      credSearch.onblur = () => credSearch.style.borderColor = C.stroke;
       const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '8px' });
-      viewPane.append(grid);
-      const all = data.allCreds || [];
-      if (!all.length) grid.append(mk('div', { padding: '18px 8px', color: C.sub }, 'Keine gespeicherten Logins – oben rechts mit + anlegen.'));
-      all.forEach((cred, i) => {
+      viewPane.append(credSearch, grid);
+      const credCard = (cred, i) => {
         const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px',
           borderRadius: '14px', border: '1px solid ' + C.stroke, position: 'relative',
           background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
@@ -667,7 +671,22 @@
         ib('x', 'Löschen', () => post('cc:creddelete ' + i));
         c.append(top, mid);
         grid.append(c);
-      });
+      };
+      const drawCreds = () => {
+        grid.textContent = '';
+        const q = credSearch.value.trim().toLowerCase();
+        // Original-Index behalten: Löschen/Anzeigen adressieren die volle Liste.
+        const hits = (data.allCreds || [])
+          .map((c, i) => ({ c, i }))
+          .filter(({ c }) => !q || (c.origin + ' ' + c.user).toLowerCase().includes(q));
+        if (!hits.length) {
+          grid.append(mk('div', { padding: '18px 8px', color: C.sub },
+            q ? 'Keine Treffer' : 'Keine gespeicherten Logins – oben rechts mit + anlegen.'));
+        }
+        hits.forEach(({ c, i }) => credCard(c, i));
+      };
+      credSearch.oninput = drawCreds;
+      drawCreds();
       const link = mk('div', { marginTop: '10px' });
       grid.after(link);
       link.append(vBtn('Login-Manager als Seite öffnen', () => { closeUspace(); post('cc:credpage'); }));
