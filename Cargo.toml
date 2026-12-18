@@ -21,6 +21,9 @@ wry = "0.58.2"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 zeroize = { version = "1", features = ["alloc"] }
 
+[build-dependencies]
+winres = "0.1"
+
 [profile.release]
 lto = true
 strip = true
