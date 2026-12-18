@@ -1314,14 +1314,28 @@
   };
 
   /* ---- Lesezeichen-Shelf am unteren Rand ---- */
-  let shelfEl = null;
+  let shelfEl = null, shelfCloseTimer = null, shelfKeys = null;
   const shelfMove = (e) => {
     if (!shelfEl) return;
-    // Maus verlässt den unteren Bereich -> Shelf schließen, Seite wieder bedienbar.
-    if (e.clientY < window.innerHeight - 205) { window.profox.hideShelf(); send('uspaceclose'); }
+    // Maus verlässt den unteren Bereich -> nach kurzer Gnadenfrist schließen
+    // (zurückkehren bricht ab, damit man nicht aus Versehen rausgeworfen wird).
+    if (e.clientY < window.innerHeight - 205) {
+      if (!shelfCloseTimer) {
+        shelfCloseTimer = setTimeout(() => {
+          shelfCloseTimer = null;
+          window.profox.hideShelf();
+          send('uspaceclose');
+        }, 450);
+      }
+    } else if (shelfCloseTimer) {
+      clearTimeout(shelfCloseTimer);
+      shelfCloseTimer = null;
+    }
   };
   window.profox.hideShelf = () => {
     if (shelfEl) { shelfEl.remove(); shelfEl = null; }
+    if (shelfCloseTimer) { clearTimeout(shelfCloseTimer); shelfCloseTimer = null; }
+    if (shelfKeys) { document.removeEventListener('keydown', shelfKeys, true); shelfKeys = null; }
     document.removeEventListener('mousemove', shelfMove);
     document.documentElement.classList.remove('uopen');
     const t = tabs.find((t) => t.id === active);
@@ -1379,8 +1393,26 @@
       b.onclick = fn;
       return b;
     };
+    const closeShelf = () => {
+      shelf.style.transition = 'opacity .15s ease, transform .15s ease';
+      shelf.style.opacity = '0';
+      shelf.style.transform = 'translateY(10px)';
+      setTimeout(() => send('uspaceclose'), 160);
+    };
+    const goBack = () => {
+      if (path.length) { path.pop(); draw(); } else closeShelf();
+    };
     const draw = () => {
       head.textContent = '';
+      // Deutlich sichtbarer Rückweg: erst eine Ebene zurück, am Stamm schließen.
+      if (path.length) {
+        const bk = crumb('←  Zurück', goBack);
+        bk.style.background = 'rgba(255,255,255,.1)';
+        bk.style.border = '1px solid rgba(255,255,255,.12)';
+        bk.onmouseenter = () => bk.style.background = 'rgba(255,255,255,.18)';
+        bk.onmouseleave = () => bk.style.background = 'rgba(255,255,255,.1)';
+        head.append(bk);
+      }
       head.append(crumb('Lesezeichen', () => { path = []; draw(); }));
       let items = tree;
       path.forEach((id, i) => {
@@ -1466,11 +1498,14 @@
     // die Seite frei. Es kommt zurück, sobald man wieder an den unteren Rand fährt.
     shelf.onclick = (e) => {
       if (e.target.closest('button')) return;
-      shelf.style.transition = 'opacity .15s ease, transform .15s ease';
-      shelf.style.opacity = '0';
-      shelf.style.transform = 'translateY(10px)';
-      setTimeout(() => send('uspaceclose'), 160);
+      // Im Ordner: eine Ebene zurück statt komplett schließen.
+      goBack();
     };
+    // Tastatur: Esc / Pfeil links gehen eine Ebene zurück, am Stamm schließen.
+    shelfKeys = (e) => {
+      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+    };
+    document.addEventListener('keydown', shelfKeys, true);
     document.addEventListener('mousemove', shelfMove);
   };
 
