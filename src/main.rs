@@ -379,6 +379,39 @@ fn apply_backdrop(window: &Window, accent: &str) {
     let _ = (window, accent);
 }
 
+/// Färbt die Welle des Logos in der Akzentfarbe um – Hintergrund und Glas bleiben.
+fn tint_icon(rgba: &[u8], accent: &str) -> Vec<u8> {
+    let hex = accent.trim_start_matches('#');
+    let (ar, ag, ab) = if hex.len() >= 6 {
+        (
+            u8::from_str_radix(&hex[0..2], 16).unwrap_or(0x60),
+            u8::from_str_radix(&hex[2..4], 16).unwrap_or(0xcd),
+            u8::from_str_radix(&hex[4..6], 16).unwrap_or(0xff),
+        )
+    } else {
+        (0x60, 0xcd, 0xff)
+    };
+    let a_lum = (0.2126 * ar as f32 + 0.7152 * ag as f32 + 0.0722 * ab as f32).max(1.0);
+    let mut out = rgba.to_vec();
+    for p in out.chunks_exact_mut(4) {
+        if p[3] == 0 {
+            continue;
+        }
+        let (r, g, b) = (p[0] as f32, p[1] as f32, p[2] as f32);
+        let mx = r.max(g).max(b);
+        let mn = r.min(g).min(b);
+        // Nur gesättigte, helle Wellen-Pixel; dunkler Hintergrund und Glas-Highlight bleiben.
+        if mx - mn > 50.0 && mx > 80.0 {
+            let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            let k = (lum / a_lum).clamp(0.35, 1.35);
+            p[0] = (ar as f32 * k).min(255.0) as u8;
+            p[1] = (ag as f32 * k).min(255.0) as u8;
+            p[2] = (ab as f32 * k).min(255.0) as u8;
+        }
+    }
+    out
+}
+
 fn data_dir() -> PathBuf {
     // Ordnername bewusst "profox-data": bestehende Profile (Lesezeichen, Passwörter,
     // Cookies) bleiben beim Umbenennen des Produkts erhalten.
@@ -1514,8 +1547,10 @@ fn main() -> wry::Result<()> {
         use tao::platform::windows::WindowBuilderExtWindows;
         window_builder = window_builder.with_undecorated_shadow(true);
     }
-    // Taskbar-/Fenster-Icon aus den Rohpixeln des Glassea-Logos (unabhängig von der EXE-Ressource).
-    let icon = tao::window::Icon::from_rgba(include_bytes!("../assets/glassea-64.rgba").to_vec(), 64, 64).ok();
+    // Taskbar-/Fenster-Icon aus den Rohpixeln des Glassea-Logos (unabhängig von der EXE-Ressource),
+    // Welle eingefärbt im aktuellen Akzent.
+    let icon_rgba = tint_icon(include_bytes!("../assets/glassea-64.rgba"), &accent);
+    let icon = tao::window::Icon::from_rgba(icon_rgba, 64, 64).ok();
     window_builder = window_builder.with_window_icon(icon);
     let window = window_builder.build(&event_loop).unwrap();
     apply_backdrop(&window, &accent);
@@ -1738,5 +1773,14 @@ mod tests {
         assert_ne!(origin_of("http://bank.de"), origin_of("https://bank.de"));
         assert_eq!(origin_of("about:blank"), "");
         assert_eq!(origin_of("data:text/html,x"), "");
+    }
+
+    #[test]
+    fn tint_icon_recolors_wave_keeps_background() {
+        // Zwei Pixel: dunkler Hintergrund (#0e2a47) und helle gesättigte Welle.
+        let src = vec![14u8, 42, 71, 255, 90, 209, 255, 255];
+        let out = super::tint_icon(&src, "#ff0000");
+        assert_eq!(&out[0..4], &[14, 42, 71, 255], "Hintergrund bleibt unverändert");
+        assert!(out[4] > out[5] && out[4] > out[6], "Welle wird rötlich eingefärbt");
     }
 }
