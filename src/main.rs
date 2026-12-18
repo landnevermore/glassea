@@ -1514,6 +1514,9 @@ fn main() -> wry::Result<()> {
         use tao::platform::windows::WindowBuilderExtWindows;
         window_builder = window_builder.with_undecorated_shadow(true);
     }
+    // Taskbar-/Fenster-Icon aus den Rohpixeln des Glassea-Logos (unabhängig von der EXE-Ressource).
+    let icon = tao::window::Icon::from_rgba(include_bytes!("../assets/glassea-64.rgba").to_vec(), 64, 64).ok();
+    window_builder = window_builder.with_window_icon(icon);
     let window = window_builder.build(&event_loop).unwrap();
     apply_backdrop(&window, &accent);
     #[cfg(windows)]
