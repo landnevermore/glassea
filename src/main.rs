@@ -21,6 +21,7 @@ use wry::{
 const CHROME_H: f64 = 76.0; // Tab-Zeile (36) + Such-Zeile (40)
 const SHADOW_PAD: f64 = 8.0; // transparente Zone unter der Leiste, damit Schatten nicht abgeschnitten werden
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
+const THEME_CSS: &str = include_str!("../ui/theme.css");
 // wry-Defaults ohne msSmartScreenProtection: SmartScreen bleibt aktiv.
 // Alle Webviews im selben Datenverzeichnis müssen dieselben Args nutzen.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
@@ -687,6 +688,7 @@ impl Browser {
                     .replace('\u{2028}', "\\u2028")
                     .replace('\u{2029}', "\\u2029"),
             )
+            .replace("__THEME__", THEME_CSS)
     }
 
 
@@ -1555,8 +1557,9 @@ fn main() -> wry::Result<()> {
 
     // Chrome-Leiste (Tabs + Toolbar). Extensions werden nur hier einmal geladen (Profil-weit).
     let chrome_ipc = proxy.clone();
+    let chrome_html = CHROME_HTML.replace("__THEME__", THEME_CSS);
     let chrome = WebViewBuilder::new_with_web_context(&mut ctx)
-        .with_html(CHROME_HTML)
+        .with_html(&chrome_html)
         .with_focused(true)
         .with_transparent(true)
         .with_default_context_menus(false)

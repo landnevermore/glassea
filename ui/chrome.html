@@ -4,19 +4,8 @@
 <head>
 <meta charset="utf-8">
 <style>
-  /* WinUI 3 / Fluent 2 Dark tokens */
-  :root {
-    --layer: rgba(255, 255, 255, 0.0605);
-    --layer-hover: rgba(255, 255, 255, 0.0837);
-    --layer-press: rgba(255, 255, 255, 0.0326);
-    --text: #ffffff;
-    --muted: rgba(255, 255, 255, 0.786);
-    --tertiary: rgba(255, 255, 255, 0.544);
-    --stroke: rgba(255, 255, 255, 0.0698);
-    --accent: #60cdff;
-    --accent-text: #000000;
-    --close-hover: #c42b1c;
-  }
+  __THEME__
+  /* Seitenspezifisch: helle Seiten -> helle Leistentexte */
   :root.light {
     --layer: rgba(255, 255, 255, 0.7);
     --layer-hover: rgba(249, 249, 249, 0.5);
@@ -1397,7 +1386,8 @@
       items.forEach((e, i) => {
         const isFolder = e.kind === 'folder';
         const col = isFolder && /^#[0-9a-f]{3,8}$/i.test(e.color || '') ? e.color : '#60cdff';
-        const t = document.createElement('button');
+        const parentId = path.length ? path[path.length - 1] : 0;
+        const t = document.createElement('div');
         Object.assign(t.style, { display: 'flex', flexDirection: 'column', alignItems: 'center',
           justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px', position: 'relative',
           border: '1px solid rgba(255,255,255,.08)', background: 'rgba(255,255,255,.05)',
@@ -1445,8 +1435,8 @@
           sub.textContent = (e.items || []).length + ' Einträge';
           t.append(sub);
         }
-        t.onmouseenter = () => { t.style.transform = 'translateY(-2px) scale(1.03)'; t.style.background = 'rgba(255,255,255,.1)'; };
-        t.onmouseleave = () => { t.style.transform = 'none'; t.style.background = 'rgba(255,255,255,.05)'; };
+        t.onmouseenter = () => { t.style.transform = 'translateY(-2px) scale(1.03)'; t.style.background = 'rgba(255,255,255,.1)'; del.style.display = 'flex'; };
+        t.onmouseleave = () => { t.style.transform = 'none'; t.style.background = 'rgba(255,255,255,.05)'; del.style.display = 'none'; };
         t.onclick = () => {
           if (isFolder) { path.push(e.id); draw(); }
           else send('cc:nav ' + e.url);
@@ -1490,6 +1480,20 @@
             send('shelfsync ' + parent);
           }
         };
+        // Löschen (Ordner wie Lesezeichen) direkt auf der Kachel.
+        const del = document.createElement('button');
+        del.textContent = '×';
+        del.title = 'Löschen';
+        Object.assign(del.style, { position: 'absolute', top: '4px', right: '4px', width: '20px', height: '20px',
+          display: 'none', alignItems: 'center', justifyContent: 'center', border: '0', borderRadius: '6px',
+          cursor: 'pointer', background: 'rgba(0,0,0,.5)', color: '#fff', fontSize: '13px', lineHeight: '1',
+          zIndex: '6', padding: '0' });
+        del.onclick = (ev) => {
+          ev.stopPropagation();
+          send('cc:bmdelete ' + e.id);
+          send('shelfsync ' + parentId);
+        };
+        t.append(del);
         grid.append(t);
       });
     };

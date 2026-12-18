@@ -162,13 +162,8 @@ const TEMPLATE: &str = r#"<!doctype html>
 <meta charset="utf-8">
 <title>Glassea Start</title>
 <style>
-  :root { color-scheme: dark; --accent: {{ACCENT}};
-    --bg: #1c1b22; --card: rgba(255, 255, 255, .05); --stroke: rgba(255, 255, 255, .08);
-    --text: #fff; --sub: rgba(255, 255, 255, .6); }
-  @media (prefers-color-scheme: light) {
-    :root { --bg: #f3f3f3; --card: rgba(255, 255, 255, .72); --stroke: rgba(0, 0, 0, .07);
-      --text: rgba(0, 0, 0, .9); --sub: rgba(0, 0, 0, .55); }
-  }
+  __THEME__
+  :root { --accent: {{ACCENT}}; }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
     font: 14px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; }
@@ -323,6 +318,7 @@ pub fn start_page(data: Option<&FirefoxData>, note: &str, accent: &str) -> Strin
         hint.push_str(&format!("<p class=\"hint\">{}</p>", esc(note)));
     }
     TEMPLATE
+        .replace("__THEME__", include_str!("../ui/theme.css"))
         .replace("{{ACCENT}}", accent)
         .replace("{{BOOKMARK_COUNT}}", &bookmarks.len().to_string())
         .replace("{{HISTORY_COUNT}}", &history.len().to_string())

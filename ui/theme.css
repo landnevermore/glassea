@@ -1,0 +1,61 @@
+/* Glassea Design-Tokens - einzige Quelle für Farben, Radien, Schatten, Motion.
+   Wird in jede Webview-Seite injiziert (Leiste, Startseite, Passwort-Seiten).
+   Alte Namen (--layer, --card, --sub, ...) bleiben als Aliase gültig. */
+
+:root {
+  color-scheme: dark;
+
+  /* Flächen und Text */
+  --bg: #1c1b22;
+  --text: #ffffff;
+  --muted: rgba(255, 255, 255, .786);
+  --faint: rgba(255, 255, 255, .544);
+  --stroke: rgba(255, 255, 255, .0698);
+  --surface: rgba(255, 255, 255, .0605);
+  --surface-2: rgba(255, 255, 255, .0837);
+  --surface-3: rgba(255, 255, 255, .0326);
+
+  /* Akzent (kommt zur Laufzeit aus der Windows-Akzentfarbe) */
+  --accent: #60cdff;
+  --accent-text: #000000;
+  --close-hover: #c42b1c;
+
+  /* Form, Tiefe, Bewegung */
+  --radius-s: 8px;
+  --radius-m: 10px;
+  --radius-l: 16px;
+  --shadow: 0 2px 10px rgba(0, 0, 0, .18);
+  --ease: cubic-bezier(.2, 0, 0, 1);
+  --dur: .18s;
+
+  /* Aliase für bestehende Stylesheets */
+  --layer: var(--surface);
+  --layer-hover: var(--surface-2);
+  --layer-press: var(--surface-3);
+  --card: var(--surface);
+  --hover: var(--surface-2);
+  --sub: var(--faint);
+  --tertiary: var(--faint);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+    --bg: #f3f3f3;
+    --text: rgba(0, 0, 0, .8956);
+    --muted: rgba(0, 0, 0, .6063);
+    --faint: rgba(0, 0, 0, .4458);
+    --stroke: rgba(0, 0, 0, .0578);
+    --surface: rgba(255, 255, 255, .7);
+    --surface-2: rgba(249, 249, 249, .5);
+    --surface-3: rgba(249, 249, 249, .3);
+    --accent: #0067c0;
+    --accent-text: #ffffff;
+    --shadow: 0 2px 10px rgba(0, 0, 0, .12);
+  }
+}
+
+/* Gemeinsame Basis */
+html, body {
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
