@@ -738,11 +738,7 @@
     };
 
     const BM_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7', '#b197fc', '#f783ac'];
-    const openBookmarks = () => openView('Lesezeichen', (head) => {
-      head.append(mk('div', { flex: '1' }));
-      vIconBtn(head, 'plus', 'Lesezeichen hinzufügen', () => bmAdd());
-      vIconBtn(head, 'folder', 'Ordner hinzufügen',
-        () => post('cc:bmnewfolder ' + (bmPath.length ? bmPath[bmPath.length - 1] : 0)));
+    const openBookmarks = () => openView('Lesezeichen', () => {
       const crumb = mk('div', { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
         padding: '2px 2px 8px', color: C.sub, fontSize: '12px' });
       // Auf den Breadcrumb ziehen = in den aktuellen Ordner verschieben.
@@ -954,6 +950,23 @@
           crumb.append(s);
         });
         listBox.textContent = '';
+        const curId = bmPath.length ? bmPath[bmPath.length - 1] : 0;
+        const addCard = (icon, label, fn) => {
+          const a = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center',
+            justifyContent: 'center', gap: '8px', padding: '16px 8px 10px', borderRadius: '16px',
+            border: '1px dashed ' + C.stroke, background: 'rgba(255,255,255,.02)', cursor: 'pointer',
+            minHeight: '120px', textAlign: 'center',
+            transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
+          const ic = mk('div', { width: '46px', height: '46px', display: 'grid', placeItems: 'center', color: ACCENT });
+          ic.innerHTML = ICON(icon, 26);
+          a.append(ic, mk('div', { fontSize: '13px', fontWeight: '600' }, label));
+          a.onmouseenter = () => { a.style.background = C.hover; a.style.transform = 'translateY(-2px) scale(1.02)'; };
+          a.onmouseleave = () => { a.style.background = 'rgba(255,255,255,.02)'; a.style.transform = 'none'; };
+          a.onclick = fn;
+          listBox.append(a);
+        };
+        addCard('folder', 'Neuer Ordner', () => post('cc:bmnewfolder ' + curId));
+        addCard('plus', 'Neues Lesezeichen', () => bmAdd());
         if (!items.length) listBox.append(mk('div', { padding: '18px 8px', color: C.sub }, 'Ordner ist leer – oben rechts hinzufügen.'));
         items.forEach((e, i) => listBox.append(bmRow(e, i, items)));
       };
@@ -1355,12 +1368,31 @@
         head.append(sep, pc);
       });
       grid.textContent = '';
+      const addTile = (icon, label, fn) => {
+        const t = document.createElement('button');
+        Object.assign(t.style, { display: 'flex', flexDirection: 'column', alignItems: 'center',
+          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px',
+          border: '1px dashed rgba(255,255,255,.18)', background: 'rgba(255,255,255,.02)',
+          color: '#fff', cursor: 'pointer', font: 'inherit',
+          animation: 'bmIn .22s cubic-bezier(.2,0,0,1) both' });
+        const ic = document.createElement('div');
+        Object.assign(ic.style, { width: '40px', height: '40px', display: 'grid', placeItems: 'center', color: 'var(--accent)' });
+        ic.innerHTML = ICON(icon, 22);
+        const l = document.createElement('div');
+        Object.assign(l.style, { fontSize: '12px', fontWeight: '600' });
+        l.textContent = label;
+        t.append(ic, l);
+        t.onclick = fn;
+        grid.append(t);
+      };
+      const cur = path.length ? path[path.length - 1] : 0;
+      addTile('folder', 'Neuer Ordner', () => { send('cc:bmnewfolder ' + cur); send('shelfsync ' + cur); });
+      addTile('plus', 'Lesezeichen', () => send('bookmarksview'));
       if (!items.length) {
         const empty = document.createElement('div');
         Object.assign(empty.style, { color: 'rgba(255,255,255,.5)', padding: '12px', gridColumn: '1 / -1' });
         empty.textContent = 'Ordner ist leer';
         grid.append(empty);
-        return;
       }
       items.forEach((e, i) => {
         const isFolder = e.kind === 'folder';
