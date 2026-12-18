@@ -66,11 +66,21 @@ window.addEventListener('keydown', (e) => {
   if (m) { e.preventDefault(); e.stopImmediatePropagation(); window.ipc.postMessage(m); }
 }, true);
 
-// Oberste Seitenfarbe an die Leiste melden: sie setzt den Seitenhintergrund fort.
+// Oberste sichtbare Seitenfarbe an die Leiste melden: sie setzt die Seite oben fort.
+const topColor = () => {
+  // Was berührt die oberste Kante? Erste deckende Hintergrundfarbe des Elements dort.
+  for (const x of [4, innerWidth / 2, innerWidth - 4]) {
+    let el = document.elementFromPoint(x, 1);
+    while (el) {
+      const c = getComputedStyle(el).backgroundColor;
+      if (c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)') return c;
+      el = el.parentElement;
+    }
+  }
+  return getComputedStyle(document.body || document.documentElement).backgroundColor;
+};
 const probe = () => {
-  const b = document.body ? getComputedStyle(document.body).backgroundColor : '';
-  const r = getComputedStyle(document.documentElement).backgroundColor;
-  const c = b && b !== 'transparent' && b !== 'rgba(0, 0, 0, 0)' ? b : r;
+  const c = topColor();
   const m = c.match(/rgba?\(([^)]+)\)/);
   if (!m) return;
   const p = m[1].split(',').map(Number);
@@ -81,15 +91,15 @@ if (document.readyState === 'complete') probe();
 else window.addEventListener('load', probe, { once: true });
 
 // Login-Feld erkannt -> Leiste darf passende Logins für diese Origin anbieten.
-const probe = () => {
+const loginProbe = () => {
   if (window.__profoxNoProbe) return;
   const pw = [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0);
   if (pw && window.ipc) window.ipc.postMessage('loginform');
 };
-window.addEventListener('load', probe, { once: true });
+window.addEventListener('load', loginProbe, { once: true });
 // SPAs bauen Login-Formulare erst später -> bei Fokus auf ein Passwortfeld erneut anbieten.
 document.addEventListener('focusin', (e) => {
-  if (e.target.matches && e.target.matches('input[type=password]')) probe();
+  if (e.target.matches && e.target.matches('input[type=password]')) loginProbe();
 }, true);
 
 // Lesezeichen-Shelf: Maus am unteren Rand öffnet die Leisten-Ansicht.
@@ -1564,6 +1574,17 @@ impl Browser {
                     self.show_creds();
                 }
             }
+            _ if msg.starts_with("pagebg ") => {
+                // "pagebg <0|1> rgb(r,g,b)": oberste Seitenfarbe + Helligkeit übernehmen.
+                let mut it = msg["pagebg ".len()..].splitn(2, ' ');
+                if let (Some(l), Some(bg)) = (it.next(), it.next()) {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        t.light = l == "1";
+                        t.bg = bg.to_string();
+                    }
+                    self.push_tabs();
+                }
+            }
             "shelfopen" => {
                 // Unterer Rand: Lesezeichen-Shelf über die volle Fensterbreite.
                 if !self.uspace {
@@ -1579,17 +1600,6 @@ impl Browser {
                 let url = msg["opennewtab ".len()..].trim();
                 if url.starts_with("https://") || url.starts_with("http://") {
                     let _ = self.proxy.send_event(UserEvent::NavigateNewTab(url.to_string()));
-                }
-            }
-            _ if msg.starts_with("pagebg ") => {
-                // "pagebg <0|1> rgb(r,g,b)": oberste Seitenfarbe + Helligkeit übernehmen.
-                let mut it = msg["pagebg ".len()..].splitn(2, ' ');
-                if let (Some(l), Some(bg)) = (it.next(), it.next()) {
-                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
-                        t.light = l == "1";
-                        t.bg = bg.to_string();
-                    }
-                    self.push_tabs();
                 }
             }
             _ => {}
