@@ -211,7 +211,7 @@
   };
   let bmPath = []; // Ordner-Pfad der Lesezeichen-View, überlebt Panel-Rebuilds
   let bmFlash = 0; // nach Move/Umbenennen kurz hervorheben
-  let credPasses = {}, credNodes = {}; // auf Klick enthüllte Passwörter (nur in der Leiste)
+  let credPasses = {}, credNodes = {}, credBreach = {}; // nur in der Leiste
   let lastData = null, pendingView = null; // Panel-Rebuild ohne Shell-Roundtrip
   // Module lassen sich einzeln deaktivieren – Zustand pro Leisten-Profil gespeichert.
   const MOD_KEY = 'profox.modules';
@@ -399,7 +399,7 @@
   let uspaceEl = null, uspaceKeys = null;
   const removeUspace = () => {
     if (uspaceEl) { uspaceEl.remove(); uspaceEl = null; }
-    credPasses = {}; credNodes = {}; // enthüllte Passwörter nie über das Schließen hinaus halten
+    credPasses = {}; credNodes = {}; credBreach = {}; // nie über das Schließen hinaus halten
     document.documentElement.classList.remove('uopen');
     const t = tabs.find((t) => t.id === active);
     if (t && t.bg) applyBarBg(t.bg);
@@ -619,6 +619,7 @@
           background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
           boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', minHeight: '92px',
           transition: REDUCE ? 'none' : 'transform .15s ' + EASE });
+        c.dataset.credid = i;
         c.onmouseenter = () => c.style.transform = 'translateY(-1px)';
         c.onmouseleave = () => c.style.transform = 'none';
         const top = mk('div', { display: 'flex', alignItems: 'center', gap: '6px' });
@@ -659,6 +660,13 @@
           whiteSpace: 'nowrap' }, credPasses[i] != null ? credPasses[i] : '••••••••');
         if (credPasses[i] != null) credNodes[i] = pwLine;
         mid.append(pwLine);
+        const badge = mk('div', { fontSize: '11px', marginTop: '4px',
+          display: credBreach[i] != null ? 'block' : 'none' },
+          credBreach[i] > 0 ? 'In ' + credBreach[i] + ' Datenlecks gefunden' : 'Kein Leak bekannt');
+        badge.className = 'breach';
+        if (credBreach[i] != null) badge.style.color = credBreach[i] > 0 ? '#ff8787' : '#69db7c';
+        mid.append(badge);
+        ib('shield', 'Auf Datenleck prüfen (nur Hash-Prefix geht raus)', () => post('cc:credcheck ' + i));
         ib('eye', 'Passwort anzeigen/verbergen', () => {
           if (credPasses[i] != null) {
             credPasses[i] = null;
@@ -1249,6 +1257,23 @@
     credPasses[i] = pass;
     if (credNodes[i]) credNodes[i].textContent = pass;
   };
+  // Ergebnis der Datenleck-Prüfung (k-Anonymity, nur Hash-Prefix wurde gesendet).
+  window.profox.setCredBreach = (i, count) => {
+    credBreach[i] = count;
+    const card = document.querySelector('[data-credid="' + i + '"]');
+    if (!card) return;
+    let b = card.querySelector('.breach');
+    if (!b) {
+      b = document.createElement('div');
+      b.className = 'breach';
+      b.style.marginTop = '4px';
+      b.style.fontSize = '11px';
+      card.lastChild.append(b);
+    }
+    b.style.display = 'block';
+    b.style.color = count > 0 ? '#ff8787' : '#69db7c';
+    b.textContent = count > 0 ? 'In ' + count + ' Datenlecks gefunden' : 'Kein Leak bekannt';
+  };
 
     const P = {
       plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
@@ -1263,6 +1288,7 @@
       folder: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
       external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
       eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+      shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
       pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
       palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
       arrowleft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',

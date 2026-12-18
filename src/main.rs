@@ -269,6 +269,7 @@ enum UserEvent {
     FirefoxImport(Option<firefox::FirefoxData>, Vec<credentials::Login>, String, Option<bookmarks::Store>),
     WebSuggest(u64, String, Vec<String>),
     Downloads,
+    CredBreach(usize, u32),
 }
 
 struct Tab {
@@ -444,6 +445,28 @@ fn tint_icon(rgba: &[u8], accent: &str) -> Vec<u8> {
         }
     }
     out
+}
+
+/// HIBP k-Anonymity: nur die ersten 5 SHA-1-Zeichen gehen raus, der Abgleich ist lokal.
+fn breach_count(pass: &str) -> Option<u32> {
+    use sha1::{Digest, Sha1};
+    let digest = Sha1::digest(pass.as_bytes());
+    let hash: String = digest.iter().map(|b| format!("{b:02X}")).collect();
+    let (prefix, suffix) = hash.split_at(5);
+    let body = ureq::get(&format!("https://api.pwnedpasswords.com/range/{prefix}"))
+        .call()
+        .ok()?
+        .into_string()
+        .ok()?;
+    breach_hits(&body, suffix)
+}
+
+/// Antwortzeilen "SUFFIX:COUNT" durchsuchen (separat testbar).
+fn breach_hits(body: &str, suffix: &str) -> Option<u32> {
+    body.lines().find_map(|l| {
+        let (s, n) = l.split_once(':')?;
+        if s.trim() == suffix { n.trim().parse().ok() } else { None }
+    })
 }
 
 fn data_dir() -> PathBuf {
@@ -874,6 +897,20 @@ impl Browser {
                             i,
                             js_str(&c.pass)
                         ));
+                    }
+                }
+            }
+            "cc:credcheck" => {
+                // Datenleck-Prüfung im Thread: Netzwerk darf die UI nie blockieren.
+                // Es geht nur der 5-stellige SHA-1-Prefix raus (k-Anonymity).
+                if let Ok(i) = arg.parse::<usize>() {
+                    if let Some(c) = self.creds.get(i) {
+                        let pass = c.pass.clone();
+                        let proxy = self.proxy.clone();
+                        std::thread::spawn(move || {
+                            let count = breach_count(&pass).unwrap_or(0);
+                            let _ = proxy.send_event(UserEvent::CredBreach(i, count));
+                        });
                     }
                 }
             }
@@ -1757,6 +1794,11 @@ fn main() -> wry::Result<()> {
                         browser.push_downloads();
                     }
                 }
+                UserEvent::CredBreach(i, count) => {
+                    let _ = browser
+                        .chrome
+                        .evaluate_script(&format!("profox.setCredBreach({}, {});", i, count));
+                }
                 UserEvent::FirefoxImport(ff, creds, note, bm) => {
                     browser.creds = creds;
                     if let Some(bm) = bm {
@@ -1800,6 +1842,13 @@ mod tests {
         assert_ne!(origin_of("http://bank.de"), origin_of("https://bank.de"));
         assert_eq!(origin_of("about:blank"), "");
         assert_eq!(origin_of("data:text/html,x"), "");
+    }
+
+    #[test]
+    fn breach_response_parsing() {
+        let body = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n00D4F6E8FA6EECAD2A3AA415EEC418D38EC:2\r\n";
+        assert_eq!(super::breach_hits(body, "00D4F6E8FA6EECAD2A3AA415EEC418D38EC"), Some(2));
+        assert_eq!(super::breach_hits(body, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"), None);
     }
 
     #[test]
