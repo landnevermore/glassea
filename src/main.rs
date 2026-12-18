@@ -81,10 +81,16 @@ if (document.readyState === 'complete') probe();
 else window.addEventListener('load', probe, { once: true });
 
 // Login-Feld erkannt -> Leiste darf passende Logins für diese Origin anbieten.
-window.addEventListener('load', () => {
-  const pw = [...document.querySelectorAll('input[type=password]')].some((e) => e.offsetParent !== null);
+const probe = () => {
+  if (window.__profoxNoProbe) return;
+  const pw = [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0);
   if (pw && window.ipc) window.ipc.postMessage('loginform');
-}, { once: true });
+};
+window.addEventListener('load', probe, { once: true });
+// SPAs bauen Login-Formulare erst später -> bei Fokus auf ein Passwortfeld erneut anbieten.
+document.addEventListener('focusin', (e) => {
+  if (e.target.matches && e.target.matches('input[type=password]')) probe();
+}, true);
 
 // Lesezeichen-Shelf: Maus am unteren Rand öffnet die Leisten-Ansicht.
 let lastShelf = 0;
@@ -1345,6 +1351,7 @@ impl Browser {
         let js = format!(
             r#"
 (() => {{
+  window.__profoxNoProbe = true; // kein erneutes Autofill-Angebot direkt nach dem Füllen
   const set = (el, v) => {{
     const d = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value');
     (d && d.set ? d.set : (x => el.value = x)).call(el, v);
@@ -1352,13 +1359,13 @@ impl Browser {
     el.dispatchEvent(new Event('change', {{ bubbles: true }}));
   }};
   // Erstes sichtbares Passwortfeld, bevorzugt im selben Formular wie der Benutzername.
-  const pw = [...document.querySelectorAll('input[type=password]')].find((e) => e.offsetParent !== null);
+  const pw = [...document.querySelectorAll('input[type=password]')].find((e) => e.getClientRects().length > 0);
   if (!pw) return;
   set(pw, {pass});
   const scope = pw.form || document;
   const all = [...scope.querySelectorAll('input')];
   const user = all.slice(0, all.indexOf(pw)).reverse()
-    .find(i => /^(text|email|tel|)$/i.test(i.type) && i.offsetParent !== null);
+    .find(i => /^(text|email|tel|)$/i.test(i.type) && i.getClientRects().length > 0);
   if (user) set(user, {user});
 }})();
 "#
