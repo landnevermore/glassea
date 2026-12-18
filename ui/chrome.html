@@ -1317,9 +1317,10 @@
   let shelfEl = null, shelfCloseTimer = null, shelfKeys = null;
   const shelfMove = (e) => {
     if (!shelfEl) return;
-    // Maus verlässt den unteren Bereich -> nach kurzer Gnadenfrist schließen
-    // (zurückkehren bricht ab, damit man nicht aus Versehen rausgeworfen wird).
-    if (e.clientY < window.innerHeight - 205) {
+    // Erst oberhalb der echten Panel-Kante (plus Puffer) beginnt die Gnadenfrist –
+    // innerhalb des Panels darf nichts schließen.
+    const edge = shelfEl.getBoundingClientRect().top - 24;
+    if (e.clientY < edge) {
       if (!shelfCloseTimer) {
         shelfCloseTimer = setTimeout(() => {
           shelfCloseTimer = null;
