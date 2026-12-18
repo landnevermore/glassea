@@ -200,7 +200,7 @@
   </div>
 </div>
 <script>
-  let tabs = [], active = 0;
+  let tabs = [], active = 0, groups = [];
   let barH = 76; // Höhe der sichtbaren Leiste in CSS-px (kommt mit setTabs)
   // Leistenfarbe nur bis zur Leistenhöhe malen – darunter transparent, damit Schatten
   // (z. B. unter der Adressleiste auf weißen Seiten) nicht am Webview-Rand abgeschnitten werden.
@@ -236,9 +236,57 @@
   }
 
   function renderTabs() {
-    document.querySelectorAll('.tab').forEach((e) => e.remove());
+    document.querySelectorAll('.tab, .tgroup').forEach((e) => e.remove());
     const plus = $('#newtab');
+    const gmap = {};
+    for (const g of groups) gmap[g.id] = g;
+    const hexA = (hex, a) => {
+      const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
+      if (!m) return 'rgba(96,205,255,' + a + ')';
+      const n = parseInt(m[1], 16);
+      return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
+    };
+    const nodes = [];
+    let cur = null, holder = null;
     for (const t of tabs) {
+      const g = t.gid ? gmap[t.gid] : null;
+      const gid = g ? g.id : null;
+      if (gid !== cur) {
+        cur = gid;
+        holder = null;
+        if (g) {
+          holder = document.createElement('div');
+          holder.className = 'tgroup';
+          holder.style.cssText = 'display:flex;align-items:center;gap:4px;padding:3px;border-radius:10px;' +
+            'border:1px solid ' + hexA(g.color, .35) + ';background:' + hexA(g.color, .12) +
+            ';transition:background .15s ease';
+          const gc = document.createElement('button');
+          gc.className = 'gchip';
+          gc.title = g.collapsed ? 'Gruppe ausklappen' : 'Gruppe einklappen';
+          gc.style.cssText = 'display:flex;align-items:center;gap:6px;border:0;background:none;' +
+            'color:var(--text);padding:4px 8px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer;flex:none';
+          gc.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:' + g.color + ';flex:none"></span>' +
+            '<span style="overflow:hidden;text-overflow:ellipsis;max-width:90px">' + g.name + '</span>' +
+            '<span style="opacity:.6">' + (g.collapsed ? '\u25B8 ' + tabs.filter((t) => t.gid === g.id).length : '\u25BE') + '</span>';
+          gc.onclick = () => send('tabgroupcollapse ' + g.id);
+          gc.onmouseenter = () => gc.style.background = hexA(g.color, .2);
+          gc.onmouseleave = () => gc.style.background = 'none';
+          const first = tabs.find((t) => t.gid === g.id);
+          if (first) {
+            gc.ondragover = (e) => { e.preventDefault(); gc.style.background = hexA(g.color, .3); };
+            gc.ondragleave = () => gc.style.background = 'none';
+            gc.ondrop = (e) => {
+              e.preventDefault(); e.stopPropagation();
+              gc.style.background = 'none';
+              const src = e.dataTransfer.getData('text/plain');
+              if (src) send('tabgroup ' + src + ' ' + first.id);
+            };
+          }
+          holder.append(gc);
+          nodes.push(holder);
+        }
+      }
+      if (g && g.collapsed) continue;
       const el = document.createElement('div');
       el.className = 'tab' + (t.id === active ? ' active' : '');
       const fav = document.createElement('div'); fav.className = 'fav';
@@ -268,8 +316,37 @@
       // Mittelklick schließt den Tab (und unterdrückt das Autoscroll-Cursor).
       el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
       el.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); send('close ' + t.id); } });
-      plus.before(el);
+      // Drag & Drop: sortieren (Linie) oder auf Tab-Mitte gruppieren.
+      const line = document.createElement('div');
+      line.style.cssText = 'position:absolute;top:2px;bottom:2px;width:2px;border-radius:2px;' +
+        'background:var(--accent);display:none;z-index:6';
+      el.append(line);
+      let dropPos = null;
+      el.draggable = true;
+      el.ondragstart = (ev) => { ev.dataTransfer.setData('text/plain', String(t.id)); el.style.opacity = '.4'; };
+      el.ondragend = () => el.style.opacity = '';
+      el.ondragover = (ev) => {
+        ev.preventDefault();
+        const r = el.getBoundingClientRect();
+        const px = ev.clientX - r.left;
+        dropPos = px < r.width * 0.3 ? 'before' : px > r.width * 0.7 ? 'after' : 'group';
+        line.style.display = dropPos === 'group' ? 'none' : 'block';
+        line.style.left = dropPos === 'before' ? '-1px' : 'auto';
+        line.style.right = dropPos === 'after' ? '-1px' : 'auto';
+        el.style.outline = dropPos === 'group' ? '2px solid var(--accent)' : 'none';
+      };
+      el.ondragleave = () => { line.style.display = 'none'; el.style.outline = 'none'; dropPos = null; };
+      el.ondrop = (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        line.style.display = 'none'; el.style.outline = 'none';
+        const src = Number(ev.dataTransfer.getData('text/plain'));
+        if (!src || src === t.id) return;
+        if (dropPos === 'group') { send('tabgroup ' + src + ' ' + t.id); return; }
+        send('tabmove ' + src + ' ' + (tabs.indexOf(t) + (dropPos === 'after' ? 1 : 0)));
+      };
+      if (holder) holder.append(el); else nodes.push(el);
     }
+    for (const n of nodes) plus.before(n);
   }
 
   function setUrl(u) {
@@ -371,8 +448,9 @@
   });
 
   window.profox = {
-    setTabs(list, activeId, h) {
+    setTabs(list, activeId, h, grps) {
       tabs = list; active = activeId;
+      groups = grps || [];
       if (h) barH = h;
       renderTabs();
       const t = tabs.find((t) => t.id === active);

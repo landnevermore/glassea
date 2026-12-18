@@ -288,6 +288,13 @@ enum UserEvent {
     CredBreach(usize, u32),
 }
 
+struct TabGroup {
+    id: u64,
+    name: String,
+    color: String,
+    collapsed: bool,
+}
+
 struct Tab {
     id: u64,
     webview: WebView,
@@ -297,6 +304,7 @@ struct Tab {
     internal: Option<String>, // HTML interner Seiten (Start/Panel) – Reload schreibt neu statt about:blank zu laden
     light: bool,             // Seitenhintergrund hell? -> Leistentexte auf dunkel schalten
     bg: String,              // oberste Seitenfarbe, wird als Leisten-Hintergrund fortgesetzt
+    group: Option<u64>,      // Tab-Gruppe (Anzeige in der Tab-Leiste)
 }
 
 struct Browser {
@@ -305,6 +313,8 @@ struct Browser {
     ctx: WebContext,
     proxy: EventLoopProxy<UserEvent>,
     tabs: Vec<Tab>,
+    groups: Vec<TabGroup>,
+    next_group: u64,
     active: u64,
     next_id: u64,
     start_html: String,
@@ -620,7 +630,7 @@ fn build_tab(
         .with_browser_extensions_enabled(true);
     let webview = builder.with_html(start_html).build_as_child(window)?;
     downloads::attach(&webview, Arc::clone(downloads), proxy.clone());
-    Ok(Tab { id, webview, url: String::new(), title: "Neuer Tab".into(), is_start: false, internal: None, light: false, bg: String::new() })
+    Ok(Tab { id, webview, url: String::new(), title: "Neuer Tab".into(), is_start: false, internal: None, light: false, bg: String::new(), group: None })
 }
 
 impl Browser {
@@ -664,18 +674,33 @@ impl Browser {
             .iter()
             .map(|t| {
                 format!(
-                    "{{\"id\":{},\"title\":{},\"url\":{},\"light\":{},\"bg\":{}}}",
+                    "{{\"id\":{},\"title\":{},\"url\":{},\"light\":{},\"bg\":{},\"gid\":{}}}",
                     t.id,
                     js_str(&t.title),
                     js_str(&t.url),
                     t.light,
-                    js_str(&t.bg)
+                    js_str(&t.bg),
+                    t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into())
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let groups = self
+            .groups
+            .iter()
+            .map(|g| {
+                format!(
+                    "{{\"id\":{},\"name\":{},\"color\":{},\"collapsed\":{}}}",
+                    g.id,
+                    js_str(&g.name),
+                    js_str(&g.color),
+                    g.collapsed
                 )
             })
             .collect::<Vec<_>>()
             .join(",");
         let _ = self.chrome.evaluate_script(&format!(
-            "window.profox && profox.setTabs([{list}], {}, {});",
+            "window.profox && profox.setTabs([{list}], {}, {}, [{groups}]);",
             self.active,
             CHROME_H
         ));
@@ -1033,6 +1058,8 @@ impl Browser {
         if self.active == id {
             self.active = self.tabs[idx.saturating_sub(1).min(self.tabs.len() - 1)].id;
         }
+        // Gruppen ohne Tabs aufräumen.
+        self.groups.retain(|g| self.tabs.iter().any(|t| t.group == Some(g.id)));
         self.layout();
         self.push_tabs();
         self.focus_active();
@@ -1468,6 +1495,70 @@ impl Browser {
                 let id = self.active;
                 self.close_tab(id, cf);
             }
+            "tabmove" => {
+                let mut it = arg.split_whitespace();
+                if let (Some(a), Some(i)) = (it.next(), it.next()) {
+                    if let (Ok(a), Ok(i)) = (a.parse::<u64>(), i.parse::<usize>()) {
+                        if let Some(pos) = self.tabs.iter().position(|t| t.id == a) {
+                            let tab = self.tabs.remove(pos);
+                            let i = i.min(self.tabs.len());
+                            self.tabs.insert(i, tab);
+                            self.push_tabs();
+                        }
+                    }
+                }
+            }
+            "tabgroup" => {
+                let mut it = arg.split_whitespace();
+                if let (Some(a), Some(b)) = (it.next(), it.next()) {
+                    if let (Ok(a), Ok(b)) = (a.parse::<u64>(), b.parse::<u64>()) {
+                        // Ziel-Gruppe bestimmen oder aus beiden Tabs eine neue bilden.
+                        let target_group = self.tabs.iter().find(|t| t.id == b).and_then(|t| t.group);
+                        let gid = match target_group {
+                            Some(g) => g,
+                            None => {
+                                const COLORS: [&str; 7] = ["#ff6b6b", "#ffa94d", "#ffd43b", "#69db7c", "#4dabf7", "#b197fc", "#f783ac"];
+                                let gid = self.next_group;
+                                self.next_group += 1;
+                                let color = COLORS[(gid as usize) % COLORS.len()].to_string();
+                                self.groups.push(TabGroup { id: gid, name: format!("Gruppe {gid}"), color, collapsed: false });
+                                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == b) {
+                                    t.group = Some(gid);
+                                }
+                                gid
+                            }
+                        };
+                        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == a) {
+                            t.group = Some(gid);
+                        }
+                        // Gruppierte Tabs zusammenhalten: a direkt hinter b einsortieren.
+                        if let Some(pos) = self.tabs.iter().position(|t| t.id == a) {
+                            let tab = self.tabs.remove(pos);
+                            let target = self.tabs.iter().position(|t| t.id == b).unwrap_or(0);
+                            let at = (target + 1).min(self.tabs.len());
+                            self.tabs.insert(at, tab);
+                        }
+                        self.push_tabs();
+                    }
+                }
+            }
+            "tabungroup" => {
+                if let Ok(a) = arg.parse::<u64>() {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == a) {
+                        t.group = None;
+                    }
+                    self.groups.retain(|g| self.tabs.iter().any(|t| t.group == Some(g.id)));
+                    self.push_tabs();
+                }
+            }
+            "tabgroupcollapse" => {
+                if let Ok(g) = arg.parse::<u64>() {
+                    if let Some(gr) = self.groups.iter_mut().find(|x| x.id == g) {
+                        gr.collapsed = !gr.collapsed;
+                    }
+                    self.push_tabs();
+                }
+            }
             "focusurl" => self.focus_url(),
             "commandcenter" => {
                 self.peek = false;
@@ -1693,6 +1784,8 @@ fn main() -> wry::Result<()> {
         ctx,
         proxy,
         tabs: vec![first],
+        groups: vec![],
+        next_group: 1,
         active: 1,
         next_id: 2,
         start_html: std::mem::take(&mut start_html),
