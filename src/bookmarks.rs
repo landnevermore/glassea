@@ -107,6 +107,21 @@ fn entry_contains(e: &Entry, id: u64) -> bool {
     }
 }
 
+/// Elternordner eines Eintrags (None = oberste Ebene).
+fn parent_of(items: &[Entry], id: u64) -> Option<u64> {
+    for e in items {
+        if let Entry::Folder { id: fid, items: children, .. } = e {
+            if children.iter().any(|c| c.id() == id) {
+                return Some(*fid);
+            }
+            if let Some(p) = parent_of(children, id) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
 fn find_url(items: &[Entry], url: &str) -> Option<u64> {
     for e in items {
         match e {
@@ -241,6 +256,23 @@ impl Store {
                 }
             },
         }
+    }
+
+    /// Legt `a` und `b` in einen neuen Ordner (im Elternordner von `b`) und gibt dessen id zurück.
+    pub fn group_into_folder(&mut self, a: u64, b: u64) -> Option<u64> {
+        if a == b {
+            return None;
+        }
+        let parent = parent_of(&self.items, b);
+        let id = self.new_id();
+        self.insert_at(
+            Entry::Folder { id, name: "Neuer Ordner".into(), color: None, items: vec![] },
+            parent,
+        );
+        if !self.move_to(a, Some(id)) || !self.move_to(b, Some(id)) {
+            return None;
+        }
+        Some(id)
     }
 
     /// Übernimmt den Firefox-Ordnerbaum (einmalig bei Erstimport).

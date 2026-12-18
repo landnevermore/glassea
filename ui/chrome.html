@@ -133,23 +133,6 @@
   #star.on svg.icon { fill: var(--accent); stroke: var(--accent); }
   #star svg.icon { width: 14px; height: 14px; }
 
-  /* Lesezeichen-Leiste */
-  #bookmarks { display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 8px;
-    overflow-x: auto; overflow-y: hidden; }
-  #bookmarks::-webkit-scrollbar { height: 0; }
-  .bm { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
-    border-radius: 8px; color: var(--muted); white-space: nowrap; overflow: hidden;
-    max-width: 200px; flex: none; min-width: 0; cursor: pointer; font-size: 12px;
-    background: var(--layer); border: 1px solid var(--stroke);
-    transition: background .1s, color .1s; }
-  .bm:hover { background: var(--layer-hover); color: var(--text); }
-  .bm.dragging { opacity: .35; }
-  .bm.drop { outline: 2px solid var(--accent); outline-offset: -2px;
-    background: color-mix(in srgb, var(--accent) 16%, transparent) !important; }
-  .bm.flash { animation: bmFlash .7s ease; }
-  .bm .fav { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-  .bm span { overflow: hidden; text-overflow: ellipsis; }
-
   /* Icon-Buttons in der Leiste: gedämpftes Weiß statt Vollweiß (blendet sonst zu stark) */
   .nav, .btn, .wbtn, #newtab, #searchbtn, #star { color: var(--muted); }
   .nav:hover, .btn:hover, .wbtn:hover, #newtab:hover, #searchbtn:hover, #star:hover { color: var(--text); }
@@ -227,7 +210,6 @@
     <button id="star" title="Seite als Lesezeichen"><svg class="icon"><use href="#i-star"/></svg></button>
   </div>
 </div>
-<div id="bookmarks"></div>
 <script>
   let tabs = [], active = 0;
   let barH = 76; // Höhe der sichtbaren Leiste in CSS-px (kommt mit setTabs)
@@ -307,7 +289,6 @@
     input.value = u && u !== 'about:blank' ? u : '';
   }
 
-  let bmList = [];
   let barMenuEl = null;
   const closeBarMenu = (notify) => {
     if (!barMenuEl) return;
@@ -317,7 +298,7 @@
     if (t && t.bg) applyBarBg(t.bg);
     if (notify !== false) send('uspaceclose');
   };
-  const barMenu = (ev, b, tabEl, inInput) => {
+  const barMenu = (ev, tabEl, inInput) => {
     closeBarMenu(false);
     ev.preventDefault();
     document.documentElement.classList.add('uopen');
@@ -343,30 +324,7 @@
     };
     const sep = () => box.append(Object.assign(document.createElement('div'),
       { style: 'height:1px;margin:4px 8px;background:rgba(127,127,127,.25)' }));
-    if (b) {
-      item(b.kind === 'folder' ? 'Ordner öffnen' : 'Öffnen', () => {
-        closeBarMenu();
-        if (b.kind === 'folder') send('bookmarksview');
-        else send('nav ' + b.url);
-      });
-      item('Umbenennen', () => {
-        const inp = document.createElement('input');
-        Object.assign(inp.style, { width: '100%', boxSizing: 'border-box', padding: '8px 10px',
-          borderRadius: '6px', border: '1px solid var(--accent)', background: 'transparent',
-          color: 'inherit', font: 'inherit', outline: 'none' });
-        inp.value = b.kind === 'folder' ? b.name : b.title;
-        box.textContent = '';
-        box.append(inp);
-        inp.focus(); inp.select();
-        inp.onkeydown = (e) => {
-          e.stopPropagation();
-          if (e.key === 'Enter') { const v = inp.value.trim(); if (v) send('cc:bmrename ' + b.id + ' ' + v); closeBarMenu(); }
-          else if (e.key === 'Escape') closeBarMenu();
-        };
-      });
-      item('Löschen', () => { send('cc:bmdelete ' + b.id); closeBarMenu(); });
-      sep();
-    } else if (tabEl) {
+    if (tabEl) {
       item('Tab aktivieren', () => { send('activate ' + tabEl.dataset.tabid); closeBarMenu(); });
       item('Tab schließen', () => { send('close ' + tabEl.dataset.tabid); closeBarMenu(); });
       sep();
@@ -396,11 +354,9 @@
   document.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     if (barMenuEl && barMenuEl.contains(ev.target)) return;
-    const chip = ev.target.closest('#bookmarks .bm');
-    const b = chip ? bmList.find((x) => String(x.id) === chip.dataset.bmid) : null;
     const tabEl = ev.target.closest('.tab');
     const inInput = ev.target.closest('input, textarea');
-    barMenu(ev, b, tabEl, inInput);
+    barMenu(ev, tabEl, inInput);
   });
 
   window.profox = {
@@ -414,66 +370,6 @@
       if (t && t.bg) {
         applyBarBg(t.bg);
         document.documentElement.classList.toggle('light', !!t.light);
-      }
-    },
-    setBookmarks(list) {
-      const bar = $('#bookmarks');
-      bar.textContent = '';
-      bmList = list;
-      for (const b of list) {
-        const a = document.createElement('div');
-        a.className = 'bm';
-        a.dataset.bmid = b.id;
-        const fav = document.createElement('div'); fav.className = 'fav';
-        const t = document.createElement('span');
-        if (b.kind === 'folder') {
-          const col = /^#[0-9a-f]{3,8}$/i.test(b.color || '') ? b.color : 'var(--muted)';
-          fav.innerHTML = '<svg class="icon" style="width:10px;height:10px;stroke:' + col + '"><use href="#i-folder"/></svg>';
-          t.textContent = b.name;
-          a.append(fav, t);
-          a.title = 'Ordner – als App-Grid öffnen';
-          a.onclick = () => send('shelfopen ' + b.id);
-        } else {
-          fav.style.background = `hsl(${hue(b.title)} 80% 68%)`;
-          t.textContent = b.title || b.url;
-          a.title = b.url;
-          a.append(fav, t);
-          a.onclick = () => send('nav ' + b.url);
-        }
-        // Drag & Drop wie im User Space: ziehen dimmt, Einfüge-Linie für Reorder,
-        // Ordner-Mitte heißt "hinein", Move per IPC.
-        a.style.position = 'relative';
-        const line = document.createElement('div');
-        Object.assign(line.style, { position: 'absolute', top: '2px', bottom: '2px', width: '2px',
-          borderRadius: '2px', background: 'var(--accent)', display: 'none',
-          boxShadow: '0 0 8px color-mix(in srgb, var(--accent) 60%, transparent)' });
-        a.append(line);
-        let dropPos = null;
-        a.draggable = true;
-        a.ondragstart = (e) => { e.dataTransfer.setData('text/plain', String(b.id)); a.classList.add('dragging'); };
-        a.ondragend = () => a.classList.remove('dragging');
-        a.ondragover = (e) => {
-          e.preventDefault();
-          const r = a.getBoundingClientRect();
-          const x = e.clientX - r.left;
-          dropPos = x < r.width * 0.3 ? 'before' : x > r.width * 0.7 ? 'after' : (b.kind === 'folder' ? 'into' : 'after');
-          line.style.display = dropPos === 'into' ? 'none' : 'block';
-          line.style.left = dropPos === 'before' ? '0' : 'auto';
-          line.style.right = dropPos === 'after' ? '0' : 'auto';
-          a.classList.toggle('drop', b.kind === 'folder' && dropPos === 'into');
-        };
-        a.ondragleave = () => { line.style.display = 'none'; a.classList.remove('drop'); dropPos = null; };
-        a.ondrop = (e) => {
-          e.preventDefault(); e.stopPropagation();
-          line.style.display = 'none'; a.classList.remove('drop');
-          const src = Number(e.dataTransfer.getData('text/plain'));
-          if (!src || src === b.id) return;
-          bmFlash = src;
-          if (dropPos === 'into') { send('cc:bmmove ' + src + ' ' + b.id); return; }
-          send('cc:bmmovepos ' + src + ' 0 ' + (list.indexOf(b) + (dropPos === 'after' ? 1 : 0)));
-        };
-        if (b.id === bmFlash) { a.classList.add('flash'); bmFlash = 0; }
-        bar.append(a);
       }
     },
     setDownloads(n) {
@@ -635,9 +531,7 @@
       setFocus(0); // Zurück-Button zuerst
     };
     const openSettings = () => openView('Einstellungen', () => {
-      vRow('Lesezeichenleiste', data.bookmarksBar ? 'Sichtbar unter der Adressleiste' : 'Ausgeblendet',
-        [vBtn(data.bookmarksBar ? 'Ausblenden' : 'Einblenden', () => { closeView(); post('togglebookmarks'); })]);
-      vRow('Startseite', 'Aktuellen Tab zur Startseite machen',
+    vRow('Startseite', 'Aktuellen Tab zur Startseite machen',
         [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]);
       vRow('Vollbild', 'F11',
         [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]);
@@ -959,11 +853,11 @@
           ev.preventDefault();
           const r = c.getBoundingClientRect();
           const y = ev.clientY - r.top;
-          dropPos = y < r.height * 0.3 ? 'before' : y > r.height * 0.7 ? 'after' : (isFolder ? 'into' : 'after');
+          dropPos = y > r.height * 0.7 ? 'after' : (isFolder ? (y < r.height * 0.3 ? 'before' : 'into') : 'group');
           line.style.display = dropPos === 'into' ? 'none' : 'block';
-          line.style.top = dropPos === 'before' ? '-1px' : 'auto';
+          line.style.top = dropPos === 'before' || dropPos === 'group' ? '-1px' : 'auto';
           line.style.bottom = dropPos === 'after' ? '-1px' : 'auto';
-          c.classList.toggle('drop', isFolder && dropPos === 'into');
+          c.classList.toggle('drop', dropPos === 'into');
         };
         c.ondragleave = () => { line.style.display = 'none'; c.classList.remove('drop'); dropPos = null; };
         c.ondrop = (ev) => {
@@ -973,6 +867,7 @@
           if (!src || src === e.id) return;
           bmFlash = src;
           if (dropPos === 'into') { post('cc:bmmove ' + src + ' ' + e.id); return; }
+          if (dropPos === 'group') { post('cc:bmgroup ' + src + ' ' + e.id); return; }
           const parent = bmPath.length ? bmPath[bmPath.length - 1] : 0;
           post('cc:bmmovepos ' + src + ' ' + parent + ' ' + (items.indexOf(e) + (dropPos === 'after' ? 1 : 0)));
         };
@@ -1444,7 +1339,7 @@
         const col = isFolder && /^#[0-9a-f]{3,8}$/i.test(e.color || '') ? e.color : '#60cdff';
         const t = document.createElement('button');
         Object.assign(t.style, { display: 'flex', flexDirection: 'column', alignItems: 'center',
-          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px',
+          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px', position: 'relative',
           border: '1px solid rgba(255,255,255,.08)', background: 'rgba(255,255,255,.05)',
           color: '#fff', cursor: 'pointer', font: 'inherit', overflow: 'hidden',
           transition: 'transform .15s cubic-bezier(.2,0,0,1), background .15s ease',
@@ -1495,6 +1390,45 @@
         t.onclick = () => {
           if (isFolder) { path.push(e.id); draw(); }
           else send('cc:nav ' + e.url);
+        };
+        // Drag & Drop: sortieren, in Ordner legen, Lesezeichen zu Ordner gruppieren.
+        t.draggable = true;
+        t.ondragstart = (ev) => { ev.dataTransfer.setData('text/plain', String(e.id)); t.style.opacity = '.35'; };
+        t.ondragend = () => t.style.opacity = '';
+        const line = document.createElement('div');
+        Object.assign(line.style, { position: 'absolute', top: '8px', bottom: '8px', width: '2px',
+          borderRadius: '2px', background: 'var(--accent)', display: 'none', zIndex: '5' });
+        t.append(line);
+        let dropPos = null;
+        t.ondragover = (ev) => {
+          ev.preventDefault();
+          const r = t.getBoundingClientRect();
+          const x = ev.clientX - r.left;
+          dropPos = x > r.width * 0.7 ? 'after' : (isFolder ? (x < r.width * 0.3 ? 'before' : 'into') : 'group');
+          line.style.display = dropPos === 'into' ? 'none' : 'block';
+          line.style.left = dropPos === 'before' || dropPos === 'group' ? '0' : 'auto';
+          line.style.right = dropPos === 'after' ? '0' : 'auto';
+          t.style.outline = dropPos === 'into' ? '2px solid var(--accent)' : 'none';
+        };
+        t.ondragleave = () => { line.style.display = 'none'; t.style.outline = 'none'; dropPos = null; };
+        t.ondrop = (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          line.style.display = 'none'; t.style.outline = 'none';
+          const src = Number(ev.dataTransfer.getData('text/plain'));
+          if (!src || src === e.id) return;
+          const parent = path.length ? path[path.length - 1] : 0;
+          if (dropPos === 'into') {
+            // In den Ordner legen und ihn gleich öffnen.
+            send('cc:bmmove ' + src + ' ' + e.id);
+            send('shelfsync ' + e.id);
+          } else if (dropPos === 'group') {
+            // Lesezeichen auf Lesezeichen -> gemeinsamer Ordner.
+            send('cc:bmgroup ' + src + ' ' + e.id);
+            send('shelfsync ' + parent);
+          } else {
+            send('cc:bmmovepos ' + src + ' ' + parent + ' ' + (items.indexOf(e) + (dropPos === 'after' ? 1 : 0)));
+            send('shelfsync ' + parent);
+          }
         };
         grid.append(t);
       });

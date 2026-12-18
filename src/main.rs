@@ -19,7 +19,6 @@ use wry::{
 };
 
 const CHROME_H: f64 = 76.0; // Tab-Zeile (36) + Such-Zeile (40)
-const BOOKMARKS_H: f64 = 30.0; // optionale Lesezeichen-Leiste darunter
 const SHADOW_PAD: f64 = 8.0; // transparente Zone unter der Leiste, damit Schatten nicht abgeschnitten werden
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
 // wry-Defaults ohne msSmartScreenProtection: SmartScreen bleibt aktiv.
@@ -62,7 +61,6 @@ window.addEventListener('keydown', (e) => {
   else if (k === 'k') m = 'commandcenter';
   else if (k === 't') m = 'newtab';
   else if (k === 'w') m = 'closetab';
-  else if (k === 'b' && e.shiftKey) m = 'togglebookmarks';
   else if (k === 'p' && e.shiftKey) m = 'credpanel';
   if (m) { e.preventDefault(); e.stopImmediatePropagation(); window.ipc.postMessage(m); }
 }, true);
@@ -255,8 +253,6 @@ struct Browser {
     active: u64,
     next_id: u64,
     start_html: String,
-    bookmarks_bar: bool,
-    bar_marker: PathBuf,
     downloads: Arc<Mutex<downloads::Downloads>>,
     last_dl_push: Option<Instant>,
     creds: Vec<credentials::Login>,
@@ -558,8 +554,7 @@ impl Browser {
 
     fn layout(&self) {
         let (w, h, scale) = self.size();
-        let chrome_h = CHROME_H + if self.bookmarks_bar { BOOKMARKS_H } else { 0.0 };
-        let bar = (chrome_h * scale) as u32;
+        let bar = (CHROME_H * scale) as u32;
         let fullscreen = self.window.fullscreen().is_some();
         // User Space/Kontextmenü offen: Chrome-Webview deckt das ganze Fenster, das Panel rendert darin.
         // Sonst: Leistenhöhe + transparente Schatten-Zone unten.
@@ -605,7 +600,7 @@ impl Browser {
         let _ = self.chrome.evaluate_script(&format!(
             "window.profox && profox.setTabs([{list}], {}, {});",
             self.active,
-            CHROME_H + if self.bookmarks_bar { BOOKMARKS_H } else { 0.0 }
+            CHROME_H
         ));
         self.push_star();
     }
@@ -719,8 +714,7 @@ impl Browser {
     }
 
     fn push_bookmarks(&self) {
-        let list = serde_json::to_string(&self.bm.items).unwrap_or_else(|_| "[]".into());
-        let _ = self.chrome.evaluate_script(&format!("profox.setBookmarks({list})"));
+        // Die obere Lesezeichenleiste ist entfallen – nur noch den Stern-Zustand aktualisieren.
         self.push_star();
     }
 
@@ -737,10 +731,9 @@ impl Browser {
     fn bm_changed(&mut self) {
         self.bm.save(&self.bm_path);
         self.push_bookmarks();
-        // Nur wenn der User Space schon offen ist, die View neu rendern –
-        // Drag & Drop in der Lesezeichenleiste darf das Panel nicht aufspringen lassen.
-        if self.uspace {
-            self.uspace_view = Some("bookmarks".into());
+        // Nur eine offene User-Space-View neu rendern; das Shelf synchronisiert sich
+        // über "shelfsync" selbst (sonst würde das Panel das Shelf ersetzen).
+        if self.uspace && self.uspace_view.is_some() {
             self.show_user_space();
         }
     }
@@ -753,16 +746,6 @@ impl Browser {
             .map(|t| self.bm.contains_url(&t.url))
             .unwrap_or(false);
         let _ = self.chrome.evaluate_script(&format!("profox.setStar({marked})"));
-    }
-
-    fn toggle_bookmarks_bar(&mut self) {
-        self.bookmarks_bar = !self.bookmarks_bar;
-        if self.bookmarks_bar {
-            let _ = std::fs::write(&self.bar_marker, "on");
-        } else {
-            let _ = std::fs::remove_file(&self.bar_marker);
-        }
-        self.layout();
     }
 
     fn end_peek(&mut self) {
@@ -906,6 +889,15 @@ impl Browser {
                 if let (Some(a), Some(b), Some(i)) = (it.next(), it.next(), it.next()) {
                     if let (Ok(a), Ok(b), Ok(i)) = (a.parse::<u64>(), b.parse::<u64>(), i.parse::<usize>()) {
                         self.bm_edit(|bm| bm.move_to_pos(a, if b == 0 { None } else { Some(b) }, i));
+                    }
+                }
+            }
+            "cc:bmgroup" => {
+                // Lesezeichen auf Lesezeichen gezogen -> gemeinsamer neuer Ordner.
+                let mut it = arg.split_whitespace();
+                if let (Some(a), Some(b)) = (it.next(), it.next()) {
+                    if let (Ok(a), Ok(b)) = (a.parse::<u64>(), b.parse::<u64>()) {
+                        self.bm_edit(|bm| bm.group_into_folder(a, b).is_some());
                     }
                 }
             }
@@ -1097,11 +1089,7 @@ impl Browser {
             .join(",");
         // Seite beginnt im Fenstermodus unter der Leiste -> Dropdown an deren Unterkante (0 im Seiten-Viewport),
         // nur im Fullscreen läuft die Seite full-bleed und braucht den Leisten-Offset.
-        let top = if self.window.fullscreen().is_some() {
-            if self.bookmarks_bar { CHROME_H + BOOKMARKS_H } else { CHROME_H }
-        } else {
-            0.0
-        };
+        let top = if self.window.fullscreen().is_some() { CHROME_H } else { 0.0 };
         let js = format!(
             r#"
 (() => {{
@@ -1225,7 +1213,6 @@ impl Browser {
             "bookmarks": &self.bm.items,
             "history": history,
             "accent": self.accent,
-            "bookmarksBar": self.bookmarks_bar,
             "user": std::env::var("USERNAME").unwrap_or_default(),
             "dataDir": data_dir().display().to_string(),
             "version": env!("CARGO_PKG_VERSION"),
@@ -1238,7 +1225,7 @@ impl Browser {
             "backup": backup,
             "view": view,
             // Höhe der Leiste in CSS-px: das Panel beginnt darunter, die Leiste bleibt bedienbar.
-            "barH": CHROME_H + if self.bookmarks_bar { BOOKMARKS_H } else { 0.0 },
+            "barH": CHROME_H,
         });
         self.uspace = true;
         self.layout();
@@ -1384,13 +1371,6 @@ impl Browser {
                 self.show_user_space();
             }
             "uspacepeekend" => self.end_peek(),
-            "togglebookmarks" => {
-                self.toggle_bookmarks_bar();
-                // Offenes User Space aktualisieren, damit der Einstellungs-Zustand stimmt.
-                if self.uspace {
-                    self.show_user_space();
-                }
-            }
             "credfill" => {
                 if let Ok(i) = arg.parse() {
                     self.fill_cred(i);
@@ -1410,6 +1390,14 @@ impl Browser {
                     self.bar_menu = true;
                     self.layout();
                     self.raise_chrome();
+                }
+            }
+            "shelfsync" => {
+                // Shelf-Inhalt nach Änderungen neu schicken, im selben Ordner bleiben.
+                if self.uspace {
+                    let list = serde_json::to_string(&self.bm.items).unwrap_or_else(|_| "[]".into());
+                    let start = arg.trim().parse::<u64>().unwrap_or(0);
+                    let _ = self.chrome.evaluate_script(&format!("profox.showShelf({list}, {start});"));
                 }
             }
             "shelfopen" => {
@@ -1446,13 +1434,6 @@ impl Browser {
                 self.show_user_space();
             }
             "uspacepeekend" => self.end_peek(),
-            "togglebookmarks" => {
-                self.toggle_bookmarks_bar();
-                // Offenes User Space aktualisieren, damit der Einstellungs-Zustand stimmt.
-                if self.uspace {
-                    self.show_user_space();
-                }
-            }
             "bookmarktoggle" => {
                 let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
                 if tab.url.is_empty() || tab.url == "about:blank" {
@@ -1607,8 +1588,6 @@ fn main() -> wry::Result<()> {
         active: 1,
         next_id: 2,
         start_html: std::mem::take(&mut start_html),
-        bookmarks_bar: dir.join("bookmarks-bar.on").exists(),
-        bar_marker: dir.join("bookmarks-bar.on"),
         downloads,
         last_dl_push: None,
         creds: vec![],
