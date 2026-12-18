@@ -1,0 +1,1736 @@
+// PROFOX: minimal browser shell over the system WebView2 runtime (no bundled engine).
+mod bookmarks;
+mod credentials;
+mod downloads;
+mod extensions;
+mod firefox;
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use tao::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::window::{Window, WindowBuilder};
+use wry::{
+    NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder,
+    WebViewBuilderExtWindows,
+};
+
+const CHROME_H: f64 = 76.0; // Tab-Zeile (36) + Such-Zeile (40)
+const BOOKMARKS_H: f64 = 30.0; // optionale Lesezeichen-Leiste darunter
+const SHADOW_PAD: f64 = 8.0; // transparente Zone unter der Leiste, damit Schatten nicht abgeschnitten werden
+const CHROME_HTML: &str = include_str!("../ui/chrome.html");
+// wry-Defaults ohne msSmartScreenProtection: SmartScreen bleibt aktiv.
+// Alle Webviews im selben Datenverzeichnis müssen dieselben Args nutzen.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
+
+// In jede Content-Seite injiziert: weiches Einblenden + Tastatur-Shortcuts -> IPC an die Shell.
+// window-Capture: läuft vor allen Seiten-Handlern (Seiten fangen z. B. Ctrl+K selbst ab).
+const CONTENT_JS: &str = r#"
+// Weiches Einblenden: Theme-Fläche über der Seite, blendet nach dem ersten Paint aus,
+// damit Laden/Navigation nicht als hartes Aufblitzen sichtbar wird.
+(() => {
+  const apply = () => {
+    if (!document.documentElement) { setTimeout(apply, 0); return; }
+    const v = document.createElement('div');
+    Object.assign(v.style, {
+      position: 'fixed', inset: '0', zIndex: '2147483647', pointerEvents: 'none',
+      background: '__BG__', opacity: '1', transition: 'opacity .3s ease',
+    });
+    document.documentElement.appendChild(v);
+    const hide = () => { v.style.opacity = '0'; setTimeout(() => v.remove(), 320); };
+    const paint = () => requestAnimationFrame(() => setTimeout(hide, 60));
+    if (document.readyState === 'interactive' || document.readyState === 'complete') paint();
+    else document.addEventListener('DOMContentLoaded', paint, { once: true });
+    setTimeout(hide, 2000); // Fallback, falls die Seite nie fertig lädt
+  };
+  apply();
+})();
+
+window.addEventListener('keydown', (e) => {
+  if (!window.ipc) return;
+  if (e.key === 'F11') { e.preventDefault(); e.stopImmediatePropagation(); window.ipc.postMessage('fullscreen'); return; }
+  if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) {
+    e.preventDefault(); e.stopImmediatePropagation(); window.ipc.postMessage('reload'); return;
+  }
+  if (!e.ctrlKey) return;
+  const k = e.key.toLowerCase();
+  let m = null;
+  if (k === 'l') m = 'focusurl';
+  else if (k === 'k') m = 'commandcenter';
+  else if (k === 't') m = 'newtab';
+  else if (k === 'w') m = 'closetab';
+  else if (k === 'b' && e.shiftKey) m = 'togglebookmarks';
+  else if (k === 'p' && e.shiftKey) m = 'credpanel';
+  if (m) { e.preventDefault(); e.stopImmediatePropagation(); window.ipc.postMessage(m); }
+}, true);
+
+// Oberste Seitenfarbe an die Leiste melden: sie setzt den Seitenhintergrund fort.
+const probe = () => {
+  const b = document.body ? getComputedStyle(document.body).backgroundColor : '';
+  const r = getComputedStyle(document.documentElement).backgroundColor;
+  const c = b && b !== 'transparent' && b !== 'rgba(0, 0, 0, 0)' ? b : r;
+  const m = c.match(/rgba?\(([^)]+)\)/);
+  if (!m) return;
+  const p = m[1].split(',').map(Number);
+  const light = 0.2126*p[0] + 0.7152*p[1] + 0.0722*p[2] > 140;
+  if (window.ipc) window.ipc.postMessage('pagebg ' + (light ? 1 : 0) + ' rgb(' + p[0] + ',' + p[1] + ',' + p[2] + ')');
+};
+if (document.readyState === 'complete') probe();
+else window.addEventListener('load', probe, { once: true });
+
+// Login-Feld erkannt -> Leiste darf passende Logins für diese Origin anbieten.
+window.addEventListener('load', () => {
+  const pw = [...document.querySelectorAll('input[type=password]')].some((e) => e.offsetParent !== null);
+  if (pw && window.ipc) window.ipc.postMessage('loginform');
+}, { once: true });
+
+// Lesezeichen-Shelf: Maus am unteren Rand öffnet die Leisten-Ansicht.
+let lastShelf = 0;
+document.addEventListener('mousemove', (e) => {
+  if (!window.ipc) return;
+  const now = Date.now();
+  if (now - lastShelf < 500) return;
+  if (e.clientY > window.innerHeight - 8) { lastShelf = now; window.ipc.postMessage('shelfopen'); }
+}, { passive: true });
+
+// Kino-Modus: in Fullscreen blendet die Chrome-Leiste aus; Maus an der Oberkante holt sie zurück.
+let lastTop = 0;
+document.addEventListener('mousemove', (e) => {
+  if (!window.ipc) return;
+  const now = Date.now();
+  if (now - lastTop < 250) return;
+  if (e.clientY < 90) { lastTop = now; window.ipc.postMessage('topmouse'); }
+  else if (e.clientY > 160) { lastTop = now; window.ipc.postMessage('leavetop'); }
+}, { passive: true });
+
+// Eigenes Kontextmenü statt des WebView2-Standardmenüs (rechts: gleiche Optik wie Leiste).
+(() => {
+  let menu = null;
+  const close = () => { if (menu) { menu.remove(); menu = null; } };
+  const copyText = (t) => {
+    const ta = document.createElement('textarea');
+    ta.value = t;
+    Object.assign(ta.style, { position: 'fixed', opacity: '0', left: '-9999px' });
+    document.body.append(ta);
+    ta.select();
+    try { document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+  };
+  document.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault();
+    close();
+    const dark = !matchMedia('(prefers-color-scheme: light)').matches;
+    const box = document.createElement('div');
+    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '220px',
+      padding: '6px', borderRadius: '10px',
+      background: dark ? 'rgba(30,30,32,.97)' : 'rgba(250,250,250,.98)',
+      color: dark ? '#fff' : 'rgba(0,0,0,.9)',
+      border: '1px solid ' + (dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'),
+      boxShadow: '0 12px 32px rgba(0,0,0,.45)',
+      font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+    const item = (label, fn) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      Object.assign(b.style, { display: 'block', width: '100%', textAlign: 'left', border: '0',
+        background: 'none', color: 'inherit', padding: '8px 12px', borderRadius: '6px',
+        font: 'inherit', cursor: 'pointer' });
+      b.onmouseenter = () => b.style.background = 'rgba(127,127,127,.18)';
+      b.onmouseleave = () => b.style.background = 'none';
+      b.onclick = () => { close(); fn(); };
+      box.append(b);
+    };
+    const sep = () => box.append(Object.assign(document.createElement('div'),
+      { style: 'height:1px;margin:4px 8px;background:rgba(127,127,127,.25)' }));
+    const a = ev.target.closest('a[href]');
+    const img = ev.target.closest('img');
+    const ed = ev.target.closest('input, textarea, [contenteditable]');
+    const sel = String(window.getSelection());
+    if (a && a.href) {
+      item('Link im neuen Tab öffnen', () => window.ipc && window.ipc.postMessage('opennewtab ' + a.href));
+      item('Link öffnen', () => { location.href = a.href; });
+      item('Link-Adresse kopieren', () => copyText(a.href));
+      sep();
+    }
+    if (img && img.src) {
+      item('Bild im neuen Tab öffnen', () => window.ipc && window.ipc.postMessage('opennewtab ' + img.src));
+      item('Bild-Adresse kopieren', () => copyText(img.src));
+      sep();
+    }
+    if (sel) { item('Kopieren', () => copyText(sel)); sep(); }
+    if (ed) {
+      item('Ausschneiden', () => document.execCommand('cut'));
+      item('Kopieren', () => document.execCommand('copy'));
+      item('Einfügen', () => {
+        ed.focus();
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          navigator.clipboard.readText()
+            .then((t) => document.execCommand('insertText', false, t))
+            .catch(() => {});
+        }
+      });
+      item('Alles auswählen', () => { ed.focus(); if (ed.select) ed.select(); });
+      sep();
+    }
+    item('Zurück', () => history.back());
+    item('Vorwärts', () => history.forward());
+    item('Neu laden', () => window.ipc && window.ipc.postMessage('reload'));
+    sep();
+    item('Seite als Lesezeichen', () => window.ipc && window.ipc.postMessage('bookmarktoggle'));
+    item('User Space', () => window.ipc && window.ipc.postMessage('commandcenter'));
+    document.documentElement.append(box);
+    const r = box.getBoundingClientRect();
+    box.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
+    box.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - r.height - 8)) + 'px';
+    menu = box;
+  }, true);
+  document.addEventListener('mousedown', (e) => { if (menu && !menu.contains(e.target)) close(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); }, true);
+})();
+
+// Alt halten = User Space "peek" (loslassen schließt wieder).
+let altTimer = null, altPeeked = false;
+window.addEventListener('keydown', (e) => {
+  if (!window.ipc) return;
+  if (e.key === 'Alt' && !e.repeat) {
+    altTimer = setTimeout(() => { altTimer = null; altPeeked = true; window.ipc.postMessage('uspacepeek'); }, 250);
+  } else if (altTimer) {
+    clearTimeout(altTimer); altTimer = null;
+  }
+}, true);
+window.addEventListener('keyup', (e) => {
+  if (e.key !== 'Alt' || !window.ipc) return;
+  if (altTimer) { clearTimeout(altTimer); altTimer = null; }
+  else if (altPeeked) { altPeeked = false; window.ipc.postMessage('uspacepeekend'); }
+}, true);
+"#;
+
+const EXT_README: &str = r#"Chrome-/Edge-Extensions laden
+================================
+1. Extension als .crx herunterladen und hierher legen - wird beim Start
+   automatisch entpackt. Oder direkt einen unpacked Ordner (mit manifest.json)
+   als Unterordner ablegen: profox-data\extensions\<name>\manifest.json
+2. PROFOX neu starten.
+
+Firefox-Extensions (.xpi):
+- Werden ebenfalls automatisch entpackt (Gecko-Manifest-Keys entfernt), aber
+  Firefox-Add-ons nutzen browser.*-APIs und oft Manifest V2. In der
+  Chromium-Engine laufen sie nur, wenn sie kompatibel sind - sonst ignoriert.
+
+Hinweise:
+- Nur Chromium-kompatible Extensions (Chrome/Edge). Firefox-Add-ons (.xpi) gehen NICHT.
+- Nötig: WebView2 Runtime 120+ (mit aktuellem Edge vorhanden).
+"#;
+
+enum UserEvent {
+    Chrome(String),
+    Content(u64, String),
+    Title(u64, String),
+    Loaded(u64, String),
+    NavigateNewTab(String),
+    FirefoxImport(Option<firefox::FirefoxData>, Vec<credentials::Login>, String, Option<bookmarks::Store>),
+    WebSuggest(u64, String, Vec<String>),
+    Downloads,
+}
+
+struct Tab {
+    id: u64,
+    webview: WebView,
+    url: String,
+    title: String,
+    is_start: bool,
+    internal: Option<String>, // HTML interner Seiten (Start/Panel) – Reload schreibt neu statt about:blank zu laden
+    light: bool,             // Seitenhintergrund hell? -> Leistentexte auf dunkel schalten
+    bg: String,              // oberste Seitenfarbe, wird als Leisten-Hintergrund fortgesetzt
+}
+
+struct Browser {
+    window: Window,
+    chrome: WebView,
+    ctx: WebContext,
+    proxy: EventLoopProxy<UserEvent>,
+    tabs: Vec<Tab>,
+    active: u64,
+    next_id: u64,
+    start_html: String,
+    bookmarks_bar: bool,
+    bar_marker: PathBuf,
+    downloads: Arc<Mutex<downloads::Downloads>>,
+    last_dl_push: Option<Instant>,
+    creds: Vec<credentials::Login>,
+    cred_path: PathBuf,
+    bm: bookmarks::Store,
+    bm_path: PathBuf,
+    bm_undo: Option<Vec<bookmarks::Entry>>,
+    history: Vec<(String, String)>,
+    accent: String,
+    peek: bool,
+    chrome_shown: bool,
+    uspace: bool,            // User-Space-Panel offen -> Chrome-Webview deckt das ganze Fenster
+    bar_menu: bool,          // Kontextmenü der Lesezeichenleiste offen -> Leiste expandiert
+    uspace_view: Option<String>, // Sub-View, die nach dem Re-Render wieder geöffnet wird
+    suggest_sel: i32,
+    suggest_geom: (f64, f64), // (left, width) der Adressleiste in CSS-px
+    suggest_query: String,
+    web_sugg_gen: u64,
+    sugg: Vec<(String, String, &'static str)>, // (Titel, URL, Art)
+}
+
+/// Hintergrund einer Seiten-Webview (RGBA für WebView2 + CSS-Farbe fürs Ausblenden).
+fn page_bg() -> ((u8, u8, u8, u8), &'static str) {
+    if dark_mode() { ((32, 32, 32, 255), "#202020") } else { ((243, 243, 243, 255), "#f3f3f3") }
+}
+
+/// Liest einen Registry-Wert (REG_DWORD als Hex-String) über `reg query`.
+fn reg_value(key: &str, name: &str) -> Option<String> {
+    let out = std::process::Command::new("reg").args(["query", key, "/v", name]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    text.lines()
+        .find(|l| l.contains(name))
+        .and_then(|l| l.split_whitespace().last().map(|s| s.to_string()))
+}
+
+fn dark_mode() -> bool {
+    reg_value(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+        "AppsUseLightTheme",
+    )
+    .map(|v| v != "0x1")
+    .unwrap_or(true)
+}
+
+/// Windows-Akzentfarbe: Explorer-Accent (ABGR) bevorzugt, sonst DWM-Tint (ARGB).
+fn accent_color() -> Option<String> {
+    if let Some(v) = reg_value(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Accent",
+        "AccentColorMenu",
+    ) {
+        if let Ok(n) = u32::from_str_radix(v.trim_start_matches("0x"), 16) {
+            // 0xAABBGGRR
+            return Some(format!("#{:02x}{:02x}{:02x}", n & 0xff, (n >> 8) & 0xff, (n >> 16) & 0xff));
+        }
+    }
+    let v = reg_value(r"HKCU\Software\Microsoft\Windows\DWM", "ColorizationColor")?;
+    let n = u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()?;
+    Some(format!("#{:02x}{:02x}{:02x}", (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff))
+}
+
+/// Setzt ein DWM-Window-Attribut (u32-Wert) über dwmapi.
+#[cfg(windows)]
+fn dwm_set(hwnd: isize, attr: u32, value: u32) -> i32 {
+    #[link(name = "dwmapi")]
+    unsafe extern "system" {
+        fn DwmSetWindowAttribute(hwnd: isize, attr: u32, value: *const core::ffi::c_void, size: u32) -> i32;
+    }
+    unsafe { DwmSetWindowAttribute(hwnd, attr, &value as *const u32 as _, 4) }
+}
+
+/// Entfernt Caption-Stile, damit DWM keine eigenen Fenster-Buttons über unsere Chrome-Leiste malt.
+#[cfg(windows)]
+fn strip_caption_styles(window: &Window) {
+    use tao::platform::windows::WindowExtWindows;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetWindowLongPtrW(hwnd: isize, index: i32) -> isize;
+        fn SetWindowLongPtrW(hwnd: isize, index: i32, value: isize) -> isize;
+        fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+    const GWL_STYLE: i32 = -16;
+    const WS_SYSMENU: isize = 0x0008_0000;
+    const WS_MINIMIZEBOX: isize = 0x0002_0000;
+    const WS_MAXIMIZEBOX: isize = 0x0001_0000;
+    // SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+    const FLAGS: u32 = 0x1 | 0x2 | 0x4 | 0x10 | 0x20;
+    let hwnd = window.hwnd();
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(
+            hwnd,
+            GWL_STYLE,
+            style & !(WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX),
+        );
+        SetWindowPos(hwnd, 0, 0, 0, 0, 0, FLAGS);
+    }
+}
+
+/// "#rrggbb" -> Win32-COLORREF (0x00BBGGRR).
+fn colorref(hex: &str) -> u32 {
+    let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap_or(0);
+    let (r, g, b) = ((n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff);
+    (b << 16) | (g << 8) | r
+}
+
+/// Windows-11-Mica hinter dem Fenster; sichtbar durch die transparente Chrome-Webview.
+fn apply_backdrop(window: &Window, accent: &str) {
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        let hwnd = window.hwnd();
+        let dark: u32 = if dark_mode() { 1 } else { 0 };
+        dwm_set(hwnd, 20, dark); // DWMWA_USE_IMMERSIVE_DARK_MODE
+        dwm_set(hwnd, 38, 2); // DWMWA_SYSTEMBACKDROP_TYPE = DWMSBT_MAINWINDOW (Mica)
+        dwm_set(hwnd, 33, 2); // DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND
+        dwm_set(hwnd, 34, colorref(accent)); // DWMWA_BORDER_COLOR: Fenster-Taint in Akzentfarbe
+    }
+    #[cfg(not(windows))]
+    let _ = (window, accent);
+}
+
+fn data_dir() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("profox-data")))
+        .unwrap_or_else(|| PathBuf::from("profox-data"))
+}
+
+/// Installierte Extensions (Unterordner von profox-data\extensions).
+fn extensions_list() -> Vec<String> {
+    std::fs::read_dir(data_dir().join("extensions"))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter(|e| e.path().is_dir())
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn js_str(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Origin (Scheme + Host + Port) einer URL, kleingeschrieben und normalisiert.
+/// Leer, wenn die URL keinen Origin hat (about:, data:, kaputt).
+fn origin_of(url: &str) -> String {
+    let Some((scheme, rest)) = url.trim().split_once("://") else { return String::new() };
+    let scheme = scheme.to_ascii_lowercase();
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("").rsplit('@').next().unwrap_or("");
+    let auth = auth.to_ascii_lowercase();
+    let (host, port) = match auth.strip_prefix('[') {
+        Some(v6) => match v6.split_once(']') {
+            Some((h, p)) => (format!("[{h}]"), p.trim_start_matches(':')),
+            None => (auth.clone(), ""),
+        },
+        None => match auth.rsplit_once(':') {
+            Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => {
+                (h.to_string(), p)
+            }
+            _ => (auth.clone(), ""),
+        },
+    };
+    let host = host.strip_prefix("www.").unwrap_or(&host).to_string();
+    if host.is_empty() {
+        return String::new();
+    }
+    let port = match (scheme.as_str(), port) { ("https", "443") | ("http", "80") => "", _ => port };
+    if port.is_empty() { format!("{scheme}://{host}") } else { format!("{scheme}://{host}:{port}") }
+}
+
+fn url_encode(s: &str) -> String {
+    let mut o = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => o.push(b as char),
+            _ => o.push_str(&format!("%{b:02X}")),
+        }
+    }
+    o
+}
+
+fn flatten_bm(items: &[bookmarks::Entry], out: &mut Vec<(String, String, &'static str)>) {
+    for e in items {
+        match e {
+            bookmarks::Entry::Bookmark { title, url, .. } => {
+                out.push((title.clone(), url.clone(), "bookmark"))
+            }
+            bookmarks::Entry::Folder { items, .. } => flatten_bm(items, out),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn win_raise(hwnd: isize) {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetWindowPos(hwnd: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, flags: u32) -> i32;
+    }
+    // HWND_TOP, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+    unsafe { SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x1 | 0x2 | 0x10) };
+}
+
+fn build_tab(
+    window: &Window,
+    ctx: &mut WebContext,
+    id: u64,
+    proxy: &EventLoopProxy<UserEvent>,
+    downloads: &Arc<Mutex<downloads::Downloads>>,
+    start_html: &str,
+) -> wry::Result<Tab> {
+    let ipc_p = proxy.clone();
+    let title_p = proxy.clone();
+    let load_p = proxy.clone();
+    let nav_p = proxy.clone();
+    // Seitenfläche vor dem ersten Paint in Theme-Farbe statt WebView2-Weiß/Schwarz.
+    let (bg_rgba, bg_css) = page_bg();
+    let builder = WebViewBuilder::new_with_web_context(ctx)
+        .with_background_color(bg_rgba)
+        .with_default_context_menus(false)
+        .with_initialization_script(CONTENT_JS.replace("__BG__", bg_css))
+        .with_ipc_handler(move |req| {
+            let _ = ipc_p.send_event(UserEvent::Content(id, req.body().clone()));
+        })
+        .with_document_title_changed_handler(move |t| {
+            let _ = title_p.send_event(UserEvent::Title(id, t));
+        })
+        .with_on_page_load_handler(move |ev, url| {
+            if matches!(ev, PageLoadEvent::Finished) {
+                let _ = load_p.send_event(UserEvent::Loaded(id, url));
+            }
+        })
+        .with_new_window_req_handler(move |url, _features| {
+            // target=_blank / Mittelklick auf Link: öffnet im neuen Tab statt im aktuellen.
+            let _ = nav_p.send_event(UserEvent::NavigateNewTab(url));
+            NewWindowResponse::Deny
+        })
+        .with_additional_browser_args(BROWSER_ARGS)
+        .with_browser_extensions_enabled(true);
+    let webview = builder.with_html(start_html).build_as_child(window)?;
+    downloads::attach(&webview, Arc::clone(downloads), proxy.clone());
+    Ok(Tab { id, webview, url: String::new(), title: "Neuer Tab".into(), is_start: false, internal: None, light: false, bg: String::new() })
+}
+
+impl Browser {
+    fn size(&self) -> (u32, u32, f64) {
+        let size = self.window.inner_size();
+        (size.width, size.height, self.window.scale_factor())
+    }
+
+    fn layout(&self) {
+        let (w, h, scale) = self.size();
+        let chrome_h = CHROME_H + if self.bookmarks_bar { BOOKMARKS_H } else { 0.0 };
+        let bar = (chrome_h * scale) as u32;
+        let fullscreen = self.window.fullscreen().is_some();
+        // User Space/Kontextmenü offen: Chrome-Webview deckt das ganze Fenster, das Panel rendert darin.
+        // Sonst: Leistenhöhe + transparente Schatten-Zone unten.
+        let expanded = self.uspace || self.bar_menu;
+        let ch = if expanded { h } else { bar + (SHADOW_PAD * scale) as u32 };
+        let _ = self.chrome.set_bounds(Rect {
+            position: Position::Physical(PhysicalPosition::new(0, 0)),
+            size: Size::Physical(PhysicalSize::new(w, ch)),
+        });
+        let _ = self.chrome.set_visible(expanded || !fullscreen || self.chrome_shown);
+        // Im Fenstermodus beginnt der Inhalt unter der Leiste, damit Seitenkopf klickbar
+        // bleibt; nur im Fullscreen läuft die Seite full-bleed hinter der Peek-Leiste.
+        let top = if fullscreen { 0 } else { bar };
+        let content_h = h.saturating_sub(top);
+        for t in &self.tabs {
+            let _ = t.webview.set_bounds(Rect {
+                position: Position::Physical(PhysicalPosition::new(0, top as i32)),
+                size: Size::Physical(PhysicalSize::new(w, content_h)),
+            });
+            let _ = t.webview.set_visible(t.id == self.active);
+        }
+        // Content-Webviews werden nach der Chrome-Webview erzeugt und liegen im
+        // Z-Order darüber -> Chrome-Leiste nach jedem Layout wieder nach oben.
+        self.raise_chrome();
+    }
+
+    fn push_tabs(&self) {
+        let list = self
+            .tabs
+            .iter()
+            .map(|t| {
+                format!(
+                    "{{\"id\":{},\"title\":{},\"url\":{},\"light\":{},\"bg\":{}}}",
+                    t.id,
+                    js_str(&t.title),
+                    js_str(&t.url),
+                    t.light,
+                    js_str(&t.bg)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let _ = self.chrome.evaluate_script(&format!(
+            "window.profox && profox.setTabs([{list}], {}, {});",
+            self.active,
+            CHROME_H + if self.bookmarks_bar { BOOKMARKS_H } else { 0.0 }
+        ));
+        self.push_star();
+    }
+
+    fn focus_active(&self) {
+        if let Some(t) = self.tabs.iter().find(|t| t.id == self.active) {
+            let _ = t.webview.focus();
+        }
+    }
+
+    fn new_tab(&mut self) {
+        let html = self.start_html.clone();
+        self.new_tab_html(html, true);
+    }
+
+    fn new_tab_html(&mut self, html: String, is_start: bool) {
+        let id = self.next_id;
+        self.next_id += 1;
+        let tab = {
+            let Self { window, ctx, proxy, downloads, .. } = self;
+            build_tab(window, ctx, id, proxy, downloads, &html)
+                .ok()
+                .map(|mut t| {
+                    t.is_start = is_start;
+                    if !is_start {
+                        t.internal = Some(html.clone());
+                    }
+                    t
+                })
+        };
+        if let Some(tab) = tab {
+            self.tabs.push(tab);
+            self.active = id;
+        }
+        self.layout();
+        self.raise_chrome();
+        self.push_tabs();
+        self.focus_active();
+    }
+
+    fn show_start(&mut self) {
+        let id = self.active;
+        let html = self.start_html.clone();
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            // load_html statt document.write: Init-Scripts (Shortcuts + IPC) laufen neu.
+            let _ = t.webview.load_html(&html);
+            t.url = String::new();
+            t.is_start = true;
+            t.internal = None;
+        }
+        self.push_tabs();
+    }
+
+    fn reload_active(&mut self) {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
+        let (is_start, internal) = (tab.is_start, tab.internal.clone());
+        if is_start {
+            self.show_start();
+        } else if let Some(html) = internal {
+            if let Some(t) = self.tabs.iter().find(|t| t.id == self.active) {
+                let _ = t.webview.load_html(&html);
+            }
+        } else {
+            self.active_eval("location.reload()");
+        }
+    }
+
+    fn creds_page_html(&self) -> String {
+        let data: Vec<serde_json::Value> = self
+            .creds
+            .iter()
+            .map(|c| serde_json::json!({ "origin": c.origin, "user": c.user, "pass": c.pass }))
+            .collect();
+        include_str!("../ui/credentials.html")
+            // Alle HTML-kritischen Zeichen als \u escapen: die Seite enthält Passwörter,
+            // ein kaputtes Script-Tag darf sie nicht in "double escaped" Zustand bringen.
+            .replace(
+                "{{DATA}}",
+                &serde_json::Value::Array(data)
+                    .to_string()
+                    .replace('<', "\\u003c")
+                    .replace('>', "\\u003e")
+                    .replace('&', "\\u0026")
+                    .replace('\u{2028}', "\\u2028")
+                    .replace('\u{2029}', "\\u2029"),
+            )
+    }
+
+
+    fn toggle_fullscreen(&mut self) {
+        if self.window.fullscreen().is_some() {
+            self.window.set_fullscreen(None);
+            self.chrome_shown = true;
+        } else {
+            self.window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+            self.chrome_shown = false;
+        }
+        self.layout();
+    }
+
+    fn raise_chrome(&self) {
+        #[cfg(windows)]
+        {
+            use wry::WebViewExtWindows;
+            let controller = self.chrome.controller();
+            let mut hwnd = Default::default();
+            if unsafe { controller.ParentWindow(&mut hwnd) }.is_ok() {
+                win_raise(hwnd.0 as isize);
+            }
+        }
+    }
+
+    fn push_bookmarks(&self) {
+        let list = serde_json::to_string(&self.bm.items).unwrap_or_else(|_| "[]".into());
+        let _ = self.chrome.evaluate_script(&format!("profox.setBookmarks({list})"));
+        self.push_star();
+    }
+
+    /// Führt eine Lesezeichen-Änderung mit Undo-Snapshot aus.
+    fn bm_edit(&mut self, f: impl FnOnce(&mut bookmarks::Store) -> bool) {
+        let snap = self.bm.items.clone();
+        if f(&mut self.bm) {
+            self.bm_undo = Some(snap);
+            self.bm_changed();
+        }
+    }
+
+    /// Nach jeder Lesezeichen-Änderung: speichern, Leiste aktualisieren, View offen halten.
+    fn bm_changed(&mut self) {
+        self.bm.save(&self.bm_path);
+        self.push_bookmarks();
+        // Nur wenn der User Space schon offen ist, die View neu rendern –
+        // Drag & Drop in der Lesezeichenleiste darf das Panel nicht aufspringen lassen.
+        if self.uspace {
+            self.uspace_view = Some("bookmarks".into());
+            self.show_user_space();
+        }
+    }
+
+    fn push_star(&self) {
+        let marked = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active)
+            .map(|t| self.bm.contains_url(&t.url))
+            .unwrap_or(false);
+        let _ = self.chrome.evaluate_script(&format!("profox.setStar({marked})"));
+    }
+
+    fn toggle_bookmarks_bar(&mut self) {
+        self.bookmarks_bar = !self.bookmarks_bar;
+        if self.bookmarks_bar {
+            let _ = std::fs::write(&self.bar_marker, "on");
+        } else {
+            let _ = std::fs::remove_file(&self.bar_marker);
+        }
+        self.layout();
+    }
+
+    fn end_peek(&mut self) {
+        if !self.peek {
+            return;
+        }
+        self.peek = false;
+        self.close_user_space();
+    }
+
+    fn push_downloads(&self) {
+        let active = self.downloads.lock().unwrap().active_count();
+        let _ = self.chrome.evaluate_script(&format!("profox.setDownloads({active});"));
+    }
+
+    fn run_download_cmd(&mut self, msg: &str) {
+        let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
+        let Ok(id) = arg.parse::<u32>() else { return };
+        let cmd = match cmd {
+            "dlpause" => "pause",
+            "dlresume" => "resume",
+            "dlcancel" => "cancel",
+            "dlopen" => "open",
+            "dlshow" => "show",
+            _ => return,
+        };
+        self.downloads.lock().unwrap().command(cmd, id);
+        self.push_downloads();
+    }
+
+    fn handle_cc(&mut self, msg: &str, cf: &mut ControlFlow) {
+        let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
+        match cmd {
+            "cc:newtab" => self.new_tab(),
+            "cc:home" => self.show_start(),
+            "cc:nav" => self.active_load(arg),
+            "cc:activate" => {
+                if let Ok(id) = arg.parse() {
+                    self.activate(id);
+                }
+            }
+            "cc:close" => {
+                if let Ok(id) = arg.parse() {
+                    self.close_tab(id, cf);
+                }
+            }
+            "cc:credfill" => {
+                if let Ok(i) = arg.parse() {
+                    self.fill_cred(i);
+                }
+            }
+            "cc:credadd" => {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(arg) {
+                    let f = |k: &str| v[k].as_str().unwrap_or("").to_string();
+                    let (origin, user, pass) = (f("origin"), f("user"), f("pass"));
+                    if !origin.is_empty() && !pass.is_empty() {
+                        self.creds.push(credentials::Login { origin, user, pass });
+                        credentials::save_store(&self.cred_path, &self.creds);
+                        self.uspace_view = Some("credentials".into());
+                        self.show_user_space();
+                    }
+                }
+            }
+            "cc:creddelete" => {
+                if let Ok(i) = arg.parse::<usize>() {
+                    if i < self.creds.len() {
+                        drop(self.creds.remove(i));
+                        credentials::save_store(&self.cred_path, &self.creds);
+                        self.uspace_view = Some("credentials".into());
+                        self.show_user_space();
+                    }
+                }
+            }
+            "cc:credreveal" => {
+                // Passwort nur auf Klick und nur an die Leisten-Webview schicken.
+                if let Ok(i) = arg.parse::<usize>() {
+                    if let Some(c) = self.creds.get(i) {
+                        let _ = self.chrome.evaluate_script(&format!(
+                            "profox.setCredPass({}, {});",
+                            i,
+                            js_str(&c.pass)
+                        ));
+                    }
+                }
+            }
+            "cc:credbackup" => {
+                let bak = self.cred_path.with_extension("dat.bak");
+                let _ = std::fs::copy(&self.cred_path, &bak);
+                self.uspace_view = Some("credentials".into());
+                self.show_user_space();
+            }
+            "cc:bmnewfolder" => {
+                let parent = arg.trim().parse::<u64>().ok().filter(|p| *p > 0);
+                self.bm_edit(|bm| { bm.add_folder(parent); true });
+            }
+            "cc:bmadd" => {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(arg) {
+                    let f = |k: &str| v[k].as_str().unwrap_or("").to_string();
+                    let (title, url) = (f("title"), f("url"));
+                    let parent = v["parent"].as_u64().filter(|p| *p > 0);
+                    if !url.is_empty() {
+                        self.bm_edit(|bm| { bm.add_bookmark(title, url, parent); true });
+                    }
+                }
+            }
+            "cc:bmrename" => {
+                if let Some((id, name)) = arg.split_once(' ') {
+                    if let Ok(id) = id.parse() {
+                        self.bm_edit(|bm| bm.rename(id, name));
+                    }
+                }
+            }
+            "cc:bmcolor" => {
+                if let Some((id, color)) = arg.split_once(' ') {
+                    if let Ok(id) = id.parse() {
+                        let c = if color == "none" { None } else { Some(color.to_string()) };
+                        self.bm_edit(|bm| bm.set_color(id, c));
+                    }
+                }
+            }
+            "cc:credpage" => {
+                let html = self.creds_page_html();
+                self.new_tab_html(html, false);
+            }
+            "cc:openfolder" => {
+                let dir = data_dir().join("extensions");
+                let _ = std::fs::create_dir_all(&dir);
+                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+            }
+            "cc:pin" => self.peek = false,
+            "cc:bmmove" => {
+                let mut it = arg.split_whitespace();
+                if let (Some(a), Some(b)) = (it.next(), it.next()) {
+                    if let (Ok(a), Ok(b)) = (a.parse::<u64>(), b.parse::<u64>()) {
+                        self.bm_edit(|bm| bm.move_to(a, if b == 0 { None } else { Some(b) }));
+                    }
+                }
+            }
+            "cc:bmmovepos" => {
+                let mut it = arg.split_whitespace();
+                if let (Some(a), Some(b), Some(i)) = (it.next(), it.next(), it.next()) {
+                    if let (Ok(a), Ok(b), Ok(i)) = (a.parse::<u64>(), b.parse::<u64>(), i.parse::<usize>()) {
+                        self.bm_edit(|bm| bm.move_to_pos(a, if b == 0 { None } else { Some(b) }, i));
+                    }
+                }
+            }
+            "cc:bmdelete" => {
+                if let Ok(id) = arg.parse() {
+                    self.bm_edit(|bm| bm.remove(id));
+                }
+            }
+            "cc:bmundo" => {
+                if let Some(snap) = self.bm_undo.take() {
+                    self.bm.items = snap;
+                    self.bm_changed();
+                }
+            }
+            _ if cmd.starts_with("cc:dl") => {
+                self.run_download_cmd(&msg[3..]);
+                // Offene Downloads-View mit frischem Stand neu rendern.
+                if self.uspace {
+                    self.uspace_view = Some("downloads".into());
+                    self.show_user_space();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn close_tab(&mut self, id: u64, cf: &mut ControlFlow) {
+        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+        self.tabs.remove(idx);
+        if self.tabs.is_empty() {
+            *cf = ControlFlow::Exit;
+            return;
+        }
+        if self.active == id {
+            self.active = self.tabs[idx.saturating_sub(1).min(self.tabs.len() - 1)].id;
+        }
+        self.layout();
+        self.push_tabs();
+        self.focus_active();
+    }
+
+    fn activate(&mut self, id: u64) {
+        if self.tabs.iter().any(|t| t.id == id) {
+            self.active = id;
+            // Tab-Wechsel schließt ein offenes User Space (Daten wären sonst veraltet).
+            self.close_user_space();
+            self.layout();
+            self.push_tabs();
+            self.focus_active();
+        }
+    }
+
+    fn active_load(&mut self, url: &str) {
+        self.close_user_space();
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == self.active) {
+            let _ = t.webview.load_url(url);
+        }
+    }
+
+    fn active_eval(&mut self, js: &str) {
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == self.active) {
+            let _ = t.webview.evaluate_script(js);
+        }
+    }
+
+    fn focus_url(&self) {
+        let _ = self.chrome.evaluate_script(
+            "document.getElementById('url').focus(); document.getElementById('url').select();",
+        );
+    }
+
+    fn update_suggestions(&mut self, text: &str) {
+        let q = text.trim().to_lowercase();
+        let raw = text.trim().to_string();
+        self.suggest_query = raw.clone();
+        self.web_sugg_gen += 1;
+        let generation = self.web_sugg_gen;
+        let mut out: Vec<(String, String, &'static str)> = vec![];
+        if !q.is_empty() {
+            let mut cands: Vec<(String, String, &'static str)> =
+                self.tabs.iter().map(|t| (t.title.clone(), t.url.clone(), "tab")).collect();
+            flatten_bm(&self.bm.items, &mut cands);
+            cands.extend(self.history.iter().map(|(t, u)| (t.clone(), u.clone(), "history")));
+            for (t, u, k) in cands {
+                if out.len() >= 6 {
+                    break;
+                }
+                if u.is_empty() || u == "about:blank" || out.iter().any(|o| o.1 == u) {
+                    continue;
+                }
+                if t.to_lowercase().contains(&q) || u.to_lowercase().contains(&q) {
+                    out.push((t, u, k));
+                }
+            }
+            out.push((
+                format!("Suche nach \"{raw}\""),
+                format!("https://www.google.com/search?q={}", url_encode(&raw)),
+                "search",
+            ));
+            // Echte Suchmaschinen-Vorschläge im Hintergrund (curl.exe, da die API kein CORS erlaubt).
+            let proxy = self.proxy.clone();
+            let query = raw.clone();
+            std::thread::spawn(move || {
+                let url = format!(
+                    "https://suggestqueries.google.com/complete/search?client=firefox&q={}",
+                    url_encode(&query)
+                );
+                let Ok(out) = std::process::Command::new("curl.exe")
+                    .args(["-s", "--max-time", "3", &url])
+                    .output()
+                else {
+                    return;
+                };
+                let Ok(v) = serde_json::from_slice::<serde_json::Value>(&out.stdout) else { return };
+                let list: Vec<String> = v[1]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x.as_str().map(String::from))
+                    .collect();
+                let _ = proxy.send_event(UserEvent::WebSuggest(generation, query, list));
+            });
+        }
+        self.sugg = out;
+        self.suggest_sel = -1;
+        self.render_suggest();
+    }
+
+    fn apply_web_suggestions(&mut self, list: Vec<String>) {
+        if self.sugg.is_empty() {
+            return;
+        }
+        let mut added = 0;
+        for s in list {
+            if added >= 4 || self.sugg.len() >= 10 {
+                break;
+            }
+            if s.is_empty()
+                || self.sugg.iter().any(|e| e.0 == s || e.1.ends_with(&url_encode(&s)))
+            {
+                continue;
+            }
+            let entry = (
+                s.clone(),
+                format!("https://www.google.com/search?q={}", url_encode(&s)),
+                "web",
+            );
+            let idx = self.sugg.iter().position(|e| e.2 == "search").unwrap_or(self.sugg.len());
+            self.sugg.insert(idx, entry);
+            added += 1;
+        }
+        if added > 0 {
+            self.render_suggest();
+        }
+    }
+
+    fn close_suggest(&mut self) {
+        if self.sugg.is_empty() {
+            return;
+        }
+        self.sugg.clear();
+        self.suggest_sel = -1;
+        self.render_suggest();
+    }
+
+    fn move_suggest(&mut self, delta: i32) {
+        if self.sugg.is_empty() {
+            return;
+        }
+        let n = self.sugg.len() as i32;
+        self.suggest_sel = (self.suggest_sel + delta).clamp(-1, n - 1);
+        self.render_suggest();
+    }
+
+    /// Zeichnet das Vorschlags-Dropdown als Overlay in der aktiven Seite (über allem).
+    fn render_suggest(&self) {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
+        if self.sugg.is_empty() {
+            let _ = tab.webview.evaluate_script("document.getElementById('__profox_sugg')?.remove()");
+            return;
+        }
+        let list = self
+            .sugg
+            .iter()
+            .map(|(t, u, k)| {
+                format!("{{\"title\":{},\"url\":{},\"kind\":{}}}", js_str(t), js_str(u), js_str(k))
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        // Seite beginnt im Fenstermodus unter der Leiste -> Dropdown an deren Unterkante (0 im Seiten-Viewport),
+        // nur im Fullscreen läuft die Seite full-bleed und braucht den Leisten-Offset.
+        let top = if self.window.fullscreen().is_some() {
+            if self.bookmarks_bar { CHROME_H + BOOKMARKS_H } else { CHROME_H }
+        } else {
+            0.0
+        };
+        let js = format!(
+            r#"
+(() => {{
+  const id = '__profox_sugg';
+  const old = document.getElementById(id);
+  const fresh = !old;
+  if (old) old.remove();
+  const list = [{list}], sel = {sel}, ACCENT = {accent};
+  const light = matchMedia('(prefers-color-scheme: light)').matches;
+  const C = light
+    ? {{ bg: 'rgba(249,249,249,.97)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.0373)' }}
+    : {{ bg: 'rgba(32,31,39,.97)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.06)' }};
+  const SEARCH = '<svg style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>';
+  const box = document.createElement('div');
+  box.id = id;
+    Object.assign(box.style, {{ position: 'fixed', top: '{top}px', left: '{left}px', width: '{width}px',
+    zIndex: '2147483647', background: C.bg, color: C.fg, border: '1px solid ' + C.stroke,
+    borderTop: 'none', borderRadius: '0 0 10px 10px', boxShadow: '0 16px 40px rgba(0,0,0,.45)',
+    padding: '4px', overflow: 'hidden',
+    backdropFilter: 'blur(24px) saturate(1.3)',
+    font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' }});
+  if (fresh) {{
+    box.style.opacity = '0';
+    box.style.transform = 'translateY(-6px)';
+    box.style.transition = 'opacity .14s ease, transform .14s ease';
+  }}
+  list.forEach((s, i) => {{
+    const r = document.createElement('div');
+    Object.assign(r.style, {{ display: 'flex', alignItems: 'center', gap: '9px',
+      padding: '7px 10px', borderRadius: '4px', overflow: 'hidden', cursor: 'default',
+      background: i === sel ? C.hover : 'transparent',
+      boxShadow: i === sel ? 'inset 2px 0 0 ' + ACCENT : 'none',
+      transition: 'background .1s ease, opacity .12s ease, transform .12s ease' }});
+    if (fresh) {{
+      r.style.opacity = '0';
+      r.style.transform = 'translateY(-3px)';
+      requestAnimationFrame(() => setTimeout(() => {{
+        r.style.opacity = '1';
+        r.style.transform = 'none';
+      }}, i * 18));
+    }}
+    const icon = document.createElement('div');
+    Object.assign(icon.style, {{ width: '15px', height: '15px', flex: 'none', display: 'flex',
+      alignItems: 'center', justifyContent: 'center' }});
+    if (s.kind === 'search' || s.kind === 'web') {{
+      icon.style.color = ACCENT;
+      icon.innerHTML = SEARCH;
+    }} else {{
+      const img = document.createElement('img');
+      Object.assign(img.style, {{ width: '15px', height: '15px', borderRadius: '3px', display: 'block' }});
+      let hue = 0;
+      for (const ch of s.title) hue = (hue * 31 + ch.charCodeAt(0)) % 360;
+      const dot = document.createElement('div');
+      Object.assign(dot.style, {{ width: '15px', height: '15px', borderRadius: '50%', display: 'none',
+        background: 'hsl(' + hue + ' 80% 68%)', fontSize: '9px', color: '#000', fontWeight: '700',
+        alignItems: 'center', justifyContent: 'center' }});
+      dot.textContent = (s.title || '?').charAt(0).toUpperCase();
+      img.onerror = () => {{ img.remove(); dot.style.display = 'flex'; }};
+      let host = '';
+      try {{ host = new URL(s.url).hostname; }} catch (err) {{}}
+      if (host) img.src = 'https://' + host + '/favicon.ico'; else img.onerror();
+      icon.append(img, dot);
+    }}
+    const mid = document.createElement('div');
+    Object.assign(mid.style, {{ display: 'flex', flexDirection: 'column', gap: '1px',
+      overflow: 'hidden', flex: '1' }});
+    const t = document.createElement('div');
+    Object.assign(t.style, {{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }});
+    t.textContent = s.title;
+    const u = document.createElement('div');
+    Object.assign(u.style, {{ fontSize: '10.5px', color: C.sub, whiteSpace: 'nowrap',
+      overflow: 'hidden', textOverflow: 'ellipsis' }});
+    u.textContent = s.url;
+    mid.append(t, u);
+    r.append(icon, mid);
+    r.onmouseenter = () => {{ if (i !== sel) r.style.background = C.hover; }};
+    r.onmouseleave = () => {{ if (i !== sel) r.style.background = 'transparent'; }};
+    r.onmousedown = (ev) => {{ ev.preventDefault();
+      window.ipc && window.ipc.postMessage('suggestnav ' + i); }};
+    box.append(r);
+  }});
+  (document.body || document.documentElement).appendChild(box);
+  if (fresh) requestAnimationFrame(() => {{ box.style.opacity = '1'; box.style.transform = 'none'; }});
+}})();
+"#,
+            sel = self.suggest_sel,
+            accent = js_str(&self.accent),
+            top = top,
+            left = self.suggest_geom.0,
+            width = self.suggest_geom.1
+        );
+        let _ = tab.webview.evaluate_script(&js);
+    }
+
+    fn creds_for_active(&self) -> Vec<&credentials::Login> {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return vec![] };
+        let origin = origin_of(&tab.url);
+        // Ohne echten Origin (about:blank, Startseite) keine Logins anbieten.
+        if origin.is_empty() {
+            return vec![];
+        }
+        self.creds.iter().filter(|c| origin_of(&c.origin) == origin).collect()
+    }
+
+    fn show_user_space(&mut self) {
+        let tabs: Vec<serde_json::Value> = self
+            .tabs
+            .iter()
+            .map(|t| serde_json::json!({"id": t.id, "title": t.title, "active": t.id == self.active}))
+            .collect();
+        let users: Vec<String> = self.creds_for_active().iter().map(|c| c.user.clone()).collect();
+        let downloads: serde_json::Value = serde_json::from_str(&self.downloads.lock().unwrap().json())
+            .unwrap_or_else(|_| serde_json::json!([]));
+        let history: Vec<&(String, String)> = self.history.iter().take(12).collect();
+        let backup = self.cred_path.with_extension("dat.bak").exists();
+        let view = self.uspace_view.take().unwrap_or_default();
+        let data = serde_json::json!({
+            "tabs": tabs,
+            "downloads": downloads,
+            "users": users,
+            "bookmarks": &self.bm.items,
+            "history": history,
+            "accent": self.accent,
+            "bookmarksBar": self.bookmarks_bar,
+            "user": std::env::var("USERNAME").unwrap_or_default(),
+            "dataDir": data_dir().display().to_string(),
+            "version": env!("CARGO_PKG_VERSION"),
+            "extensions": extensions_list(),
+            "allCreds": self
+                .creds
+                .iter()
+                .map(|c| serde_json::json!({"origin": c.origin, "user": c.user}))
+                .collect::<Vec<_>>(),
+            "backup": backup,
+            "view": view,
+            // Höhe der Leiste in CSS-px: das Panel beginnt darunter, die Leiste bleibt bedienbar.
+            "barH": CHROME_H + if self.bookmarks_bar { BOOKMARKS_H } else { 0.0 },
+        });
+        self.uspace = true;
+        self.layout();
+        self.raise_chrome();
+        // Panel lebt in der Chrome-Webview -> unabhängig von CSP/Frames/Seiten-JS.
+        let _ = self.chrome.focus();
+        let _ = self.chrome.evaluate_script(&format!("profox.showUserSpace({data})"));
+    }
+
+    fn close_user_space(&mut self) {
+        if !self.uspace {
+            return;
+        }
+        self.uspace = false;
+        self.layout();
+        let _ = self.chrome.evaluate_script("profox.hideUserSpace(); profox.hideShelf();");
+        self.focus_active();
+    }
+
+    fn show_creds(&self) {
+        let users = self
+            .creds_for_active()
+            .iter()
+            .map(|c| js_str(&c.user))
+            .collect::<Vec<_>>()
+            .join(",");
+        // Panel lebt in der Chrome-Webview: die Seite sieht nur, dass ein Klick kam.
+        let _ = self.chrome.evaluate_script(&format!("profox.showCreds([{users}]);"));
+    }
+
+    fn fill_cred(&self, i: usize) {
+        let Some(login) = self.creds_for_active().get(i).copied() else { return };
+        let (user, pass) = (js_str(&login.user), js_str(&login.pass));
+        let js = format!(
+            r#"
+(() => {{
+  const set = (el, v) => {{
+    const d = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value');
+    (d && d.set ? d.set : (x => el.value = x)).call(el, v);
+    el.dispatchEvent(new Event('input', {{ bubbles: true }}));
+    el.dispatchEvent(new Event('change', {{ bubbles: true }}));
+  }};
+  // Erstes sichtbares Passwortfeld, bevorzugt im selben Formular wie der Benutzername.
+  const pw = [...document.querySelectorAll('input[type=password]')].find((e) => e.offsetParent !== null);
+  if (!pw) return;
+  set(pw, {pass});
+  const scope = pw.form || document;
+  const all = [...scope.querySelectorAll('input')];
+  const user = all.slice(0, all.indexOf(pw)).reverse()
+    .find(i => /^(text|email|tel|)$/i.test(i.type) && i.offsetParent !== null);
+  if (user) set(user, {user});
+}})();
+"#
+        );
+        if let Some(t) = self.tabs.iter().find(|t| t.id == self.active) {
+            let _ = t.webview.evaluate_script(&js);
+        }
+    }
+
+    fn handle_chrome(&mut self, msg: &str, cf: &mut ControlFlow) {
+        let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
+        match cmd {
+            "drag" => {
+                let _ = self.window.drag_window();
+            }
+            "min" => self.window.set_minimized(true),
+            "maxtoggle" => self.window.set_maximized(!self.window.is_maximized()),
+            "closewin" => *cf = ControlFlow::Exit,
+            "nav" => {
+                self.close_suggest();
+                self.active_load(arg);
+            }
+            "suggestgeom" => {
+                let mut it = arg.split_whitespace();
+                if let (Some(l), Some(w)) = (it.next(), it.next()) {
+                    if let (Ok(l), Ok(w)) = (l.parse(), w.parse()) {
+                        self.suggest_geom = (l, w);
+                    }
+                }
+            }
+            "suggest" => self.update_suggestions(arg),
+            "suggestclose" => self.close_suggest(),
+            "suggestdown" => self.move_suggest(1),
+            "suggestup" => self.move_suggest(-1),
+            "suggestenter" => {
+                let picked = if self.suggest_sel >= 0 {
+                    self.sugg.get(self.suggest_sel as usize).map(|s| s.1.clone())
+                } else {
+                    None
+                };
+                self.close_suggest();
+                if let Some(u) = picked {
+                    self.active_load(&u);
+                } else {
+                    let v = arg.trim();
+                    if !v.is_empty() {
+                        let target = if v.contains("://") || v.starts_with("file:") {
+                            v.to_string()
+                        } else if v.contains('.') && !v.contains(' ') {
+                            format!("https://{v}")
+                        } else {
+                            format!("https://www.google.com/search?q={}", url_encode(v))
+                        };
+                        self.active_load(&target);
+                    }
+                }
+            }
+            "suggestnav" => {
+                if let Ok(i) = arg.parse::<usize>() {
+                    if let Some(url) = self.sugg.get(i).map(|s| s.1.clone()) {
+                        self.close_suggest();
+                        self.active_load(&url);
+                    }
+                }
+            }
+            "back" => self.active_eval("history.back()"),
+            "forward" => self.active_eval("history.forward()"),
+            "reload" => self.reload_active(),
+            "home" => self.show_start(),
+            "fullscreen" => self.toggle_fullscreen(),
+            "newtab" => self.new_tab(),
+            "activate" => {
+                if let Ok(id) = arg.parse() {
+                    self.activate(id);
+                }
+            }
+            "close" => {
+                if let Ok(id) = arg.parse() {
+                    self.close_tab(id, cf);
+                }
+            }
+            "closetab" => {
+                let id = self.active;
+                self.close_tab(id, cf);
+            }
+            "focusurl" => self.focus_url(),
+            "commandcenter" => {
+                self.peek = false;
+                self.show_user_space();
+            }
+            "uspacepeek" => {
+                self.peek = true;
+                self.show_user_space();
+            }
+            "uspacepeekend" => self.end_peek(),
+            "togglebookmarks" => {
+                self.toggle_bookmarks_bar();
+                // Offenes User Space aktualisieren, damit der Einstellungs-Zustand stimmt.
+                if self.uspace {
+                    self.show_user_space();
+                }
+            }
+            "credfill" => {
+                if let Ok(i) = arg.parse() {
+                    self.fill_cred(i);
+                }
+            }
+            "credpanel" => self.show_creds(),
+            "uspaceclose" => {
+                self.close_user_space();
+                if self.bar_menu {
+                    self.bar_menu = false;
+                    self.layout();
+                }
+            }
+            "barmenu" => {
+                // Kontextmenü der Lesezeichenleiste braucht Platz -> Leiste kurz expandieren.
+                if !self.bar_menu {
+                    self.bar_menu = true;
+                    self.layout();
+                    self.raise_chrome();
+                }
+            }
+            "shelfopen" => {
+                // Ordner-Chip in der Leiste -> Shelf als App-Grid in diesem Ordner öffnen.
+                if !self.uspace {
+                    self.uspace = true;
+                    self.layout();
+                    self.raise_chrome();
+                    let list = serde_json::to_string(&self.bm.items).unwrap_or_else(|_| "[]".into());
+                    let start = arg.trim().parse::<u64>().unwrap_or(0);
+                    let _ = self
+                        .chrome
+                        .evaluate_script(&format!("profox.showShelf({list}, {start});"));
+                }
+            }
+            "bookmarksview" => {
+                self.uspace_view = Some("bookmarks".into());
+                self.show_user_space();
+            }
+            _ if cmd.starts_with("cc:") => self.handle_cc(msg, cf),
+            _ => {}
+        }
+    }
+
+    fn handle_content(&mut self, id: u64, msg: &str, cf: &mut ControlFlow) {
+        match msg {
+            "focusurl" => self.focus_url(),
+            "commandcenter" => {
+                self.peek = false;
+                self.show_user_space();
+            }
+            "uspacepeek" => {
+                self.peek = true;
+                self.show_user_space();
+            }
+            "uspacepeekend" => self.end_peek(),
+            "togglebookmarks" => {
+                self.toggle_bookmarks_bar();
+                // Offenes User Space aktualisieren, damit der Einstellungs-Zustand stimmt.
+                if self.uspace {
+                    self.show_user_space();
+                }
+            }
+            "bookmarktoggle" => {
+                let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
+                if tab.url.is_empty() || tab.url == "about:blank" {
+                    return;
+                }
+                let (url, title) = (tab.url.clone(), tab.title.clone());
+                self.bm.toggle_url(title, url);
+                self.bm.save(&self.bm_path);
+                self.push_bookmarks();
+            }
+            "fullscreen" => self.toggle_fullscreen(),
+            "topmouse" => {
+                if self.window.fullscreen().is_some() && !self.chrome_shown {
+                    self.chrome_shown = true;
+                    self.layout();
+                    self.raise_chrome();
+                }
+            }
+            "leavetop" => {
+                if self.window.fullscreen().is_some() && self.chrome_shown {
+                    self.chrome_shown = false;
+                    self.layout();
+                }
+            }
+            "newtab" => self.new_tab(),
+            "closetab" => self.close_tab(id, cf),
+            "credpanel" => self.show_creds(),
+            "loginform" => {
+                // Autofill-Angebot: nur anzeigen, gefüllt wird per Klick in der Leiste.
+                if !self.creds_for_active().is_empty() {
+                    self.show_creds();
+                }
+            }
+            "shelfopen" => {
+                // Unterer Rand: Lesezeichen-Shelf über die volle Fensterbreite.
+                if !self.uspace {
+                    self.uspace = true;
+                    self.layout();
+                    self.raise_chrome();
+                    let list = serde_json::to_string(&self.bm.items).unwrap_or_else(|_| "[]".into());
+                    let _ = self.chrome.evaluate_script(&format!("profox.showShelf({list})"));
+                }
+            }
+            _ if msg.starts_with("opennewtab ") => {
+                // Nur echte Web-URLs - keine javascript:/data:-Injection über das Kontextmenü.
+                let url = msg["opennewtab ".len()..].trim();
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    let _ = self.proxy.send_event(UserEvent::NavigateNewTab(url.to_string()));
+                }
+            }
+            _ if msg.starts_with("pagebg ") => {
+                // "pagebg <0|1> rgb(r,g,b)": oberste Seitenfarbe + Helligkeit übernehmen.
+                let mut it = msg["pagebg ".len()..].splitn(2, ' ');
+                if let (Some(l), Some(bg)) = (it.next(), it.next()) {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        t.light = l == "1";
+                        t.bg = bg.to_string();
+                    }
+                    self.push_tabs();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn main() -> wry::Result<()> {
+    let dir = data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let ext_dir = dir.join("extensions");
+    let _ = std::fs::create_dir_all(&ext_dir);
+    if !ext_dir.join("README.txt").exists() {
+        let _ = std::fs::write(ext_dir.join("README.txt"), EXT_README);
+    }
+    extensions::prepare(&ext_dir);
+
+    // Windows-Akzentfarbe als Theme-Tint für Fenster und UI.
+    let accent = accent_color().unwrap_or_else(|| "#60cdff".into());
+
+    // Start-Panel lebt im Binary (with_html).
+    let mut start_html = firefox::start_page(None, "", &accent);
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    #[allow(unused_mut)]
+    let mut window_builder = WindowBuilder::new()
+        .with_title("PROFOX")
+        .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 800.0))
+        .with_decorations(false)
+        .with_transparent(true);
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        window_builder = window_builder.with_undecorated_shadow(true);
+    }
+    let window = window_builder.build(&event_loop).unwrap();
+    apply_backdrop(&window, &accent);
+    #[cfg(windows)]
+    strip_caption_styles(&window);
+    let proxy = event_loop.create_proxy();
+
+    let mut ctx = WebContext::new(Some(dir.join("webview")));
+
+    // Store-Datei auf den aktuellen Benutzer (plus SYSTEM/Administratoren) beschränken –
+    // DPAPI schützt den Inhalt, die ACL den Zugriff auf die Datei selbst.
+    let cred_file = dir.join("credentials.dat");
+    if let (true, Ok(user)) = (cred_file.exists(), std::env::var("USERNAME")) {
+        let _ = std::process::Command::new("icacls")
+            .arg(&cred_file)
+            .args(["/inheritance:r", "/grant:r"])
+            .arg(format!("{user}:(R,W)"))
+            .args(["*S-1-5-18:(F)", "*S-1-5-32-544:(F)"])
+            .status();
+    }
+
+    // Chrome-Leiste (Tabs + Toolbar). Extensions werden nur hier einmal geladen (Profil-weit).
+    let chrome_ipc = proxy.clone();
+    let chrome = WebViewBuilder::new_with_web_context(&mut ctx)
+        .with_html(CHROME_HTML)
+        .with_focused(true)
+        .with_transparent(true)
+        .with_default_context_menus(false)
+        .with_additional_browser_args(BROWSER_ARGS)
+        .with_initialization_script(format!(
+            // documentElement existiert beim Init-Script noch nicht immer -> nachziehen.
+            "(() => {{ const a = {}; const apply = () => {{ if (document.documentElement) {{ document.documentElement.style.setProperty('--accent', a); }} else {{ setTimeout(apply, 0); }} }}; apply(); }})()",
+            js_str(&accent)
+        ))
+        .with_ipc_handler(move |req| {
+            let _ = chrome_ipc.send_event(UserEvent::Chrome(req.body().clone()));
+        })
+        .with_browser_extensions_enabled(true)
+        .with_extensions_path(ext_dir)
+        .build_as_child(&window)?;
+
+    let downloads = Arc::new(Mutex::new(downloads::Downloads::default()));
+    let bm_path = dir.join("bookmarks.json");
+    let cred_path = dir.join("credentials.dat");
+    let bm = bookmarks::Store::load(&bm_path).unwrap_or_default();
+    let first = build_tab(&window, &mut ctx, 1, &proxy, &downloads, &start_html)?;
+
+    let mut browser = Browser {
+        window,
+        chrome,
+        ctx,
+        proxy,
+        tabs: vec![first],
+        active: 1,
+        next_id: 2,
+        start_html: std::mem::take(&mut start_html),
+        bookmarks_bar: dir.join("bookmarks-bar.on").exists(),
+        bar_marker: dir.join("bookmarks-bar.on"),
+        downloads,
+        last_dl_push: None,
+        creds: vec![],
+        cred_path: cred_path.clone(),
+        bm,
+        bm_path: bm_path.clone(),
+        bm_undo: None,
+        history: vec![],
+        accent,
+        peek: false,
+        chrome_shown: true,
+        uspace: false,
+        bar_menu: false,
+        uspace_view: None,
+        suggest_sel: -1,
+        suggest_geom: (140.0, 720.0),
+        suggest_query: String::new(),
+        web_sugg_gen: 0,
+        sugg: vec![],
+    };
+    browser.layout();
+    browser.push_tabs();
+    browser.push_bookmarks();
+
+    // Firefox-Import (Lesezeichen, Verlauf, Passwörter) nach dem ersten Bild, ohne UI-Blockade.
+    {
+        let proxy = browser.proxy.clone();
+        let bm_needs_import = !bm_path.exists();
+        std::thread::spawn(move || {
+            let profile = firefox::profile_dir();
+            let ff = profile.as_deref().and_then(firefox::import);
+            let bm = if bm_needs_import {
+                profile.as_deref().map(|p| {
+                    let mut s = bookmarks::Store::default();
+                    s.from_firefox(firefox::import_tree(p));
+                    s.save(&bm_path);
+                    s
+                })
+            } else {
+                None
+            };
+            let mut note = String::new();
+            let mut store_ok = true;
+            let mut creds = match credentials::load_store(&cred_path) {
+                Ok(c) => c,
+                Err(e) => {
+                    // Nie mit leerem Store weiterarbeiten: der nächste Save würde alles überschreiben.
+                    store_ok = false;
+                    note = format!("Passwort-Store nicht lesbar ({e}) - Import und Speichern übersprungen.");
+                    vec![]
+                }
+            };
+            if store_ok {
+                if let Some(p) = profile.as_deref() {
+                    match credentials::import_firefox(p) {
+                        Ok(imported) => {
+                            let n = imported.len();
+                            credentials::merge(&mut creds, imported);
+                            credentials::save_store(&cred_path, &creds);
+                            note = format!(
+                                "{n} Passwörter aus Firefox übernommen - User Space (Ctrl+K) oder Ctrl+Shift+P zum Ausfüllen."
+                            );
+                        }
+                        Err(e) => note = format!("Passwort-Import: {e}"),
+                    }
+                }
+            }
+            let _ = proxy.send_event(UserEvent::FirefoxImport(ff, creds, note, bm));
+        });
+    }
+
+    event_loop.run(move |event, _, cf| {
+        *cf = ControlFlow::Wait;
+        match event {
+            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *cf = ControlFlow::Exit,
+            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
+                browser.layout();
+                #[cfg(windows)]
+                strip_caption_styles(&browser.window);
+            }
+            Event::UserEvent(ev) => match ev {
+                UserEvent::Chrome(m) => browser.handle_chrome(&m, cf),
+                UserEvent::Content(id, m) => browser.handle_content(id, &m, cf),
+                UserEvent::Title(id, t) => {
+                    if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
+                        tab.title = t;
+                    }
+                    browser.push_tabs();
+                }
+                UserEvent::Loaded(id, u) => {
+                    if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
+                        // Echte Navigation: Start-/Intern-Seiten-Zustand nicht mehr anwenden,
+                        // sonst zeigt Reload wieder die Startseite.
+                        if !u.is_empty() && u != "about:blank" {
+                            tab.is_start = false;
+                            tab.internal = None;
+                        }
+                        tab.url = u;
+                    }
+                    browser.push_tabs();
+                }
+                UserEvent::NavigateNewTab(u) => {
+                    browser.new_tab();
+                    browser.active_load(&u);
+                }
+                UserEvent::WebSuggest(generation, query, list) => {
+                    if generation == browser.web_sugg_gen && query == browser.suggest_query {
+                        browser.apply_web_suggestions(list);
+                    }
+                }
+                UserEvent::Downloads => {
+                    let active = browser.downloads.lock().unwrap().active_count();
+                    let throttled = browser
+                        .last_dl_push
+                        .map(|t| t.elapsed().as_millis() < 250)
+                        .unwrap_or(false);
+                    if active == 0 || !throttled {
+                        browser.last_dl_push = Some(Instant::now());
+                        browser.push_downloads();
+                    }
+                }
+                UserEvent::FirefoxImport(ff, creds, note, bm) => {
+                    browser.creds = creds;
+                    if let Some(bm) = bm {
+                        browser.bm = bm;
+                    }
+                    if let Some(d) = &ff {
+                        browser.history = d.history.clone();
+                    }
+                    browser.push_bookmarks();
+                    browser.start_html = firefox::start_page(ff.as_ref(), &note, &browser.accent);
+                    let html = browser.start_html.clone();
+                    let ids: Vec<u64> = browser
+                        .tabs
+                        .iter()
+                        .filter(|t| t.is_start && (t.url.is_empty() || t.url == "about:blank"))
+                        .map(|t| t.id)
+                        .collect();
+                    for id in ids {
+                        if let Some(t) = browser.tabs.iter_mut().find(|t| t.id == id) {
+                            let _ = t.webview.load_html(&html);
+                        }
+                    }
+                }
+            },
+            _ => {}
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::origin_of;
+
+    #[test]
+    fn origin_normalization() {
+        assert_eq!(origin_of("https://Bank.de/login?x=1"), "https://bank.de");
+        assert_eq!(origin_of("https://www.bank.de/"), "https://bank.de");
+        assert_eq!(origin_of("https://bank.de:443/"), "https://bank.de");
+        assert_eq!(origin_of("http://bank.de:8080/a"), "http://bank.de:8080");
+        assert_eq!(origin_of("https://user:pw@bank.de/x"), "https://bank.de");
+        assert_ne!(origin_of("http://bank.de"), origin_of("https://bank.de"));
+        assert_eq!(origin_of("about:blank"), "");
+        assert_eq!(origin_of("data:text/html,x"), "");
+    }
+}

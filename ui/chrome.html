@@ -1,0 +1,1597 @@
+<!doctype html>
+<!-- Icons: Lucide (https://lucide.dev), ISC License · Win11-Caption-Glyphen: Segoe Fluent Icons -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  /* WinUI 3 / Fluent 2 Dark tokens */
+  :root {
+    --layer: rgba(255, 255, 255, 0.0605);
+    --layer-hover: rgba(255, 255, 255, 0.0837);
+    --layer-press: rgba(255, 255, 255, 0.0326);
+    --text: #ffffff;
+    --muted: rgba(255, 255, 255, 0.786);
+    --tertiary: rgba(255, 255, 255, 0.544);
+    --stroke: rgba(255, 255, 255, 0.0698);
+    --accent: #60cdff;
+    --accent-text: #000000;
+    --close-hover: #c42b1c;
+  }
+  :root.light {
+    --layer: rgba(255, 255, 255, 0.7);
+    --layer-hover: rgba(249, 249, 249, 0.5);
+    --layer-press: rgba(249, 249, 249, 0.3);
+    --text: rgba(0, 0, 0, 0.8956);
+    --muted: rgba(0, 0, 0, 0.6063);
+    --tertiary: rgba(0, 0, 0, 0.4458);
+    --stroke: rgba(0, 0, 0, 0.0578);
+    --accent: #0067c0;
+    --accent-text: #ffffff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
+    color: var(--text); font: 12px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    user-select: none; transition: background-color .25s ease, color .25s ease; }
+  /* Ausgebreitete Leiste (User Space/Shelf): Hintergrund durchsichtig, sonst wird alles verdeckt. */
+  :root.uopen { background: transparent !important; }
+
+  svg.icon { width: 16px; height: 16px; stroke: currentColor; fill: none; flex: none;
+    stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* Eine Leiste: Island-Tabs · Nav-Icons · Quick Actions */
+  #tabrow { display: flex; align-items: center; height: 36px; padding: 4px 8px 0; gap: 4px; }
+  #tabs { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; height: 32px; }
+  /* Zweite Zeile: Suchleiste */
+  #searchrow { display: flex; align-items: center; height: 40px; padding: 0 10px; gap: 8px; }
+
+  .tab { display: flex; align-items: center; gap: 8px; flex: 0 1 210px; min-width: 56px; position: relative;
+    height: 30px; padding: 0 4px 0 10px; border-radius: 8px; color: var(--muted);
+    background: var(--layer); border: 1px solid transparent;
+    transition: background .15s ease, border-color .15s ease, box-shadow .15s ease, transform .15s ease; }
+  .tab.active { background: var(--layer-hover); color: var(--text); border-color: var(--stroke);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .25); }
+  /* Aktiver Tab: Akzent-Linie oben über die Tab-Breite. */
+  .tab.active::after { content: ''; position: absolute; top: -1px; left: 8px; right: 8px; height: 2px;
+    border-radius: 999px; background: var(--accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--accent) 60%, transparent); }
+  .tab:not(.active):hover { background: var(--layer-press); transform: translateY(-1px); }
+  .tab .fav { width: 12px; height: 12px; border-radius: 50%; flex: none; opacity: .9;
+    background: var(--accent); display: grid; place-items: center; }
+  .tab .fav img { width: 12px; height: 12px; border-radius: 3px; display: block; }
+  .tab .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .tab .x { border: 0; background: none; color: var(--muted); width: 18px; height: 18px;
+    border-radius: 4px; cursor: pointer; display: grid; place-items: center; flex: none;
+    transition: background .1s, transform .15s ease; }
+  .tab .x svg.icon { width: 11px; height: 11px; }
+  .tab .x:hover { background: var(--layer); color: var(--text); }
+
+  #newtab { border: 0; background: none; color: var(--text); width: 28px; height: 28px;
+    border-radius: 8px; cursor: pointer; display: grid; place-items: center; flex: none;
+    transition: background .1s, transform .15s ease; }
+  #newtab:hover { background: var(--layer); }
+
+  #actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  .btn { border: 0; background: none; color: var(--text); width: 32px; height: 30px;
+    border-radius: 8px; cursor: pointer; display: grid; place-items: center; flex: none;
+    position: relative; transition: background .1s, transform .15s ease; }
+  .btn:hover { background: var(--layer); }
+  .btn:active { background: var(--layer-press); }
+  .btn svg.icon { width: 16px; height: 16px; }
+  #ccbtn.island { height: 32px; border-radius: 10px; background: var(--layer);
+    border: 1px solid var(--stroke); }
+  #ccbtn.island:hover { background: var(--layer-hover); }
+  #dlbadge { position: absolute; top: 0; right: 0; min-width: 15px; height: 15px; border-radius: 8px;
+    background: var(--accent); color: var(--accent-text); font-size: 9px; font-weight: 600;
+    display: none; place-items: center; padding: 0 3px; }
+  #winbtns { display: flex; height: 32px; overflow: hidden; border-radius: 10px; }
+  .wbtn { width: 34px; height: 32px; border: 0; background: none; color: var(--text);
+    cursor: default; font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets";
+    transition: background .1s, transform .15s ease; }
+  .wbtn:hover { background: var(--layer-hover); }
+  #closewin:hover { background: var(--close-hover); color: #fff; }
+
+  /* Navigation als Glas-Islands */
+  .island { background: var(--layer); border: 1px solid var(--stroke); border-radius: 10px;
+    backdrop-filter: blur(22px) saturate(1.35);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), inset 0 1px 0 rgba(255, 255, 255, .05); }
+  #navpill { display: flex; overflow: hidden; flex: none; height: 32px; }
+  #navpill .nav { width: 30px; border-radius: 0; }
+  .nav { border: 0; background: none; color: var(--text); width: 32px; height: 32px;
+    cursor: pointer; display: grid; place-items: center; flex: none; transition: background .1s, transform .15s ease; }
+  .nav:hover { background: var(--layer-hover); }
+  .nav:active { background: var(--layer-press); }
+  .nav svg.icon { width: 15px; height: 15px; }
+  /* Eigenständige Nav-Buttons behalten das Glas-Island-Makeup */
+  button.nav.island { background: var(--layer); border: 1px solid var(--stroke); border-radius: 10px; }
+  button.nav.island:hover { background: var(--layer-hover); }
+
+  #bar { flex: 0 0 auto; width: 32px; display: flex; align-items: center; gap: 7px;
+    height: 32px; padding: 0 4px; border-radius: 10px; background: var(--layer);
+    border: 1px solid var(--stroke); overflow: hidden;
+    backdrop-filter: blur(22px) saturate(1.35);
+    box-shadow: 0 2px 10px rgba(0, 0, 0, .18), inset 0 1px 0 rgba(255, 255, 255, .05);
+    transition: width .2s ease, padding .2s ease, border-color .15s, box-shadow .15s; }
+  #bar.open { flex: 1 1 480px; max-width: 480px; min-width: 220px; padding: 0 10px; }
+  #bar.open:focus-within { border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 30%, transparent),
+      0 2px 10px rgba(0, 0, 0, .18); }
+  #searchbtn { border: 0; background: none; color: var(--tertiary); width: 22px; height: 22px;
+    display: grid; place-items: center; flex: none; cursor: pointer; border-radius: 6px; padding: 0;
+    transition: color .1s; }
+  #searchbtn:hover { color: var(--text); }
+  #bar svg.icon { width: 14px; height: 14px; stroke: currentColor; }
+  #bar:not(.open) #url, #bar:not(.open) #star { display: none; }
+  #url { flex: 1; background: none; border: 0; outline: none; color: var(--text); font-size: 12px;
+    font-family: inherit; }
+  #url::placeholder { color: var(--tertiary); }
+  #url::selection { background: var(--accent); color: var(--accent-text); }
+  #star { border: 0; background: none; color: var(--muted); width: 24px; height: 24px;
+    border-radius: 6px; cursor: pointer; display: grid; place-items: center; flex: none;
+    transition: background .1s, color .1s; }
+  #star:hover { background: var(--layer); }
+  #star.on { color: var(--accent); }
+  #star.on svg.icon { fill: var(--accent); stroke: var(--accent); }
+  #star svg.icon { width: 14px; height: 14px; }
+
+  /* Lesezeichen-Leiste */
+  #bookmarks { display: flex; align-items: center; gap: 2px; height: 30px; padding: 0 8px;
+    overflow-x: auto; overflow-y: hidden; }
+  #bookmarks::-webkit-scrollbar { height: 0; }
+  .bm { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px;
+    border-radius: 8px; color: var(--muted); white-space: nowrap; overflow: hidden;
+    max-width: 200px; flex: none; min-width: 0; cursor: pointer; font-size: 12px;
+    background: var(--layer); border: 1px solid var(--stroke);
+    transition: background .1s, color .1s; }
+  .bm:hover { background: var(--layer-hover); color: var(--text); }
+  .bm.dragging { opacity: .35; }
+  .bm.drop { outline: 2px solid var(--accent); outline-offset: -2px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent) !important; }
+  .bm.flash { animation: bmFlash .7s ease; }
+  .bm .fav { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .bm span { overflow: hidden; text-overflow: ellipsis; }
+
+  /* Icon-Buttons in der Leiste: gedämpftes Weiß statt Vollweiß (blendet sonst zu stark) */
+  .nav, .btn, .wbtn, #newtab, #searchbtn, #star { color: var(--muted); }
+  .nav:hover, .btn:hover, .wbtn:hover, #newtab:hover, #searchbtn:hover, #star:hover { color: var(--text); }
+  #closewin:hover { color: #fff; }
+
+  /* Scrollbar im Theme */
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 6px;
+    border: 2px solid transparent; background-clip: content-box; }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .28); }
+  @media (prefers-color-scheme: light) {
+    ::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, .2); }
+    ::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, .34); }
+  }
+
+  /* TV-Fokus im User Space */
+  .foc { outline: 2px solid var(--accent) !important; outline-offset: -2px !important;
+    transform: scale(1.04); z-index: 5; position: relative; }
+  @media (prefers-reduced-motion: reduce) { .foc { transform: none; } }
+
+  /* Lesezeichen-View: Einblenden, Drag-Reaktion, Drop-Feedback */
+  .bm-row { animation: bmIn .22s cubic-bezier(.2,0,0,1) both;
+    transition: transform .15s cubic-bezier(.2,0,0,1), opacity .15s ease, background .15s ease; }
+  @keyframes bmIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  .bm-row.dragging { opacity: .35; transform: scale(.98); }
+  .bm-row.drop { outline: 2px solid var(--accent); outline-offset: -2px;
+    background: color-mix(in srgb, var(--accent) 16%, transparent) !important;
+    transform: scale(1.02); }
+  .bm-row.flash { animation: bmFlash .7s ease; }
+  @keyframes bmFlash { 0% { box-shadow: 0 0 0 3px var(--accent) inset; } 100% { box-shadow: none; } }
+  .viewpane { animation: bmIn .18s cubic-bezier(.2,0,0,1) both; }
+  @media (prefers-reduced-motion: reduce) {
+    .bm-row, .viewpane { animation: none; }
+    .bm-row.drop, .bm-row.dragging { transform: none; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
+  <symbol id="i-forward" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></symbol>
+  <symbol id="i-command" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+</svg>
+<div id="tabrow">
+  <div id="tabs">
+    <button id="newtab" title="Neuer Tab (Ctrl+T)"><svg class="icon"><use href="#i-plus"/></svg></button>
+  </div>
+  <div id="actions">
+    <button class="btn island" id="ccbtn" title="User Space (Ctrl+K)"><svg class="icon"><use href="#i-command"/></svg><span id="dlbadge"></span></button>
+    <div id="winbtns" class="island">
+      <button class="wbtn" id="min" title="Minimieren">&#xE921;</button>
+      <button class="wbtn" id="max" title="Maximieren">&#xE922;</button>
+      <button class="wbtn" id="closewin" title="Schließen">&#xE8BB;</button>
+    </div>
+  </div>
+</div>
+<div id="searchrow">
+  <div id="navpill" class="island">
+    <button class="nav" id="back" title="Zurück (Alt+←)"><svg class="icon"><use href="#i-back"/></svg></button>
+    <button class="nav" id="fwd" title="Vorwärts (Alt+→)"><svg class="icon"><use href="#i-forward"/></svg></button>
+  </div>
+  <button class="nav island" id="reload" title="Neu laden (F5)"><svg class="icon"><use href="#i-reload"/></svg></button>
+  <button class="nav island" id="home" title="Startseite"><svg class="icon"><use href="#i-home"/></svg></button>
+  <div id="bar">
+    <button id="searchbtn" title="Suchen (Ctrl+L)"><svg class="icon"><use href="#i-search"/></svg></button>
+    <input id="url" placeholder="Suchen oder Adresse eingeben" spellcheck="false">
+    <button id="star" title="Seite als Lesezeichen"><svg class="icon"><use href="#i-star"/></svg></button>
+  </div>
+</div>
+<div id="bookmarks"></div>
+<script>
+  let tabs = [], active = 0;
+  let barH = 76; // Höhe der sichtbaren Leiste in CSS-px (kommt mit setTabs)
+  // Leistenfarbe nur bis zur Leistenhöhe malen – darunter transparent, damit Schatten
+  // (z. B. unter der Adressleiste auf weißen Seiten) nicht am Webview-Rand abgeschnitten werden.
+  const applyBarBg = (bg) => {
+    document.documentElement.style.background = bg
+      ? 'linear-gradient(' + bg + ' 0 ' + barH + 'px, transparent ' + barH + 'px)'
+      : 'transparent';
+  };
+  let bmPath = []; // Ordner-Pfad der Lesezeichen-View, überlebt Panel-Rebuilds
+  let bmFlash = 0; // nach Move/Umbenennen kurz hervorheben
+  let credPasses = {}, credNodes = {}; // auf Klick enthüllte Passwörter (nur in der Leiste)
+  let lastData = null, pendingView = null; // Panel-Rebuild ohne Shell-Roundtrip
+  // Module lassen sich einzeln deaktivieren – Zustand pro Leisten-Profil gespeichert.
+  const MOD_KEY = 'profox.modules';
+  const modulesState = () => {
+    try { return JSON.parse(localStorage.getItem(MOD_KEY) || '{}'); } catch (e) { return {}; }
+  };
+  const moduleOn = (id) => modulesState()[id] !== false;
+  const moduleSet = (id, on) => {
+    const s = modulesState();
+    s[id] = on;
+    localStorage.setItem(MOD_KEY, JSON.stringify(s));
+  };
+  // Start im OS-Schema; sobald eine Seite ihre Farbe meldet, übernimmt setTabs.
+  if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.classList.add('light');
+  const $ = (s) => document.querySelector(s);
+  const send = (m) => window.ipc && window.ipc.postMessage(m);
+
+  function hue(s) {
+    let h = 0;
+    for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
+    return h;
+  }
+
+  function renderTabs() {
+    document.querySelectorAll('.tab').forEach((e) => e.remove());
+    const plus = $('#newtab');
+    for (const t of tabs) {
+      const el = document.createElement('div');
+      el.className = 'tab' + (t.id === active ? ' active' : '');
+      const fav = document.createElement('div'); fav.className = 'fav';
+      const title = t.title || 'Neuer Tab';
+      let host = '';
+      try { host = new URL(t.url).hostname; } catch (e) {}
+      if (host) {
+        const img = document.createElement('img');
+        img.src = 'https://' + host + '/favicon.ico';
+        img.onerror = () => {
+          img.remove();
+          fav.style.background = `hsl(${hue(title)} 80% 68%)`;
+        };
+        fav.append(img);
+      } else {
+        fav.style.background = `hsl(${hue(title)} 80% 68%)`;
+      }
+      const tt = document.createElement('div'); tt.className = 't';
+      tt.textContent = title;
+      const x = document.createElement('button'); x.className = 'x';
+      x.innerHTML = '<svg class="icon"><use href="#i-x"/></svg>';
+      magnetize(x);
+      x.onclick = (e) => { e.stopPropagation(); send('close ' + t.id); };
+      el.append(fav, tt, x);
+      el.dataset.tabid = t.id;
+      el.onclick = () => send('activate ' + t.id);
+      // Mittelklick schließt den Tab (und unterdrückt das Autoscroll-Cursor).
+      el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+      el.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); send('close ' + t.id); } });
+      plus.before(el);
+    }
+  }
+
+  function setUrl(u) {
+    const input = $('#url');
+    if (document.activeElement === input) return;
+    input.value = u && u !== 'about:blank' ? u : '';
+  }
+
+  let bmList = [];
+  let barMenuEl = null;
+  const closeBarMenu = (notify) => {
+    if (!barMenuEl) return;
+    barMenuEl.remove(); barMenuEl = null;
+    document.documentElement.classList.remove('uopen');
+    const t = tabs.find((t) => t.id === active);
+    if (t && t.bg) applyBarBg(t.bg);
+    if (notify !== false) send('uspaceclose');
+  };
+  const barMenu = (ev, b, tabEl, inInput) => {
+    closeBarMenu(false);
+    ev.preventDefault();
+    document.documentElement.classList.add('uopen');
+    send('barmenu'); // Leiste expandiert, damit das Menü nicht abgeschnitten wird
+    const dark = !matchMedia('(prefers-color-scheme: light)').matches;
+    const box = document.createElement('div');
+    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '210px', padding: '6px',
+      borderRadius: '10px', background: dark ? 'rgba(30,30,32,.97)' : 'rgba(250,250,250,.98)',
+      color: dark ? '#fff' : 'rgba(0,0,0,.9)',
+      border: '1px solid ' + (dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'),
+      boxShadow: '0 12px 32px rgba(0,0,0,.45)',
+      font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+    const item = (label, fn) => {
+      const el = document.createElement('button');
+      el.textContent = label;
+      Object.assign(el.style, { display: 'block', width: '100%', textAlign: 'left', border: '0',
+        background: 'none', color: 'inherit', padding: '8px 12px', borderRadius: '6px',
+        font: 'inherit', cursor: 'pointer' });
+      el.onmouseenter = () => el.style.background = 'rgba(127,127,127,.18)';
+      el.onmouseleave = () => el.style.background = 'none';
+      el.onclick = () => fn();
+      box.append(el);
+    };
+    const sep = () => box.append(Object.assign(document.createElement('div'),
+      { style: 'height:1px;margin:4px 8px;background:rgba(127,127,127,.25)' }));
+    if (b) {
+      item(b.kind === 'folder' ? 'Ordner öffnen' : 'Öffnen', () => {
+        closeBarMenu();
+        if (b.kind === 'folder') send('bookmarksview');
+        else send('nav ' + b.url);
+      });
+      item('Umbenennen', () => {
+        const inp = document.createElement('input');
+        Object.assign(inp.style, { width: '100%', boxSizing: 'border-box', padding: '8px 10px',
+          borderRadius: '6px', border: '1px solid var(--accent)', background: 'transparent',
+          color: 'inherit', font: 'inherit', outline: 'none' });
+        inp.value = b.kind === 'folder' ? b.name : b.title;
+        box.textContent = '';
+        box.append(inp);
+        inp.focus(); inp.select();
+        inp.onkeydown = (e) => {
+          e.stopPropagation();
+          if (e.key === 'Enter') { const v = inp.value.trim(); if (v) send('cc:bmrename ' + b.id + ' ' + v); closeBarMenu(); }
+          else if (e.key === 'Escape') closeBarMenu();
+        };
+      });
+      item('Löschen', () => { send('cc:bmdelete ' + b.id); closeBarMenu(); });
+      sep();
+    } else if (tabEl) {
+      item('Tab aktivieren', () => { send('activate ' + tabEl.dataset.tabid); closeBarMenu(); });
+      item('Tab schließen', () => { send('close ' + tabEl.dataset.tabid); closeBarMenu(); });
+      sep();
+    } else if (inInput) {
+      item('Ausschneiden', () => { document.execCommand('cut'); closeBarMenu(); });
+      item('Kopieren', () => { document.execCommand('copy'); closeBarMenu(); });
+      item('Einfügen', () => { document.execCommand('paste'); closeBarMenu(); });
+      item('Alles auswählen', () => { inInput.select(); closeBarMenu(); });
+      sep();
+    }
+    item('Neuer Tab', () => { send('newtab'); closeBarMenu(); });
+    item('User Space', () => { send('commandcenter'); closeBarMenu(); });
+    item('Neu laden', () => { send('reload'); closeBarMenu(); });
+    item('Neuer Ordner', () => { send('cc:bmnewfolder 0'); closeBarMenu(); });
+    item('Rückgängig (Ctrl+Z)', () => { send('cc:bmundo'); closeBarMenu(); });
+    item('Lesezeichen-Zentrum', () => { send('bookmarksview'); closeBarMenu(); });
+    document.body.append(box);
+    const r = box.getBoundingClientRect();
+    box.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
+    box.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - r.height - 8)) + 'px';
+    barMenuEl = box;
+  };
+  document.addEventListener('mousedown', (e) => {
+    if (barMenuEl && !barMenuEl.contains(e.target)) closeBarMenu();
+  }, true);
+  // Rechtsklick überall in der Leiste: eigenes Menü (das Standardmenü ist abgeschaltet).
+  document.addEventListener('contextmenu', (ev) => {
+    ev.preventDefault();
+    if (barMenuEl && barMenuEl.contains(ev.target)) return;
+    const chip = ev.target.closest('#bookmarks .bm');
+    const b = chip ? bmList.find((x) => String(x.id) === chip.dataset.bmid) : null;
+    const tabEl = ev.target.closest('.tab');
+    const inInput = ev.target.closest('input, textarea');
+    barMenu(ev, b, tabEl, inInput);
+  });
+
+  window.profox = {
+    setTabs(list, activeId, h) {
+      tabs = list; active = activeId;
+      if (h) barH = h;
+      renderTabs();
+      const t = tabs.find((t) => t.id === active);
+      if (t) setUrl(t.url);
+      // Leiste setzt die oberste Seitenfarbe fort; bei hellen Seiten dunkle Schrift.
+      if (t && t.bg) {
+        applyBarBg(t.bg);
+        document.documentElement.classList.toggle('light', !!t.light);
+      }
+    },
+    setBookmarks(list) {
+      const bar = $('#bookmarks');
+      bar.textContent = '';
+      bmList = list;
+      for (const b of list) {
+        const a = document.createElement('div');
+        a.className = 'bm';
+        a.dataset.bmid = b.id;
+        const fav = document.createElement('div'); fav.className = 'fav';
+        const t = document.createElement('span');
+        if (b.kind === 'folder') {
+          const col = /^#[0-9a-f]{3,8}$/i.test(b.color || '') ? b.color : 'var(--muted)';
+          fav.innerHTML = '<svg class="icon" style="width:10px;height:10px;stroke:' + col + '"><use href="#i-folder"/></svg>';
+          t.textContent = b.name;
+          a.append(fav, t);
+          a.title = 'Ordner – als App-Grid öffnen';
+          a.onclick = () => send('shelfopen ' + b.id);
+        } else {
+          fav.style.background = `hsl(${hue(b.title)} 80% 68%)`;
+          t.textContent = b.title || b.url;
+          a.title = b.url;
+          a.append(fav, t);
+          a.onclick = () => send('nav ' + b.url);
+        }
+        // Drag & Drop wie im User Space: ziehen dimmt, Einfüge-Linie für Reorder,
+        // Ordner-Mitte heißt "hinein", Move per IPC.
+        a.style.position = 'relative';
+        const line = document.createElement('div');
+        Object.assign(line.style, { position: 'absolute', top: '2px', bottom: '2px', width: '2px',
+          borderRadius: '2px', background: 'var(--accent)', display: 'none',
+          boxShadow: '0 0 8px color-mix(in srgb, var(--accent) 60%, transparent)' });
+        a.append(line);
+        let dropPos = null;
+        a.draggable = true;
+        a.ondragstart = (e) => { e.dataTransfer.setData('text/plain', String(b.id)); a.classList.add('dragging'); };
+        a.ondragend = () => a.classList.remove('dragging');
+        a.ondragover = (e) => {
+          e.preventDefault();
+          const r = a.getBoundingClientRect();
+          const x = e.clientX - r.left;
+          dropPos = x < r.width * 0.3 ? 'before' : x > r.width * 0.7 ? 'after' : (b.kind === 'folder' ? 'into' : 'after');
+          line.style.display = dropPos === 'into' ? 'none' : 'block';
+          line.style.left = dropPos === 'before' ? '0' : 'auto';
+          line.style.right = dropPos === 'after' ? '0' : 'auto';
+          a.classList.toggle('drop', b.kind === 'folder' && dropPos === 'into');
+        };
+        a.ondragleave = () => { line.style.display = 'none'; a.classList.remove('drop'); dropPos = null; };
+        a.ondrop = (e) => {
+          e.preventDefault(); e.stopPropagation();
+          line.style.display = 'none'; a.classList.remove('drop');
+          const src = Number(e.dataTransfer.getData('text/plain'));
+          if (!src || src === b.id) return;
+          bmFlash = src;
+          if (dropPos === 'into') { send('cc:bmmove ' + src + ' ' + b.id); return; }
+          send('cc:bmmovepos ' + src + ' 0 ' + (list.indexOf(b) + (dropPos === 'after' ? 1 : 0)));
+        };
+        if (b.id === bmFlash) { a.classList.add('flash'); bmFlash = 0; }
+        bar.append(a);
+      }
+    },
+    setDownloads(n) {
+      const b = $('#dlbadge');
+      b.textContent = n > 0 ? String(n) : '';
+      b.style.display = n > 0 ? 'grid' : 'none';
+    },
+    setStar(on) {
+      const s = $('#star');
+      s.classList.toggle('on', on);
+      s.title = on ? 'Lesezeichen entfernen' : 'Seite als Lesezeichen';
+    },
+  };
+
+  /* ---- User Space: lebt in der Leiste, nicht in der Seite ---- */
+  let uspaceEl = null, uspaceKeys = null;
+  const removeUspace = () => {
+    if (uspaceEl) { uspaceEl.remove(); uspaceEl = null; }
+    credPasses = {}; credNodes = {}; // enthüllte Passwörter nie über das Schließen hinaus halten
+    document.documentElement.classList.remove('uopen');
+    const t = tabs.find((t) => t.id === active);
+    if (t && t.bg) applyBarBg(t.bg);
+    if (uspaceKeys) { document.removeEventListener('keydown', uspaceKeys, true); uspaceKeys = null; }
+  };
+  const closeUspace = () => { const open = !!uspaceEl; removeUspace(); if (open) send('uspaceclose'); };
+  window.profox.hideUserSpace = () => removeUspace();
+  window.profox.showUserSpace = (data) => {
+    lastData = data;
+    removeUspace();
+    document.documentElement.classList.add('uopen');
+    const C = matchMedia('(prefers-color-scheme: light)').matches
+      ? { bg: 'rgba(249,249,249,.99)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.0373)', btn: 'rgba(0,0,0,.06)' }
+      : { bg: 'rgba(28,28,30,.99)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.07)', btn: 'rgba(255,255,255,.05)' };
+    const ACCENT = data.accent || '#60cdff';
+    const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const EASE = 'cubic-bezier(.2,0,0,1)';
+    const post = (m) => send(m);
+    const tabs = data.tabs || [], downloads = data.downloads || [], users = data.users || [],
+      bookmarks = data.bookmarks || [], history = data.history || [];
+    const fmt = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024))); return (b / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
+    const mk = (tag, css, text) => { const e = document.createElement(tag); Object.assign(e.style, css); if (text != null) e.textContent = text; return e; };
+    const FONT = '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+    const P = {
+      plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+      home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+      download: '<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>',
+      key: '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/>',
+      globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+      bookmark: '<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+      clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+      pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+      x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+      folder: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
+      external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+      eye: '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+      pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>',
+      palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
+      gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+      user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+      grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+      puzzle: '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>',
+    };
+    const ICON = (name, size) => '<svg style="width:' + (size || 18) + 'px;height:' + (size || 18) +
+      'px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24">' + (P[name] || '') + '</svg>';
+
+    const back = mk('div', { position: 'fixed', top: ((data.barH || 76)) + 'px', left: '0', right: '0', bottom: '0',
+      zIndex: '2147483647', background: 'rgba(0,0,0,.45)',
+      display: 'flex', alignItems: 'flex-start', justifyContent: 'center', font: '14px ' + FONT,
+      opacity: '0', transition: REDUCE ? 'none' : 'opacity .18s ' + EASE });
+    back.id = '__profox_cc';
+    back.onclick = (e) => { if (e.target === back) closeUspace(); };
+
+    const card = mk('div', { width: 'min(1120px, 94vw)', height: 'min(720px, calc(100vh - 180px))',
+      marginTop: '28px',
+      display: 'flex', gap: '10px', padding: '12px', borderRadius: '16px', position: 'relative',
+      background: C.bg, color: C.fg, border: '1px solid ' + C.stroke,
+      boxShadow: '0 32px 80px rgba(0,0,0,.55)', overflow: 'hidden',
+      transform: REDUCE ? 'none' : 'scale(.96)', transition: REDUCE ? 'none' : 'transform .18s ' + EASE });
+    card.addEventListener('mousemove', (e) => {
+      if (REDUCE) return;
+      const r = card.getBoundingClientRect();
+      const px = (e.clientX - r.left) / r.width - 0.5;
+      const py = (e.clientY - r.top) / r.height - 0.5;
+      card.style.transform = 'perspective(1400px) rotateX(' + (-py * 1.4).toFixed(2) + 'deg) rotateY(' + (px * 1.4).toFixed(2) + 'deg)';
+    });
+    card.addEventListener('mouseleave', () => { card.style.transform = ''; });
+
+    const rail = mk('div', { width: '178px', flex: 'none', display: 'flex', flexDirection: 'column', gap: '2px',
+      padding: '8px 4px', overflowY: 'auto', borderRight: '1px solid ' + C.stroke });
+    const content = mk('div', { flex: '1', minWidth: '0', overflowY: 'auto', padding: '4px 10px 16px' });
+
+    const focusables = [], viewFocus = [];
+    let fi = -1, viewOpen = false;
+    const list = () => (viewOpen ? viewFocus : focusables);
+    const setFocus = (i) => {
+      const L = list();
+      if (!L.length) return;
+      fi = (i + L.length) % L.length;
+      L.forEach((e, j) => e.classList.toggle('foc', j === fi));
+      const el = L[fi];
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      if (el.focus) el.focus({ preventScroll: true });
+    };
+    // Geometrie statt DOM-Reihenfolge: nächster Kandidat in Pfeilrichtung (TV-Fokus-Engine).
+    const move = (dx, dy) => {
+      const L = list();
+      if (fi < 0) { setFocus(0); return; }
+      const cur = L[fi].getBoundingClientRect();
+      const cx = cur.left + cur.width / 2, cy = cur.top + cur.height / 2;
+      let best = -1, bestD = Infinity;
+      L.forEach((e, j) => {
+        if (j === fi) return;
+        const r = e.getBoundingClientRect();
+        if (!r.width || !r.height) return;
+        const x = r.left + r.width / 2 - cx, y = r.top + r.height / 2 - cy;
+        const along = dx ? x * dx : y * dy;
+        if (along <= 6) return;
+        const across = dx ? Math.abs(y) : Math.abs(x);
+        const d = along + across * 2.5;
+        if (d < bestD) { bestD = d; best = j; }
+      });
+      if (best >= 0) setFocus(best);
+    };
+
+    // Sub-Views: Aktionen klappen im User Space auf, statt neue Seiten/Tabs zu öffnen.
+    const viewPane = mk('div', { position: 'absolute', inset: '0', display: 'none', overflowY: 'auto',
+      background: C.bg, borderRadius: '16px', padding: '12px 18px 18px', zIndex: '10' });
+    const vBtn = (label, onAct) => {
+      const b = mk('button', { border: '1px solid ' + C.stroke, background: C.btn, color: C.fg,
+        borderRadius: '10px', padding: '10px 16px', font: 'inherit', cursor: 'pointer', flex: 'none',
+        transition: REDUCE ? 'none' : 'background .15s ' + EASE }, label);
+      b.onclick = onAct;
+      b.onmouseenter = () => b.style.background = C.hover;
+      b.onmouseleave = () => b.style.background = C.btn;
+      viewFocus.push(b);
+      return b;
+    };
+    // Glas-Icon-Button (gleiche Island-Optik wie in der Leiste).
+    const vIconBtn = (parent, icon, title, onAct) => {
+      const b = mk('button', { width: '38px', height: '38px', display: 'grid', placeItems: 'center',
+        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, borderRadius: '10px',
+        cursor: 'pointer', flex: 'none',
+        transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
+      b.title = title;
+      b.innerHTML = ICON(icon, 18);
+      b.onclick = onAct;
+      b.onmouseenter = () => { b.style.background = C.hover; b.style.transform = 'translateY(-1px)'; };
+      b.onmouseleave = () => { b.style.background = C.btn; b.style.transform = 'none'; };
+      viewFocus.push(b);
+      parent.append(b);
+      return b;
+    };
+    const vRow = (label, sub, actions) => {
+      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 16px',
+        margin: '8px 0', border: '1px solid ' + C.stroke, borderRadius: '12px', background: C.btn, minHeight: '58px' });
+      const mid = mk('div', { flex: '1', minWidth: '0' });
+      mid.append(mk('div', {}, label));
+      if (sub) mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
+      c.append(mid, ...actions);
+      viewPane.append(c);
+      return c;
+    };
+    const closeView = () => {
+      viewOpen = false;
+      viewPane.style.display = 'none';
+      viewFocus.length = 0;
+      setFocus(0);
+    };
+    const openView = (title, build) => {
+      viewPane.textContent = '';
+      viewFocus.length = 0;
+      viewOpen = true;
+      viewPane.style.display = 'block';
+      const head = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '6px 2px 12px' });
+      head.append(vBtn('←  Zurück', () => closeView()), mk('div', { fontSize: '20px', fontWeight: '700' }, title));
+      viewPane.append(head);
+      build(head);
+      setFocus(0); // Zurück-Button zuerst
+    };
+    const openSettings = () => openView('Einstellungen', () => {
+      vRow('Lesezeichenleiste', data.bookmarksBar ? 'Sichtbar unter der Adressleiste' : 'Ausgeblendet',
+        [vBtn(data.bookmarksBar ? 'Ausblenden' : 'Einblenden', () => { closeView(); post('togglebookmarks'); })]);
+      vRow('Startseite', 'Aktuellen Tab zur Startseite machen',
+        [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]);
+      vRow('Vollbild', 'F11',
+        [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]);
+    });
+    const openProfile = () => openView('Profil', () => {
+      vRow('Windows-Benutzer', data.user || 'Unbekannt', []);
+      vRow('Datenverzeichnis', data.dataDir, []);
+      vRow('Version', 'PROFOX ' + (data.version || ''), []);
+    });
+    const openModules = () => openView('Module', () => {
+      for (const m of MODULES) {
+        vRow(m.label, on(m.id) ? 'Aktiv' : 'Deaktiviert', [
+          vBtn(on(m.id) ? 'Deaktivieren' : 'Aktivieren', () => {
+            moduleSet(m.id, !on(m.id));
+            // Panel lokal neu aufbauen und Module-View wieder öffnen.
+            pendingView = 'modules';
+            window.profox.showUserSpace(lastData);
+          }),
+        ]);
+      }
+    });
+    const openExtensions = () => openView('Extensions', () => {
+      const exts = data.extensions || [];
+      if (!exts.length) vRow('Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen und PROFOX neu starten', []);
+      exts.forEach((n) => vRow(n, 'unpacked extension', []));
+      vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
+        [vBtn('Öffnen', () => post('cc:openfolder'))]);
+    });
+    const vInput = (parent, ph, type) => {
+      const i = mk('input', { width: '100%', boxSizing: 'border-box', padding: '10px 14px', margin: '6px 0',
+        border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, color: C.fg,
+        font: 'inherit', outline: 'none' });
+      i.placeholder = ph;
+      i.type = type || 'text';
+      i.onfocus = () => i.style.borderColor = ACCENT;
+      i.onblur = () => i.style.borderColor = C.stroke;
+      parent.append(i);
+      viewFocus.push(i);
+      return i;
+    };
+    const openCredentials = () => openView('Passwörter', (head) => {
+      head.append(mk('div', { flex: '1' }));
+      // Aktionen oben rechts als Glas-Icons statt Formular am Listenende.
+      const form = mk('div', { display: 'none', padding: '2px 2px 8px' });
+      const fOrigin = vInput(form, 'Origin, z. B. https://example.com');
+      const fUser = vInput(form, 'Benutzername');
+      const fPass = vInput(form, 'Passwort', 'password');
+      const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '2px' });
+      addRow.append(vBtn('Hinzufügen', () => {
+        const origin = fOrigin.value.trim(), user = fUser.value, pass = fPass.value;
+        if (!origin || !pass) { (origin ? fPass : fOrigin).focus(); return; }
+        post('cc:credadd ' + JSON.stringify({ origin, user, pass }));
+      }));
+      form.append(addRow);
+      vIconBtn(head, 'plus', 'Neuer Login', () => {
+        form.style.display = 'block';
+        form.scrollIntoView({ block: 'nearest' });
+        fOrigin.focus();
+      });
+      vIconBtn(head, 'download', data.backup ? 'Backup erneut erstellen' : 'Backup erstellen', () => post('cc:credbackup'));
+      viewPane.append(form);
+      const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '8px' });
+      viewPane.append(grid);
+      const all = data.allCreds || [];
+      if (!all.length) grid.append(mk('div', { padding: '18px 8px', color: C.sub }, 'Keine gespeicherten Logins – oben rechts mit + anlegen.'));
+      all.forEach((cred, i) => {
+        const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px',
+          borderRadius: '14px', border: '1px solid ' + C.stroke, position: 'relative',
+          background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', minHeight: '92px',
+          transition: REDUCE ? 'none' : 'transform .15s ' + EASE });
+        c.onmouseenter = () => c.style.transform = 'translateY(-1px)';
+        c.onmouseleave = () => c.style.transform = 'none';
+        const top = mk('div', { display: 'flex', alignItems: 'center', gap: '6px' });
+        const dot = mk('div', { width: '34px', height: '34px', borderRadius: '10px', flex: 'none',
+          display: 'grid', placeItems: 'center', overflow: 'hidden', fontWeight: '700',
+          fontSize: '15px', color: ACCENT, background: 'rgba(255,255,255,.06)' });
+        let host = '';
+        try { host = new URL(cred.origin).host; } catch (e) { host = (cred.origin || '').replace(/^https?:\/\//, ''); }
+        dot.textContent = (host || '?')[0].toUpperCase();
+        if (host) {
+          const img = document.createElement('img');
+          img.width = img.height = 20;
+          img.style.borderRadius = '4px';
+          img.onload = () => { dot.textContent = ''; dot.append(img); };
+          img.onerror = () => img.remove();
+          img.src = 'https://' + host + '/favicon.ico';
+        }
+        top.append(dot, mk('div', { flex: '1' }));
+        const ib = (icon, tip, fn) => {
+          const b = mk('button', { width: '32px', height: '32px', display: 'grid', placeItems: 'center',
+            border: '0', background: 'none', color: C.fg, borderRadius: '8px', cursor: 'pointer', flex: 'none' });
+          b.title = tip;
+          b.innerHTML = ICON(icon, 16);
+          b.onclick = (ev) => { ev.stopPropagation(); fn(); };
+          b.onmouseenter = () => b.style.background = C.hover;
+          b.onmouseleave = () => b.style.background = 'none';
+          viewFocus.push(b);
+          top.append(b);
+          return b;
+        };
+        const mid = mk('div', { minWidth: '0' });
+        mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          fontWeight: '600' }, cred.origin || '(ohne Origin)'));
+        mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px', overflow: 'hidden',
+          textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, cred.user || '(ohne Benutzername)'));
+        const pwLine = mk('div', { color: C.sub, fontSize: '12px', marginTop: '4px',
+          fontFamily: 'Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap' }, credPasses[i] != null ? credPasses[i] : '••••••••');
+        if (credPasses[i] != null) credNodes[i] = pwLine;
+        mid.append(pwLine);
+        ib('eye', 'Passwort anzeigen/verbergen', () => {
+          if (credPasses[i] != null) {
+            credPasses[i] = null;
+            pwLine.textContent = '••••••••';
+            return;
+          }
+          credNodes[i] = pwLine;
+          post('cc:credreveal ' + i);
+        });
+        ib('x', 'Löschen', () => post('cc:creddelete ' + i));
+        c.append(top, mid);
+        grid.append(c);
+      });
+      const link = mk('div', { marginTop: '10px' });
+      grid.after(link);
+      link.append(vBtn('Login-Manager als Seite öffnen', () => { closeUspace(); post('cc:credpage'); }));
+    });
+
+    const railItem = (icon, label, target) => {
+      const b = mk('button', { display: 'flex', alignItems: 'center', gap: '10px', border: '0',
+        background: 'transparent', color: C.fg, textAlign: 'left', padding: '10px 12px',
+        borderRadius: '10px', font: '14px inherit', cursor: 'pointer',
+        transition: REDUCE ? 'none' : 'background .15s ' + EASE });
+      b.innerHTML = '<span style="display:grid;color:' + ACCENT + '">' + ICON(icon, 18) + '</span><span>' + label + '</span>';
+      b.onclick = () => {
+        if (typeof target === 'function') { target(); return; }
+        const t = content.querySelector('#' + target);
+        if (t) t.scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' });
+      };
+      b.onmouseenter = () => b.style.background = C.hover;
+      b.onmouseleave = () => b.style.background = 'transparent';
+      focusables.push(b);
+      rail.append(b);
+    };
+
+    const tile = (icon, label, sub, action) => {
+      const t = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px',
+        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, padding: '14px', minHeight: '92px',
+        borderRadius: '12px', cursor: 'pointer', textAlign: 'left', font: 'inherit',
+        transition: REDUCE ? 'none' : 'transform .16s ' + EASE + ', background .15s ' + EASE });
+      t.innerHTML = '<span style="color:' + ACCENT + '">' + ICON(icon, 24) + '</span>';
+      t.append(mk('div', { fontSize: '15px', fontWeight: '600' }, label));
+      if (sub) t.append(mk('div', { fontSize: '12px', color: C.sub }, sub));
+      t.onclick = () => { if (typeof action === 'function') action(); else { post(action); closeUspace(); } };
+      t.onmouseenter = () => t.style.background = C.hover;
+      t.onmouseleave = () => t.style.background = C.btn;
+      focusables.push(t);
+      return t;
+    };
+
+    let grid = null;
+    const section = (title, sid) => {
+      const h = mk('div', { padding: '16px 6px 8px', color: C.sub, fontSize: '12px', fontWeight: '600',
+        letterSpacing: '.6px', textTransform: 'uppercase' }, title);
+      if (sid) h.id = sid;
+      content.append(h);
+      grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '8px' });
+      content.append(grid);
+    };
+    const iact = (icon, msg, disabled) => {
+      const b = mk('button', { border: '0', background: 'none', color: C.fg, width: '32px', height: '32px',
+        borderRadius: '8px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
+        opacity: disabled ? '.35' : '1' });
+      b.innerHTML = ICON(icon, 16);
+      b.onmouseenter = () => b.style.background = C.hover;
+      b.onmouseleave = () => b.style.background = 'none';
+      b.onclick = (e) => { e.stopPropagation(); if (!disabled) { post(msg); closeUspace(); } };
+      return b;
+    };
+    const cardRow = (icon, label, sub, actions, primary) => {
+      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px',
+        minHeight: '58px', borderRadius: '10px', background: C.btn, border: '1px solid ' + C.stroke,
+        cursor: primary ? 'pointer' : 'default',
+        transition: REDUCE ? 'none' : 'background .12s ' + EASE + ', transform .16s ' + EASE });
+      c.onmouseenter = () => { c.style.background = C.hover; };
+      c.onmouseleave = () => { if (focusables[fi] !== c) c.style.background = C.btn; };
+      const ic = mk('div', { width: '30px', height: '30px', display: 'grid', placeItems: 'center',
+        flex: 'none', color: ACCENT });
+      ic.innerHTML = ICON(icon, 18);
+      const mid = mk('div', { flex: '1', overflow: 'hidden' });
+      mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '14px' }, label));
+      if (sub) mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
+        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
+      c.append(ic, mid, ...actions);
+      if (primary) {
+        c.dataset.primary = primary;
+        c.onclick = (e) => { if (e.target.closest('button')) return; post(primary); closeUspace(); };
+        focusables.push(c);
+      }
+      grid.append(c);
+      return c;
+    };
+
+    const BM_COLORS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#69db7c', '#4dabf7', '#b197fc', '#f783ac'];
+    const openBookmarks = () => openView('Lesezeichen', (head) => {
+      head.append(mk('div', { flex: '1' }));
+      vIconBtn(head, 'plus', 'Lesezeichen hinzufügen', () => bmAdd());
+      vIconBtn(head, 'folder', 'Ordner hinzufügen',
+        () => post('cc:bmnewfolder ' + (bmPath.length ? bmPath[bmPath.length - 1] : 0)));
+      const crumb = mk('div', { display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap',
+        padding: '2px 2px 8px', color: C.sub, fontSize: '12px' });
+      // Auf den Breadcrumb ziehen = in den aktuellen Ordner verschieben.
+      crumb.ondragover = (ev) => ev.preventDefault();
+      crumb.ondrop = (ev) => {
+        ev.preventDefault();
+        const src = ev.dataTransfer.getData('text/plain');
+        if (src) {
+          bmFlash = Number(src);
+          post('cc:bmmove ' + src + ' ' + (bmPath.length ? bmPath[bmPath.length - 1] : 0));
+        }
+      };
+      const listBox = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(130px, 1fr))', gap: '8px' });
+      viewPane.append(crumb, listBox);
+      const base = viewFocus.length; // Header-Buttons behalten
+      const renameInline = (e) => {
+        const row = listBox.querySelector('[data-bmid="' + e.id + '"]');
+        const mid = row && row.querySelector('.bm-mid');
+        if (!mid) return;
+        const inp = mk('input', { width: '100%', padding: '6px 8px', borderRadius: '8px',
+          border: '1px solid ' + ACCENT, background: C.btn, color: C.fg, font: 'inherit', outline: 'none' });
+        inp.value = e.kind === 'folder' ? e.name : e.title;
+        mid.textContent = '';
+        mid.append(inp);
+        inp.focus(); inp.select();
+        let done = false;
+        const commit = () => {
+          if (done) return;
+          done = true;
+          const v = inp.value.trim();
+          if (v) post('cc:bmrename ' + e.id + ' ' + v);
+        };
+        inp.onblur = commit;
+        inp.onkeydown = (ev) => {
+          ev.stopPropagation();
+          if (ev.key === 'Enter') commit();
+          else if (ev.key === 'Escape') { done = true; draw(); }
+        };
+      };
+      const bmRow = (e, idx, items) => {
+        const isFolder = e.kind === 'folder';
+        const col = isFolder ? (/^#[0-9a-f]{3,8}$/i.test(e.color || '') ? e.color : ACCENT) : C.sub;
+        // App-Kachel: großes Logo oben, kleiner Text unten.
+        const c = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center',
+          justifyContent: 'center', gap: '8px', padding: '16px 8px 10px', borderRadius: '16px',
+          border: '1px solid ' + C.stroke, position: 'relative', textAlign: 'center',
+          background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', cursor: 'pointer', minHeight: '120px',
+          transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
+        c.dataset.bmid = e.id;
+        c.className = 'bm-row';
+        c.style.animationDelay = Math.min(idx * 15, 240) + 'ms';
+        if (e.id === bmFlash) { c.classList.add('flash'); bmFlash = 0; }
+        const favImg = (url, size) => {
+          const img = document.createElement('img');
+          img.width = img.height = size;
+          img.style.borderRadius = '4px';
+          let host = '';
+          try { host = new URL(url).host; } catch (err) {}
+          img.onerror = () => img.remove();
+          if (host) img.src = 'https://' + host + '/favicon.ico';
+          return img;
+        };
+        const icon = mk('div', { width: '46px', height: '46px', borderRadius: '12px', flex: 'none',
+          display: 'grid', placeItems: 'center', overflow: 'hidden', padding: '2px',
+          color: col, fontSize: '20px', fontWeight: '700',
+          background: isFolder ? 'color-mix(in srgb, ' + col + ' 18%, transparent)' : 'rgba(255,255,255,.06)' });
+        if (isFolder) {
+          // Vorschau: bis zu 4 Favicons der enthaltenen Einträge als 2x2-Mosaik.
+          const urls = [];
+          const walk = (list) => {
+            for (const x of list) {
+              if (urls.length >= 4) return;
+              if (x.kind === 'folder') walk(x.items || []);
+              else if (x.url) urls.push(x.url);
+            }
+          };
+          walk(e.items || []);
+          if (urls.length) {
+            Object.assign(icon.style, { display: 'grid', gridTemplateColumns: '1fr 1fr',
+              gap: '2px', padding: '8px' });
+            for (const u of urls) icon.append(favImg(u, 14));
+          } else {
+            icon.innerHTML = ICON('folder', 22);
+          }
+        } else {
+          icon.textContent = (e.title || '?')[0].toUpperCase();
+          const img = favImg(e.url, 26);
+          img.onload = () => { icon.textContent = ''; icon.append(img); };
+          icon.append(img);
+        }
+        const mid = mk('div', { minWidth: '0', width: '100%' });
+        mid.className = 'bm-mid';
+        mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          fontWeight: '600', fontSize: '13px' }, isFolder ? e.name : e.title));
+        mid.append(mk('div', { color: C.sub, fontSize: '11px', marginTop: '2px', overflow: 'hidden',
+          textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+          isFolder ? (e.items || []).length + ' Einträge' : (e.url || '').replace(/^https?:\/\//, '')));
+        const acts = mk('div', { position: 'absolute', top: '6px', right: '6px', display: 'flex', gap: '2px' });
+        c.append(icon, mid, acts);
+        // Einfüge-Linie für Reorder; Ordner-Mitte bleibt "hinein".
+        const line = mk('div', { position: 'absolute', left: '8px', right: '8px', height: '2px',
+          borderRadius: '2px', background: ACCENT, display: 'none', zIndex: '6',
+          boxShadow: '0 0 8px color-mix(in srgb, ' + ACCENT + ' 60%, transparent)' });
+        c.append(line);
+        let dropPos = null;
+        c.ondragover = (ev) => {
+          ev.preventDefault();
+          const r = c.getBoundingClientRect();
+          const y = ev.clientY - r.top;
+          dropPos = y < r.height * 0.3 ? 'before' : y > r.height * 0.7 ? 'after' : (isFolder ? 'into' : 'after');
+          line.style.display = dropPos === 'into' ? 'none' : 'block';
+          line.style.top = dropPos === 'before' ? '-1px' : 'auto';
+          line.style.bottom = dropPos === 'after' ? '-1px' : 'auto';
+          c.classList.toggle('drop', isFolder && dropPos === 'into');
+        };
+        c.ondragleave = () => { line.style.display = 'none'; c.classList.remove('drop'); dropPos = null; };
+        c.ondrop = (ev) => {
+          ev.preventDefault(); ev.stopPropagation();
+          line.style.display = 'none'; c.classList.remove('drop');
+          const src = Number(ev.dataTransfer.getData('text/plain'));
+          if (!src || src === e.id) return;
+          bmFlash = src;
+          if (dropPos === 'into') { post('cc:bmmove ' + src + ' ' + e.id); return; }
+          const parent = bmPath.length ? bmPath[bmPath.length - 1] : 0;
+          post('cc:bmmovepos ' + src + ' ' + parent + ' ' + (items.indexOf(e) + (dropPos === 'after' ? 1 : 0)));
+        };
+        c.draggable = true;
+        c.ondragstart = (ev) => {
+          ev.dataTransfer.setData('text/plain', String(e.id));
+          c.classList.add('dragging');
+        };
+        c.ondragend = () => c.classList.remove('dragging');
+        viewFocus.push(c);
+        const ib = (iconName, tip, fn) => {
+          const b = mk('button', { width: '26px', height: '26px', display: 'grid', placeItems: 'center',
+            border: '0', background: 'none', color: C.fg, borderRadius: '6px', cursor: 'pointer',
+            flex: 'none', opacity: '.85' });
+          b.title = tip;
+          b.innerHTML = ICON(iconName, 14);
+          b.onclick = (ev) => { ev.stopPropagation(); fn(); };
+          b.onmouseenter = () => b.style.background = C.hover;
+          b.onmouseleave = () => b.style.background = 'none';
+          viewFocus.push(b);
+          acts.append(b);
+          return b;
+        };
+        if (isFolder) {
+          ib('palette', 'Farbe wählen', () => {
+            const next = c.nextElementSibling;
+            if (next && next.classList.contains('bm-swatches')) { next.remove(); return; }
+            listBox.querySelectorAll('.bm-swatches').forEach((n) => n.remove());
+            const sw = mk('div', { display: 'flex', gap: '8px', padding: '8px 14px 12px', margin: '-8px 0 6px',
+              borderRadius: '0 0 12px 12px', border: '1px solid ' + C.stroke, borderTop: '0',
+              background: 'rgba(255,255,255,.03)', animation: REDUCE ? 'none' : 'bmIn .16s ' + EASE + ' both' });
+            sw.className = 'bm-swatches';
+            const pick = (col) => { bmFlash = e.id; post('cc:bmcolor ' + e.id + ' ' + col); };
+            for (const col of BM_COLORS) {
+              const s = mk('button', { width: '26px', height: '26px', borderRadius: '8px', flex: 'none',
+                border: '2px solid ' + (e.color === col ? C.fg : 'transparent'), background: col, cursor: 'pointer' });
+              s.title = col;
+              s.onclick = (ev) => { ev.stopPropagation(); pick(col); };
+              sw.append(s);
+            }
+            const none = mk('button', { width: '26px', height: '26px', borderRadius: '8px', flex: 'none',
+              border: '2px dashed ' + C.sub, background: 'transparent', color: C.sub, cursor: 'pointer' }, '×');
+            none.title = 'Keine Farbe';
+            none.onclick = (ev) => { ev.stopPropagation(); pick('none'); };
+            sw.append(none);
+            c.after(sw);
+            [...sw.querySelectorAll('button')].forEach((b) => viewFocus.push(b));
+          });
+        }
+        ib('pencil', 'Umbenennen', () => renameInline(e));
+        ib('x', 'Löschen', () => post('cc:bmdelete ' + e.id));
+        c.onclick = () => { if (isFolder) { bmPath.push(e.id); draw(); } else { closeUspace(); post('cc:nav ' + e.url); } };
+        c.onmouseenter = () => { c.style.transform = 'translateY(-2px) scale(1.02)'; c.style.background = C.hover; };
+        c.onmouseleave = () => { c.style.transform = 'none'; c.style.background = 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))'; };
+        return c;
+      };
+      const draw = () => {
+        viewFocus.length = base;
+        crumb.textContent = '';
+        let items = bookmarks;
+        const root = mk('span', { cursor: 'pointer' }, 'Alle');
+        root.onclick = () => { bmPath.length = 0; draw(); };
+        crumb.append(root);
+        bmPath.forEach((id, idx) => {
+          const f = items.find((e) => e.id === id);
+          if (!f) return;
+          items = f.items || [];
+          crumb.append(mk('span', {}, '›'));
+          const s = mk('span', { cursor: 'pointer' }, f.name);
+          s.onclick = () => { bmPath.length = idx + 1; draw(); };
+          crumb.append(s);
+        });
+        listBox.textContent = '';
+        if (!items.length) listBox.append(mk('div', { padding: '18px 8px', color: C.sub }, 'Ordner ist leer – oben rechts hinzufügen.'));
+        items.forEach((e, i) => listBox.append(bmRow(e, i, items)));
+      };
+      const bmAdd = () => {
+        if (viewPane.querySelector('#__bmadd')) return;
+        const form = mk('div', { id: '__bmadd', padding: '8px 2px', display: 'flex', gap: '8px', flexWrap: 'wrap' });
+        const ti = mk('input', { flex: '1 1 200px', padding: '9px 12px', borderRadius: '10px',
+          border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', outline: 'none' });
+        ti.placeholder = 'Titel';
+        const ui = mk('input', { flex: '2 1 260px', padding: '9px 12px', borderRadius: '10px',
+          border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', outline: 'none' });
+        ui.placeholder = 'https://…';
+        const ok = vBtn('Hinzufügen', () => {
+          const url = ui.value.trim();
+          if (!url) { ui.focus(); return; }
+          post('cc:bmadd ' + JSON.stringify({ title: ti.value.trim(), url,
+            parent: bmPath.length ? bmPath[bmPath.length - 1] : 0 }));
+        });
+        form.append(ti, ui, ok);
+        viewPane.insertBefore(form, crumb);
+        ti.focus();
+      };
+      draw();
+    });
+
+    const openDownloads = () => openView('Downloads', () => {
+      const active = downloads.filter((d) => d.state === 'progress');
+      const done = downloads.filter((d) => d.state !== 'progress');
+      const group = (t) => viewPane.append(mk('div', { margin: '16px 0 4px', fontSize: '12px', color: C.sub,
+        textTransform: 'uppercase', letterSpacing: '.6px' }, t));
+      if (!downloads.length) {
+        vRow('Keine Downloads', 'Dateien, die PROFOX herunterlädt, erscheinen hier.', []);
+        return;
+      }
+      if (active.length) {
+        group('Aktiv (' + active.length + ')');
+        for (const d of active) {
+          const pct = d.total ? Math.round(d.received / d.total * 100) : 0;
+          const c = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
+            borderRadius: '12px', background: C.btn, display: 'flex', flexDirection: 'column', gap: '10px' });
+          const row = mk('div', { display: 'flex', alignItems: 'center', gap: '12px' });
+          const ic = mk('div', { color: ACCENT, display: 'grid', flex: 'none' });
+          ic.innerHTML = ICON('download', 20);
+          const mid = mk('div', { flex: '1', minWidth: '0' });
+          mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            fontWeight: '600' }, d.name || d.url));
+          mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px' },
+            (d.total ? pct + '% · ' : '') + fmt(d.received) + (d.total ? ' / ' + fmt(d.total) : '') +
+            ' · ' + fmt(d.speed) + '/s'));
+          row.append(ic, mid,
+            vBtn('Pause', () => post('cc:dlpause ' + d.id)),
+            vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id)));
+          const track = mk('div', { height: '6px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
+          track.append(mk('div', { height: '100%', borderRadius: '999px',
+            width: (d.total ? pct : 8) + '%',
+            background: 'linear-gradient(90deg, ' + ACCENT + ', color-mix(in srgb, ' + ACCENT + ' 55%, white))',
+            transition: REDUCE ? 'none' : 'width .4s ' + EASE }));
+          c.append(row, track);
+          viewPane.append(c);
+        }
+      }
+      if (done.length) {
+        group('Abgeschlossen (' + done.length + ')');
+        for (const d of done) {
+          const acts = d.state === 'done'
+            ? [vBtn('Öffnen', () => post('cc:dlopen ' + d.id)), vBtn('Ordner', () => post('cc:dlshow ' + d.id))]
+            : [];
+          vRow(d.name || d.url, d.state === 'done' ? 'Fertig · ' + fmt(d.received) : 'Fehlgeschlagen', acts);
+        }
+      }
+    });
+    const scrollSection = (id) => {
+      const t = content.querySelector('#' + id);
+      if (t) t.scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' });
+    };
+    // Eine Registry für alles: Rail, Kacheln, Palette, Module-View.
+    const MODULES = [
+      { id: 'bookmarks', label: 'Lesezeichen', icon: 'bookmark', open: openBookmarks, rail: true, tile: true },
+      { id: 'passwords', label: 'Passwörter', icon: 'key', open: openCredentials, rail: true, tile: true },
+      { id: 'downloads', label: 'Downloads', icon: 'download', open: openDownloads, rail: true, tile: true },
+      { id: 'extensions', label: 'Extensions', icon: 'puzzle', open: openExtensions, tile: true },
+      { id: 'settings', label: 'Einstellungen', icon: 'gear', open: openSettings, tile: true },
+      { id: 'profile', label: 'Profil', icon: 'user', open: openProfile, tile: true },
+      { id: 'tabs', label: 'Tabs', icon: 'globe', open: () => scrollSection('sec-tabs'), rail: true },
+      { id: 'history', label: 'Verlauf', icon: 'clock', open: () => scrollSection('sec-history'), rail: true },
+    ];
+    const on = (id) => moduleOn(id);
+    const mods = (key) => MODULES.filter((m) => m[key] && on(m.id));
+    const actionList = [
+      ['Module', 'module modules addons verwalten', openModules],
+      ...mods('tile').map((m) => [m.label, (m.label + ' ' + m.id).toLowerCase(), m.open]),
+      ['Neuer Tab', 'neuer tab new tab', () => post('cc:newtab')],
+      ['Startseite', 'startseite home start', () => post('cc:home')],
+    ];
+
+    // Rail
+    railItem('home', 'Start', 'sec-top');
+    for (const m of mods('rail')) railItem(m.icon, m.label, m.open);
+
+    // Kopf + Suche
+    const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'baseline', gap: '10px', padding: '10px 6px 0' });
+    head.append(mk('div', { fontSize: '20px', fontWeight: '700' }, 'User Space'));
+    content.append(head);
+    const search = mk('input', { width: '100%', boxSizing: 'border-box', margin: '10px 0 4px', padding: '13px 16px',
+      border: '1px solid ' + C.stroke, borderRadius: '10px',
+      background: C.btn, color: C.fg, font: '16px inherit', outline: 'none',
+      transition: REDUCE ? 'none' : 'border-color .15s ' + EASE });
+    search.placeholder = 'Suchen oder Adresse eingeben…';
+    search.onfocus = () => { search.style.borderColor = ACCENT; search.style.boxShadow = '0 0 0 3px color-mix(in srgb, ' + ACCENT + ' 30%, transparent)'; };
+    search.onblur = () => { search.style.borderColor = C.stroke; search.style.boxShadow = 'none'; };
+    search.onkeydown = (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); closeUspace(); return; }
+      if (e.key !== 'Enter') return;
+      e.stopPropagation();
+      const q = search.value.trim().toLowerCase();
+      // Kommandopalette: Aktionen haben Vorrang vor URL/Suche.
+      const hit = q && actionList.find(([label, keys]) => (label + ' ' + keys).toLowerCase().includes(q));
+      if (hit) { hit[2](); search.value = ''; hits.textContent = ''; return; }
+      let v = search.value.trim();
+      if (!v) return;
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : 'https://duckduckgo.com/?q=' + encodeURIComponent(v);
+      post('cc:nav ' + v);
+      closeUspace();
+    };
+    content.append(search);
+    const hits = mk('div', { display: 'flex', flexDirection: 'column', gap: '4px', padding: '2px' });
+    content.append(hits);
+    search.addEventListener('input', () => {
+      hits.textContent = '';
+      const q = search.value.trim().toLowerCase();
+      if (!q) return;
+      actionList
+        .filter(([label, keys]) => (label + ' ' + keys).toLowerCase().includes(q))
+        .slice(0, 4)
+        .forEach(([label, , run]) => {
+          const h = mk('div', { padding: '10px 14px', borderRadius: '10px', background: C.btn,
+            border: '1px solid ' + C.stroke, cursor: 'pointer' }, label);
+          h.onclick = () => run();
+          hits.append(h);
+        });
+    });
+
+    // Quick Actions
+    const qa = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '8px', padding: '6px 2px' });
+    content.append(qa);
+    const qTile = (icon, label, action) => { const t = tile(icon, label, '', action); qa.append(t); };
+    for (const m of mods('tile')) qTile(m.icon, m.label, m.open);
+    qTile('grid', 'Module', openModules);
+    qTile('plus', 'Neuer Tab', 'cc:newtab');
+    qTile('home', 'Startseite', 'cc:home');
+
+    if (on('tabs')) {
+      section('Tabs', 'sec-tabs');
+      for (const t of tabs) {
+        cardRow('globe', t.title, t.active ? 'Aktiv' : '', [iact('x', 'cc:close ' + t.id)],
+          t.active ? null : 'cc:activate ' + t.id);
+      }
+    }
+
+    if (on('passwords')) {
+      section('Passwörter für diese Seite', 'sec-creds');
+      if (!users.length) cardRow('key', 'Keine gespeicherten Logins', '', [], null);
+      users.forEach((u, i) => cardRow('key', u || '(ohne Benutzername)', 'Ausfüllen', [], 'cc:credfill ' + i));
+    }
+
+    if (on('history')) {
+      section('Verlauf', 'sec-history');
+      if (!history.length) cardRow('clock', 'Kein Verlauf', '', [], null);
+      for (const [t, u] of history) cardRow('clock', t, u.replace(/^https?:\/\//, ''), [], 'cc:nav ' + u);
+    }
+
+    card.append(rail, content, viewPane);
+    back.append(card);
+    document.body.append(back);
+    uspaceEl = back;
+    back.addEventListener('mousedown', (e) => { if (card.contains(e.target)) post('cc:pin'); }, true);
+    search.focus();
+    requestAnimationFrame(() => { back.style.opacity = '1'; card.style.transform = ''; });
+    uspaceKeys = (e) => {
+      const inSearch = document.activeElement === search;
+      if (e.key === 'Escape') { viewOpen ? closeView() : closeUspace(); return; }
+      if (e.key === 'ArrowDown') { e.preventDefault(); inSearch ? setFocus(0) : move(0, 1); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); inSearch ? setFocus(focusables.length - 1) : move(0, -1); }
+      else if (e.key === 'ArrowLeft' && !inSearch) { e.preventDefault(); move(-1, 0); }
+      else if (e.key === 'ArrowRight' && !inSearch) { e.preventDefault(); move(1, 0); }
+      else if (e.key === 'Tab') { e.preventDefault(); setFocus(fi + (e.shiftKey ? -1 : 1)); }
+      else if (e.key === 'Enter' && !inSearch && fi >= 0) { e.preventDefault(); list()[fi].click(); }
+    };
+    document.addEventListener('keydown', uspaceKeys, true);
+    // Nach einer Aktion (Löschen/Anlegen/Backup/Download/Lesezeichen) dieselbe Sub-View wieder öffnen.
+    const viewToOpen = pendingView || data.view;
+    pendingView = null;
+    if (viewToOpen === 'credentials') openCredentials();
+    else if (viewToOpen === 'downloads') openDownloads();
+    else if (viewToOpen === 'bookmarks') openBookmarks();
+    else if (viewToOpen === 'modules') openModules();
+  };
+
+  // Magnetische Buttons: ziehen sich beim Hovern sanft zum Cursor.
+  const magnetize = (el) => {
+    el.addEventListener('mousemove', (e) => {
+      const r = el.getBoundingClientRect();
+      const dx = e.clientX - (r.left + r.width / 2);
+      const dy = e.clientY - (r.top + r.height / 2);
+      el.style.transform = 'translate(' + (dx * 0.18).toFixed(1) + 'px,' + (dy * 0.18).toFixed(1) + 'px)';
+    });
+    el.addEventListener('mouseleave', () => { el.style.transform = ''; });
+  };
+  document.querySelectorAll('#newtab, .btn, .nav, .wbtn, #searchbtn, #star').forEach(magnetize);
+
+  // Login-Panel (Ctrl+Shift+P) – lebt in der Leiste, sieht nie die Seite.
+  window.profox.showCreds = (users) => {    document.getElementById('__profox_creds')?.remove();
+    const T = matchMedia('(prefers-color-scheme: light)').matches
+      ? { bg: '#f9f9f9', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', hover: 'rgba(0,0,0,.0373)', sub: 'rgba(0,0,0,.4458)' }
+      : { bg: '#202020', fg: '#fff', stroke: 'rgba(255,255,255,.08)', hover: '#2d2d2d', sub: 'rgba(255,255,255,.544)' };
+    const box = document.createElement('div');
+    box.id = '__profox_creds';
+    Object.assign(box.style, { position: 'fixed', top: '82px', right: '8px', zIndex: '2147483647',
+      background: T.bg, color: T.fg, border: '1px solid ' + T.stroke, borderRadius: '8px',
+      padding: '6px', font: '13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
+      minWidth: '220px', boxShadow: '0 8px 24px rgba(0,0,0,.4)' });
+    const head = document.createElement('div');
+    head.textContent = users.length ? 'Gespeicherte Logins' : 'Keine gespeicherten Logins für diese Seite';
+    Object.assign(head.style, { padding: '6px 8px', color: users.length ? T.fg : T.sub });
+    box.append(head);
+    users.forEach((u, i) => {
+      const row = document.createElement('button');
+      row.textContent = u || '(ohne Benutzername)';
+      Object.assign(row.style, { display: 'block', width: '100%', textAlign: 'left', border: '0',
+        background: 'none', color: T.fg, padding: '8px 10px', borderRadius: '4px',
+        cursor: 'pointer', font: '13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' });
+      row.onmouseenter = () => row.style.background = T.hover;
+      row.onmouseleave = () => row.style.background = 'none';
+      row.onclick = () => { box.remove(); send('credfill ' + i); };
+      box.append(row);
+    });
+    const onKey = (e) => { if (e.key === 'Escape') { box.remove(); document.removeEventListener('keydown', onKey, true); } };
+    document.addEventListener('keydown', onKey, true);
+    box.onclick = (e) => { if (e.target === box) box.remove(); };
+    document.body.append(box);
+  };
+  // Antwort der Shell auf cc:credreveal – nur im offenen Panel, nie auf der Seite.
+  window.profox.setCredPass = (i, pass) => {
+    credPasses[i] = pass;
+    if (credNodes[i]) credNodes[i].textContent = pass;
+  };
+
+  /* ---- Lesezeichen-Shelf am unteren Rand ---- */
+  let shelfEl = null;
+  const shelfMove = (e) => {
+    if (!shelfEl) return;
+    // Maus verlässt den unteren Bereich -> Shelf schließen, Seite wieder bedienbar.
+    if (e.clientY < window.innerHeight - 205) { window.profox.hideShelf(); send('uspaceclose'); }
+  };
+  window.profox.hideShelf = () => {
+    if (shelfEl) { shelfEl.remove(); shelfEl = null; }
+    document.removeEventListener('mousemove', shelfMove);
+    document.documentElement.classList.remove('uopen');
+    const t = tabs.find((t) => t.id === active);
+    if (t && t.bg) applyBarBg(t.bg);
+  };
+  window.profox.showShelf = (list, startId) => {
+    window.profox.hideShelf();
+    const tree = list || [];
+    let path = [];
+    if (startId) {
+      const find = (items, p) => {
+        for (const e of items) {
+          if (e.id === startId) { path = p; return true; }
+          if (e.kind === 'folder' && find(e.items || [], p.concat(e.id))) return true;
+        }
+        return false;
+      };
+      find(tree, []);
+    }
+    document.documentElement.classList.add('uopen');
+    const shelf = document.createElement('div');
+    Object.assign(shelf.style, { position: 'fixed', left: '10px', right: '10px', bottom: '10px',
+      height: '264px', zIndex: '2147483646', display: 'flex', flexDirection: 'column',
+      padding: '10px 12px 12px', borderRadius: '16px', border: '1px solid var(--stroke)',
+      background: 'rgba(22,22,24,.92)', color: '#fff', overflow: 'hidden',
+      boxShadow: '0 -12px 40px rgba(0,0,0,.45)',
+      font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif',
+      animation: 'bmIn .2s cubic-bezier(.2,0,0,1) both' });
+    const head = document.createElement('div');
+    Object.assign(head.style, { display: 'flex', alignItems: 'center', gap: '6px',
+      padding: '0 2px 8px', flex: 'none', overflowX: 'auto' });
+    const grid = document.createElement('div');
+    Object.assign(grid.style, { flex: '1', minHeight: '0', overflowY: 'auto',
+      display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
+      gridAutoRows: '108px', gap: '8px', paddingRight: '2px' });
+    shelf.append(head, grid);
+    const favImg = (url, size) => {
+      const img = document.createElement('img');
+      img.width = img.height = size;
+      img.style.borderRadius = '4px';
+      let host = '';
+      try { host = new URL(url).host; } catch (err) {}
+      img.onerror = () => img.remove();
+      if (host) img.src = 'https://' + host + '/favicon.ico';
+      return img;
+    };
+    const crumb = (label, fn) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      Object.assign(b.style, { border: '0', background: 'transparent', color: '#fff',
+        padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', font: 'inherit',
+        whiteSpace: 'nowrap', flex: 'none' });
+      b.onmouseenter = () => b.style.background = 'rgba(255,255,255,.1)';
+      b.onmouseleave = () => b.style.background = 'transparent';
+      b.onclick = fn;
+      return b;
+    };
+    const draw = () => {
+      head.textContent = '';
+      head.append(crumb('Lesezeichen', () => { path = []; draw(); }));
+      let items = tree;
+      path.forEach((id, i) => {
+        const f = items.find((x) => x.id === id) || {};
+        items = f.items || [];
+        const sep = document.createElement('span');
+        sep.textContent = '›';
+        sep.style.opacity = '.5';
+        head.append(sep, crumb(f.name || '…', () => { path = path.slice(0, i + 1); draw(); }));
+      });
+      grid.textContent = '';
+      if (!items.length) {
+        const empty = document.createElement('div');
+        Object.assign(empty.style, { color: 'rgba(255,255,255,.5)', padding: '12px', gridColumn: '1 / -1' });
+        empty.textContent = 'Ordner ist leer';
+        grid.append(empty);
+        return;
+      }
+      items.forEach((e, i) => {
+        const isFolder = e.kind === 'folder';
+        const col = isFolder && /^#[0-9a-f]{3,8}$/i.test(e.color || '') ? e.color : '#60cdff';
+        const t = document.createElement('button');
+        Object.assign(t.style, { display: 'flex', flexDirection: 'column', alignItems: 'center',
+          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px',
+          border: '1px solid rgba(255,255,255,.08)', background: 'rgba(255,255,255,.05)',
+          color: '#fff', cursor: 'pointer', font: 'inherit', overflow: 'hidden',
+          transition: 'transform .15s cubic-bezier(.2,0,0,1), background .15s ease',
+          animation: 'bmIn .22s cubic-bezier(.2,0,0,1) both',
+          animationDelay: Math.min(i * 15, 200) + 'ms' });
+        const icon = document.createElement('div');
+        Object.assign(icon.style, { width: '40px', height: '40px', borderRadius: '10px', flex: 'none',
+          display: 'grid', placeItems: 'center', overflow: 'hidden', fontSize: '17px',
+          fontWeight: '700', color: isFolder ? col : 'rgba(255,255,255,.8)',
+          background: isFolder ? 'color-mix(in srgb, ' + col + ' 20%, transparent)' : 'rgba(255,255,255,.07)' });
+        if (isFolder) {
+          const urls = [];
+          const walk = (l) => {
+            for (const x of l) {
+              if (urls.length >= 4) return;
+              if (x.kind === 'folder') walk(x.items || []);
+              else if (x.url) urls.push(x.url);
+            }
+          };
+          walk(e.items || []);
+          if (urls.length) {
+            Object.assign(icon.style, { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', padding: '7px' });
+            for (const u of urls) icon.append(favImg(u, 12));
+          } else {
+            icon.textContent = (e.name || '?')[0].toUpperCase();
+          }
+        } else {
+          icon.textContent = (e.title || '?')[0].toUpperCase();
+          const img = favImg(e.url, 22);
+          img.onload = () => { icon.textContent = ''; icon.append(img); };
+          icon.append(img);
+        }
+        const label = document.createElement('div');
+        Object.assign(label.style, { width: '100%', overflow: 'hidden', textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap', textAlign: 'center', fontSize: '12px', fontWeight: '600' });
+        label.textContent = isFolder ? e.name : e.title;
+        t.append(icon, label);
+        if (isFolder) {
+          const sub = document.createElement('div');
+          Object.assign(sub.style, { width: '100%', overflow: 'hidden', textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap', textAlign: 'center', fontSize: '10px',
+            color: 'rgba(255,255,255,.5)', marginTop: '-4px' });
+          sub.textContent = (e.items || []).length + ' Einträge';
+          t.append(sub);
+        }
+        t.onmouseenter = () => { t.style.transform = 'translateY(-2px) scale(1.03)'; t.style.background = 'rgba(255,255,255,.1)'; };
+        t.onmouseleave = () => { t.style.transform = 'none'; t.style.background = 'rgba(255,255,255,.05)'; };
+        t.onclick = () => {
+          if (isFolder) { path.push(e.id); draw(); }
+          else send('cc:nav ' + e.url);
+        };
+        grid.append(t);
+      });
+    };
+    draw();
+    document.body.append(shelf);
+    shelfEl = shelf;
+    // Klick aufs Panel selbst (nicht auf einen Eintrag): Shelf gleitet weg und gibt
+    // die Seite frei. Es kommt zurück, sobald man wieder an den unteren Rand fährt.
+    shelf.onclick = (e) => {
+      if (e.target.closest('button')) return;
+      shelf.style.transition = 'opacity .15s ease, transform .15s ease';
+      shelf.style.opacity = '0';
+      shelf.style.transform = 'translateY(10px)';
+      setTimeout(() => send('uspaceclose'), 160);
+    };
+    document.addEventListener('mousemove', shelfMove);
+  };
+
+  function nav(raw) {
+    let v = raw.trim();
+    if (!v) return;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) {
+      v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : 'https://www.google.com/search?q=' + encodeURIComponent(v);
+    }
+    send('nav ' + v);
+  }
+
+  // Mausrad über der Tab-Leiste: wechselt zum nächsten/vorherigen Tab.
+  let wheelAt = 0;
+  $('#tabrow').addEventListener('wheel', (e) => {
+    if (!tabs.length || e.target.closest('input, #bar')) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - wheelAt < 120) return;
+    wheelAt = now;
+    // Trackpads liefern oft deltaX statt deltaY - die stärkere Achse gewinnt.
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (!d) return;
+    const i = Math.max(0, tabs.findIndex((t) => t.id === active));
+    const n = tabs.length;
+    const next = tabs[(i + (d > 0 ? 1 : n - 1)) % n];
+    if (next) send('activate ' + next.id);
+  }, { passive: false });
+
+  $('#back').onclick = () => send('back');
+  $('#fwd').onclick = () => send('forward');
+  $('#reload').onclick = () => send('reload');
+  $('#home').onclick = () => send('home');
+  $('#newtab').onclick = () => send('newtab');
+  $('#ccbtn').onclick = () => send('commandcenter');
+  $('#star').onclick = () => send('bookmarktoggle');
+  $('#min').onclick = () => send('min');
+  $('#max').onclick = () => send('maxtoggle');
+  $('#closewin').onclick = () => send('closewin');
+
+  // Frameloses Fenster: Ziehen auf leerem Leistenbereich, Doppelklick = Maximieren
+  let lastDown = 0;
+  for (const el of [$('#tabrow'), $('#searchrow')]) {
+    el.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, .tab, input, #bar')) return;
+      const now = Date.now();
+      if (now - lastDown < 400) { lastDown = 0; send('maxtoggle'); return; }
+      lastDown = now;
+      if (!e.target.closest('.tab')) send('drag');
+    });
+  }
+
+  const url = $('#url');
+  const bar = $('#bar');
+  function expandBar() {
+    bar.classList.add('open');
+    setTimeout(() => { url.focus(); url.select(); }, 30);
+  }
+  function collapseBar() {
+    bar.classList.remove('open');
+    send('suggestclose');
+    url.blur();
+  }
+  $('#searchbtn').onclick = () => {
+    if (!bar.classList.contains('open')) expandBar(); else url.focus();
+  };
+  url.addEventListener('blur', () => {
+    setTimeout(() => {
+      if (!bar.contains(document.activeElement)) collapseBar();
+    }, 150);
+  });
+
+  let debounce = null;
+  url.addEventListener('input', () => {
+    clearTimeout(debounce);
+    debounce = setTimeout(() => {
+      const r = $('#bar').getBoundingClientRect();
+      send('suggestgeom ' + Math.round(r.left) + ' ' + Math.round(r.width));
+      send('suggest ' + url.value);
+    }, 40);
+  });
+  url.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); send('suggestdown'); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); send('suggestup'); }
+    else if (e.key === 'Enter') { send('suggestenter ' + url.value); collapseBar(); }
+    else if (e.key === 'Escape') { send('suggestclose'); collapseBar(); }
+    e.stopPropagation();
+  });
+  url.addEventListener('blur', () => {
+    setTimeout(() => send('suggestclose'), 120);
+  });
+  url.addEventListener('focus', () => url.select());
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'F11') { e.preventDefault(); send('fullscreen'); return; }
+    if (e.key === 'F5' || (e.ctrlKey && e.key.toLowerCase() === 'r')) {
+      e.preventDefault(); send('reload'); return;
+    }
+    if (!e.ctrlKey) return;
+    const k = e.key.toLowerCase();
+    // Ctrl+Z: letzte Lesezeichen-Änderung zurücknehmen (außer in Textfeldern).
+    if (k === 'z' && !e.target.closest('input, textarea')) { e.preventDefault(); send('cc:bmundo'); }
+    if (k === 'l') { e.preventDefault(); expandBar(); }
+    else if (k === 'k') { e.preventDefault(); send('commandcenter'); }
+    else if (k === 't') { e.preventDefault(); send('newtab'); }
+    else if (k === 'w') { e.preventDefault(); send('closetab'); }
+  }, true);
+
+  // Alt halten = User Space "peek"
+  let altTimer = null, altPeeked = false;
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Alt' && !e.repeat) {
+      altTimer = setTimeout(() => { altTimer = null; altPeeked = true; send('uspacepeek'); }, 250);
+    } else if (altTimer) {
+      clearTimeout(altTimer); altTimer = null;
+    }
+  }, true);
+  document.addEventListener('keyup', (e) => {
+    if (e.key !== 'Alt') return;
+    if (altTimer) { clearTimeout(altTimer); altTimer = null; }
+    else if (altPeeked) { altPeeked = false; send('uspacepeekend'); }
+  }, true);
+</script>
+</body>
+</html>
