@@ -62,7 +62,7 @@ fn sanitize_firefox_manifest(target: &Path) {
         }
     }
     let _ = std::fs::write(
-        target.join("PROFOX-README.txt"),
+        target.join("GLASSEA-README.txt"),
         "Aus einem Firefox-XPI entpackt.\n\
          Firefox-Extensions nutzen browser.*-APIs und oft Manifest V2 - in der\n\
          Chromium-Engine (WebView2) laufen sie nur, wenn sie kompatibel sind\n\

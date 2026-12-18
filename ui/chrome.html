@@ -665,7 +665,8 @@
     const openProfile = () => openView('Profil', () => {
       vRow('Windows-Benutzer', data.user || 'Unbekannt', []);
       vRow('Datenverzeichnis', data.dataDir, []);
-      vRow('Version', 'PROFOX ' + (data.version || ''), []);
+      vRow('Version', 'Glassea ' + (data.version || ''), []);
+      vRow('Aussprache', '[GLASS SEA] · /ˈɡlæs siː/', []);
     });
     const openModules = () => openView('Module', () => {
       for (const m of MODULES) {
@@ -681,7 +682,7 @@
     });
     const openExtensions = () => openView('Extensions', () => {
       const exts = data.extensions || [];
-      if (!exts.length) vRow('Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen und PROFOX neu starten', []);
+      if (!exts.length) vRow('Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen und Glassea neu starten', []);
       exts.forEach((n) => vRow(n, 'unpacked extension', []));
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
@@ -1096,7 +1097,7 @@
       const group = (t) => viewPane.append(mk('div', { margin: '16px 0 4px', fontSize: '12px', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       if (!downloads.length) {
-        vRow('Keine Downloads', 'Dateien, die PROFOX herunterlädt, erscheinen hier.', []);
+        vRow('Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.', []);
         return;
       }
       if (active.length) {

@@ -1,4 +1,4 @@
-// PROFOX: minimal browser shell over the system WebView2 runtime (no bundled engine).
+// Glassea: minimal browser shell over the system WebView2 runtime (no bundled engine).
 mod bookmarks;
 mod credentials;
 mod downloads;
@@ -212,7 +212,7 @@ const EXT_README: &str = r#"Chrome-/Edge-Extensions laden
 1. Extension als .crx herunterladen und hierher legen - wird beim Start
    automatisch entpackt. Oder direkt einen unpacked Ordner (mit manifest.json)
    als Unterordner ablegen: profox-data\extensions\<name>\manifest.json
-2. PROFOX neu starten.
+2. Glassea neu starten.
 
 Firefox-Extensions (.xpi):
 - Werden ebenfalls automatisch entpackt (Gecko-Manifest-Keys entfernt), aber
@@ -379,6 +379,8 @@ fn apply_backdrop(window: &Window, accent: &str) {
 }
 
 fn data_dir() -> PathBuf {
+    // Ordnername bewusst "profox-data": bestehende Profile (Lesezeichen, Passwörter,
+    // Cookies) bleiben beim Umbenennen des Produkts erhalten.
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join("profox-data")))
@@ -1502,7 +1504,7 @@ fn main() -> wry::Result<()> {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[allow(unused_mut)]
     let mut window_builder = WindowBuilder::new()
-        .with_title("PROFOX")
+        .with_title("Glassea")
         .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 800.0))
         .with_decorations(false)
         .with_transparent(true);

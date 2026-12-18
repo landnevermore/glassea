@@ -845,6 +845,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "glassea"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "base64",
+ "cbc",
+ "pbkdf2",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tao",
+ "webview2-com",
+ "windows 0.101.0",
+ "windows-core 0.62.2",
+ "wry",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
 name = "glib"
 version = "0.22.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1754,28 +1776,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
-]
-
-[[package]]
-name = "profox"
-version = "0.1.0"
-dependencies = [
- "aes",
- "base64",
- "cbc",
- "pbkdf2",
- "rusqlite",
- "serde",
- "serde_json",
- "sha1",
- "sha2",
- "tao",
- "webview2-com",
- "windows 0.101.0",
- "windows-core 0.62.2",
- "wry",
- "zeroize",
- "zip",
 ]
 
 [[package]]

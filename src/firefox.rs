@@ -1,4 +1,4 @@
-//! Firefox-Import (Lesezeichen + Verlauf) aus places.sqlite und PROFOX-Startseite.
+//! Firefox-Import (Lesezeichen + Verlauf) aus places.sqlite und Glassea-Startseite.
 use rusqlite::Connection;
 use std::path::{Path, PathBuf};
 
@@ -160,7 +160,7 @@ const TEMPLATE: &str = r#"<!doctype html>
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<title>PROFOX Start</title>
+<title>Glassea Start</title>
 <style>
   :root { color-scheme: dark; --accent: {{ACCENT}};
     --bg: #1c1b22; --card: rgba(255, 255, 255, .05); --stroke: rgba(255, 255, 255, .08);
@@ -177,7 +177,8 @@ const TEMPLATE: &str = r#"<!doctype html>
       radial-gradient(700px 340px at 50% -140px, color-mix(in srgb, var(--accent) 30%, transparent), transparent),
       radial-gradient(520px 320px at 85% 110%, color-mix(in srgb, var(--accent) 12%, transparent), transparent); }
   main { position: relative; max-width: 1080px; margin: 0 auto; padding: 64px 32px 48px; }
-  h1 { margin: 0 0 28px; text-align: center; font-size: 38px; font-weight: 700; letter-spacing: 1px; }
+  h1 { margin: 0 0 8px; text-align: center; font-size: 38px; font-weight: 700; letter-spacing: 1px; }
+  .pron { text-align: center; margin: 0 0 26px; color: var(--sub); font-size: 13px; letter-spacing: 1px; }
   h1 span { background: linear-gradient(90deg, var(--accent), #fa5d17);
     -webkit-background-clip: text; background-clip: text; color: transparent; }
   .searchwrap { position: relative; max-width: 680px; margin: 0 auto; }
@@ -232,7 +233,8 @@ const TEMPLATE: &str = r#"<!doctype html>
 </head>
 <body>
 <main>
-<h1><span>PRO</span>FOX</h1>
+<h1><span>Glass</span>ea</h1>
+<div class="pron">[GLASS SEA] · /ˈɡlæs siː/</div>
 <div class="searchwrap">
   <input id="q" placeholder="Suchen oder Adresse eingeben…" autofocus>
   <div id="sugg"></div>
