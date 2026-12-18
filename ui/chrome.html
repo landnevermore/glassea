@@ -294,18 +294,40 @@
     send('barmenu'); // Leiste expandiert, damit das Menü nicht abgeschnitten wird
     const dark = !matchMedia('(prefers-color-scheme: light)').matches;
     const box = document.createElement('div');
-    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '210px', padding: '6px',
+    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '260px', padding: '8px',
       borderRadius: '10px', background: dark ? 'rgba(30,30,32,.97)' : 'rgba(250,250,250,.98)',
       color: dark ? '#fff' : 'rgba(0,0,0,.9)',
       border: '1px solid ' + (dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'),
       boxShadow: '0 12px 32px rgba(0,0,0,.45)',
-      font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+      font: '14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+    const NAV = '#6cc4ff', EDIT = '#b197fc', COPY = 'rgba(160,160,160,.95)', MARK = '#ffd43b',
+      CMD = '#69db7c', DANGER = '#ff8787';
+    const META = {
+      'Tab aktivieren': ['globe', NAV],
+      'Tab schließen': ['x', DANGER],
+      'Ausschneiden': ['cut', EDIT],
+      'Kopieren': ['copy', COPY],
+      'Einfügen': ['paste', EDIT],
+      'Alles auswählen': ['select', EDIT],
+      'Neuer Tab': ['plus', NAV],
+      'User Space': ['grid', CMD],
+      'Neu laden': ['reload', NAV],
+      'Neuer Ordner': ['folder', MARK],
+      'Rückgängig (Ctrl+Z)': ['arrowleft', EDIT],
+      'Lesezeichen-Zentrum': ['bookmark', MARK],
+    };
     const item = (label, fn) => {
+      const meta = META[label] || ['globe', NAV];
       const el = document.createElement('button');
-      el.textContent = label;
-      Object.assign(el.style, { display: 'block', width: '100%', textAlign: 'left', border: '0',
-        background: 'none', color: 'inherit', padding: '8px 12px', borderRadius: '6px',
-        font: 'inherit', cursor: 'pointer' });
+      Object.assign(el.style, { display: 'flex', alignItems: 'center', gap: '12px', width: '100%',
+        textAlign: 'left', border: '0', background: 'none', color: 'inherit', padding: '10px 14px',
+        borderRadius: '8px', font: 'inherit', cursor: 'pointer' });
+      const ic = document.createElement('span');
+      ic.style.cssText = 'display:inline-flex;flex:none;color:' + meta[1];
+      ic.innerHTML = ICON(meta[0], 17);
+      const tx = document.createElement('span');
+      tx.textContent = label;
+      el.append(ic, tx);
       el.onmouseenter = () => el.style.background = 'rgba(127,127,127,.18)';
       el.onmouseleave = () => el.style.background = 'none';
       el.onclick = () => fn();
@@ -1226,6 +1248,11 @@
       palette: '<circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>',
       arrowleft: '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
       chevronright: '<path d="m9 18 6-6-6-6"/>',
+      copy: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+      cut: '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+      paste: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+      select: '<polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/>',
+      reload: '<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>',
       gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
       user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
       grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
