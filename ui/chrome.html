@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- Icons: Lucide (https://lucide.dev), ISC License · Win11-Caption-Glyphen: Segoe Fluent Icons -->
-<html>
+<html lang="de">
 <head>
 <meta charset="utf-8">
 <style>
@@ -21,6 +21,9 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
     color: var(--text); font: 12px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     user-select: none; transition: background-color .25s ease, color .25s ease; }
+  /* Text in Panels/Dialogen bleibt markier- und kopierbar. */
+  #__profox_cc, #__profox_cc *, #__profox_pin, #__profox_pin *, #__profox_creds, #__profox_creds * { user-select: text; }
+  #__profox_cc button, #__profox_pin button, #__profox_creds button { user-select: none; }
   /* Ausgebreitete Leiste (User Space/Shelf): Hintergrund durchsichtig, sonst wird alles verdeckt. */
   :root.uopen { background: transparent !important; }
 
@@ -29,7 +32,9 @@
 
   /* Eine Leiste: Island-Tabs · Nav-Icons · Quick Actions */
   #tabrow { display: flex; align-items: center; height: 36px; padding: 4px 8px 0; gap: 4px; }
-  #tabs { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; height: 32px; }
+  #tabs { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; height: 32px;
+    overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+  #tabs::-webkit-scrollbar { height: 0; }
   /* App-Modus: Leiste wird zur Titelleiste der installierten Web-App. */
   #appident { display: none; align-items: center; gap: 8px; flex: 1; min-width: 0; padding-left: 4px; }
   #appident img { width: 16px; height: 16px; border-radius: 4px; flex: none; }
@@ -39,7 +44,7 @@
   #appident .aexit:hover { background: var(--layer); color: var(--text); }
   :root.appmode #appident { display: flex; }
   :root.appmode.overlay #appident { display: none; }
-  :root.appmode #tabs, :root.appmode #searchrow { display: none; }
+  :root.appmode #tabs, :root.appmode #newtab, :root.appmode #searchrow { display: none; }
   :root.appmode #tabrow { padding: 0 6px 0 10px; }
   :root.appmode #tabrow .wbtn, :root.appmode #tabrow .btn { color: var(--app-fg, var(--muted)); }
   :root.appmode #closewin:hover { color: #fff; }
@@ -166,6 +171,9 @@
     transform: scale(1.02); }
   .bm-row.flash { animation: bmFlash .7s ease; }
   @keyframes bmFlash { 0% { box-shadow: 0 0 0 3px var(--accent) inset; } 100% { box-shadow: none; } }
+  .bm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .bm-row:focus-visible .bm-acts { opacity: 1; }
+  [data-shelftile]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .viewpane { animation: bmIn .18s cubic-bezier(.2,0,0,1) both; }
   @media (prefers-reduced-motion: reduce) {
     .bm-row, .viewpane { animation: none; }
@@ -191,31 +199,30 @@
   <div id="appident">
     <img id="appicon" alt="">
     <span class="an" id="appname"></span>
-    <button class="aexit" id="appexit" title="Im Browser öffnen"><svg class="icon"><use href="#i-external"/></svg></button>
+    <button class="aexit" id="appexit" title="Im Browser öffnen" aria-label="Im Browser öffnen"><svg class="icon"><use href="#i-external"/></svg></button>
   </div>
-  <div id="tabs">
-    <button id="newtab" title="Neuer Tab (Ctrl+T)"><svg class="icon"><use href="#i-plus"/></svg></button>
-  </div>
+  <div id="tabs" role="tablist"></div>
+  <button id="newtab" title="Neuer Tab (Ctrl+T)" aria-label="Neuer Tab"><svg class="icon"><use href="#i-plus"/></svg></button>
   <div id="actions">
-    <button class="btn island" id="ccbtn" title="User Space (Ctrl+K)"><svg class="icon"><use href="#i-command"/></svg><span id="dlbadge"></span></button>
+    <button class="btn island" id="ccbtn" title="User Space (Ctrl+K)" aria-label="User Space"><svg class="icon"><use href="#i-command"/></svg><span id="dlbadge"></span></button>
     <div id="winbtns" class="island">
-      <button class="wbtn" id="min" title="Minimieren">&#xE921;</button>
-      <button class="wbtn" id="max" title="Maximieren">&#xE922;</button>
-      <button class="wbtn" id="closewin" title="Schließen">&#xE8BB;</button>
+      <button class="wbtn" id="min" title="Minimieren" aria-label="Minimieren">&#xE921;</button>
+      <button class="wbtn" id="max" title="Maximieren" aria-label="Maximieren">&#xE922;</button>
+      <button class="wbtn" id="closewin" title="Schließen" aria-label="Schließen">&#xE8BB;</button>
     </div>
   </div>
 </div>
 <div id="searchrow">
   <div id="navpill" class="island">
-    <button class="nav" id="back" title="Zurück (Alt+←)"><svg class="icon"><use href="#i-back"/></svg></button>
-    <button class="nav" id="fwd" title="Vorwärts (Alt+→)"><svg class="icon"><use href="#i-forward"/></svg></button>
+    <button class="nav" id="back" title="Zurück (Alt+←)" aria-label="Zurück"><svg class="icon"><use href="#i-back"/></svg></button>
+    <button class="nav" id="fwd" title="Vorwärts (Alt+→)" aria-label="Vorwärts"><svg class="icon"><use href="#i-forward"/></svg></button>
   </div>
-  <button class="nav island" id="reload" title="Neu laden (F5)"><svg class="icon"><use href="#i-reload"/></svg></button>
-  <button class="nav island" id="home" title="Startseite"><svg class="icon"><use href="#i-home"/></svg></button>
+  <button class="nav island" id="reload" title="Neu laden (F5)" aria-label="Neu laden"><svg class="icon"><use href="#i-reload"/></svg></button>
+  <button class="nav island" id="home" title="Startseite" aria-label="Startseite"><svg class="icon"><use href="#i-home"/></svg></button>
   <div id="bar">
-    <button id="searchbtn" title="Suchen (Ctrl+L)"><svg class="icon"><use href="#i-search"/></svg></button>
-    <input id="url" placeholder="Suchen oder Adresse eingeben" spellcheck="false">
-    <button id="star" title="Seite als Lesezeichen"><svg class="icon"><use href="#i-star"/></svg></button>
+    <button id="searchbtn" title="Suchen (Ctrl+L)" aria-label="Suchen"><svg class="icon"><use href="#i-search"/></svg></button>
+    <input id="url" type="text" name="url" aria-label="Adresse und Suche" placeholder="Suchen oder Adresse eingeben" autocomplete="off" spellcheck="false">
+    <button id="star" title="Seite als Lesezeichen" aria-label="Seite als Lesezeichen"><svg class="icon"><use href="#i-star"/></svg></button>
   </div>
 </div>
 <script>__TOAST_JS__</script>
@@ -257,7 +264,7 @@
 
   function renderTabs() {
     document.querySelectorAll('.tab, .tgroup').forEach((e) => e.remove());
-    const plus = $('#newtab');
+    const strip = $('#tabs');
     const gmap = {};
     for (const g of groups) gmap[g.id] = g;
     const hexA = (hex, a) => {
@@ -309,6 +316,14 @@
       if (g && g.collapsed) continue;
       const el = document.createElement('div');
       el.className = 'tab' + (t.id === active ? ' active' : '');
+      el.tabIndex = 0;
+      el.setAttribute('role', 'tab');
+      el.setAttribute('aria-selected', t.id === active ? 'true' : 'false');
+      el.onkeydown = (e) => {
+        if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        send('activate ' + t.id);
+      };
       const fav = document.createElement('div'); fav.className = 'fav';
       const title = t.title || 'Neuer Tab';
       let host = '';
@@ -330,6 +345,7 @@
       tt.textContent = title;
       const x = document.createElement('button'); x.className = 'x';
       x.innerHTML = '<svg class="icon"><use href="#i-x"/></svg>';
+      x.setAttribute('aria-label', 'Tab schließen');
       magnetize(x);
       x.onclick = (e) => { e.stopPropagation(); send('close ' + t.id); };
       el.append(fav, tt, x);
@@ -368,7 +384,7 @@
       };
       if (holder) holder.append(el); else nodes.push(el);
     }
-    for (const n of nodes) plus.before(n);
+    for (const n of nodes) strip.append(n);
   }
 
   function setUrl(u) {
@@ -418,6 +434,8 @@
     const item = (label, fn) => {
       const meta = META[label] || ['globe', NAV];
       const el = document.createElement('button');
+      el.setAttribute('role', 'menuitem');
+      el.tabIndex = -1;
       Object.assign(el.style, { display: 'flex', alignItems: 'center', gap: '12px', width: '100%',
         textAlign: 'left', border: '0', background: 'none', color: 'inherit', padding: '10px 14px',
         borderRadius: '8px', font: 'inherit', cursor: 'pointer' });
@@ -441,7 +459,23 @@
     } else if (inInput) {
       item('Ausschneiden', () => { document.execCommand('cut'); closeBarMenu(); });
       item('Kopieren', () => { document.execCommand('copy'); closeBarMenu(); });
-      item('Einfügen', () => { document.execCommand('paste'); closeBarMenu(); });
+      item('Einfügen', async () => {
+        const target = document.activeElement;
+        closeBarMenu();
+        try {
+          const text = await navigator.clipboard.readText();
+          if (target && /^(INPUT|TEXTAREA)$/.test(target.tagName)) {
+            const s = target.selectionStart ?? target.value.length;
+            const e = target.selectionEnd ?? s;
+            target.setRangeText(text, s, e, 'end');
+            target.dispatchEvent(new Event('input', { bubbles: true }));
+          }
+        } catch (err) {
+          // Fallback: execCommand funktioniert nur mit Clipboard-Rechten.
+          if (target && target.focus) target.focus();
+          document.execCommand('paste');
+        }
+      });
       item('Alles auswählen', () => { inInput.select(); closeBarMenu(); });
       sep();
     }
@@ -452,21 +486,33 @@
     item('Rückgängig (Ctrl+Z)', () => { send('cc:bmundo'); closeBarMenu(); });
     item('Lesezeichen-Zentrum', () => { send('bookmarksview'); closeBarMenu(); });
     document.body.append(box);
+    box.setAttribute('role', 'menu');
+    box.tabIndex = -1;
+    box.addEventListener('keydown', (e) => {
+      const items = [...box.querySelectorAll('[role="menuitem"]')];
+      if (!items.length) return;
+      const i = items.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeBarMenu(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length].focus(); }
+    });
     const r = box.getBoundingClientRect();
     box.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
     box.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - r.height - 8)) + 'px';
     barMenuEl = box;
+    const first = box.querySelector('[role="menuitem"]');
+    if (first) first.focus();
   };
   document.addEventListener('mousedown', (e) => {
     if (barMenuEl && !barMenuEl.contains(e.target)) closeBarMenu();
   }, true);
-  // Rechtsklick überall in der Leiste: eigenes Menü (das Standardmenü ist abgeschaltet).
+  // Rechtsklick in Textfeldern und Overlays: natives Menü (Kopieren/Einfügen) behalten.
   document.addEventListener('contextmenu', (ev) => {
-    ev.preventDefault();
     if (barMenuEl && barMenuEl.contains(ev.target)) return;
-    const tabEl = ev.target.closest('.tab');
     const inInput = ev.target.closest('input, textarea');
-    barMenu(ev, tabEl, inInput);
+    if (inInput || ev.target.closest('#__profox_cc, #__profox_pin, #__profox_creds')) return;
+    ev.preventDefault();
+    barMenu(ev, ev.target.closest('.tab'), inInput);
   });
 
   window.profox = {
@@ -534,6 +580,7 @@
       const s = $('#star');
       s.classList.toggle('on', on);
       s.title = on ? 'Lesezeichen entfernen' : 'Seite als Lesezeichen';
+      s.setAttribute('aria-label', s.title);
     },
   };
 
@@ -573,6 +620,9 @@
       display: 'flex', alignItems: 'center', justifyContent: 'center', font: '14px ' + FONT,
       opacity: '0', transition: REDUCE ? 'none' : 'opacity .18s ' + EASE });
     back.id = '__profox_cc';
+    back.setAttribute('role', 'dialog');
+    back.setAttribute('aria-modal', 'true');
+    back.setAttribute('aria-label', 'User Space');
     back.onclick = (e) => { if (e.target === back) closeUspace(); };
 
     const card = mk('div', { width: 'min(1300px, 96vw)', height: 'min(840px, calc(100vh - 120px))',
@@ -813,6 +863,7 @@
         border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, color: C.fg,
         font: 'inherit', outline: 'none' });
       i.placeholder = ph;
+      i.setAttribute('aria-label', ph);
       i.type = type || 'text';
       i.onfocus = () => i.style.borderColor = ACCENT;
       i.onblur = () => i.style.borderColor = C.stroke;
@@ -839,6 +890,7 @@
         parent.append(wrap);
         const i = vInput(wrap, ph, type);
         i.style.margin = '0';
+        i.setAttribute('aria-label', label);
         return i;
       };
       const fOrigin = field(form, 'Origin', 'example.com oder https://example.com');
@@ -855,7 +907,14 @@
         height: '26px', display: 'grid', placeItems: 'center', border: '0', background: 'none',
         color: C.sub, cursor: 'pointer', borderRadius: '6px' });
       eye.innerHTML = ICON('eye', 14);
-      eye.onclick = () => { fPass.type = fPass.type === 'password' ? 'text' : 'password'; };
+      eye.setAttribute('aria-label', 'Passwort anzeigen');
+      eye.setAttribute('aria-pressed', 'false');
+      eye.onclick = () => {
+        const show = fPass.type === 'password';
+        fPass.type = show ? 'text' : 'password';
+        eye.setAttribute('aria-pressed', String(show));
+        eye.setAttribute('aria-label', show ? 'Passwort verbergen' : 'Passwort anzeigen');
+      };
       fPass.parentElement.append(eye);
       // "example.com" -> vollständige Origin.
       fOrigin.addEventListener('blur', () => {
@@ -870,6 +929,8 @@
         addBtn.textContent = 'Hinzufügen';
         fPass.placeholder = 'Passwort';
         fPass.type = 'password';
+        eye.setAttribute('aria-pressed', 'false');
+        eye.setAttribute('aria-label', 'Passwort anzeigen');
         fOrigin.value = fUser.value = fPass.value = '';
       };
       const submit = () => {
@@ -1128,6 +1189,7 @@
       const b = mk('button', { border: '0', background: 'none', color: C.fg, width: '32px', height: '32px',
         borderRadius: '8px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
         opacity: disabled ? '.35' : '1' });
+      b.setAttribute('aria-label', icon === 'x' ? 'Schließen' : icon);
       b.innerHTML = ICON(icon, 16);
       b.onmouseenter = () => b.style.background = C.hover;
       b.onmouseleave = () => b.style.background = 'none';
@@ -1211,6 +1273,14 @@
           transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
         c.dataset.bmid = e.id;
         c.className = 'bm-row';
+        c.tabIndex = 0;
+        c.setAttribute('role', 'button');
+        c.setAttribute('aria-label', isFolder ? 'Ordner ' + (e.name || '') : (e.title || e.url || 'Lesezeichen'));
+        c.onkeydown = (ev) => {
+          if (ev.target !== c || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+          ev.preventDefault();
+          c.click();
+        };
         c.style.animationDelay = Math.min(idx * 15, 240) + 'ms';
         if (e.id === bmFlash) { c.classList.add('flash'); bmFlash = 0; }
         const favImg = (url, size) => {
@@ -1259,6 +1329,7 @@
           textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
           isFolder ? (e.items || []).length + ' Einträge' : (e.url || '').replace(/^https?:\/\//, '')));
         const acts = mk('div', { position: 'absolute', top: '6px', right: '6px', display: 'flex', gap: '2px' });
+        acts.className = 'bm-acts';
         c.append(icon, mid, acts);
         // Einfüge-Linie für Reorder; Ordner-Mitte bleibt "hinein".
         const line = mk('div', { position: 'absolute', left: '8px', right: '8px', height: '2px',
@@ -1379,14 +1450,14 @@
         listBox.textContent = '';
         const curId = bmPath.length ? bmPath[bmPath.length - 1] : 0;
         const addCard = (icon, label, fn) => {
-          const a = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center',
+          const a = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'center',
             justifyContent: 'center', gap: '8px', padding: '16px 8px 10px', borderRadius: '16px',
             border: '1px dashed ' + C.stroke, background: 'rgba(255,255,255,.02)', cursor: 'pointer',
-            minHeight: '120px', textAlign: 'center',
+            minHeight: '120px', textAlign: 'center', color: 'inherit', font: 'inherit',
             transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
-          const ic = mk('div', { width: '46px', height: '46px', display: 'grid', placeItems: 'center', color: ACCENT });
+          const ic = mk('span', { width: '46px', height: '46px', display: 'grid', placeItems: 'center', color: ACCENT });
           ic.innerHTML = ICON(icon, 26);
-          a.append(ic, mk('div', { fontSize: '13px', fontWeight: '600' }, label));
+          a.append(ic, mk('span', { fontSize: '13px', fontWeight: '600' }, label));
           a.onmouseenter = () => { a.style.background = C.hover; a.style.transform = 'translateY(-2px) scale(1.02)'; };
           a.onmouseleave = () => { a.style.background = 'rgba(255,255,255,.02)'; a.style.transform = 'none'; };
           a.onclick = fn;
@@ -1401,11 +1472,15 @@
         if (viewPane.querySelector('#__bmadd')) return;
         const form = mk('div', { id: '__bmadd', padding: '8px 2px', display: 'flex', gap: '8px', flexWrap: 'wrap' });
         const ti = mk('input', { flex: '1 1 200px', padding: '9px 12px', borderRadius: '10px',
-          border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', outline: 'none' });
+          border: '1px solid var(--control-border, ' + C.stroke + ')', background: C.btn, color: C.fg, font: 'inherit', outline: 'none' });
         ti.placeholder = 'Titel';
+        ti.onfocus = () => ti.style.borderColor = ACCENT;
+        ti.onblur = () => ti.style.borderColor = '';
         const ui = mk('input', { flex: '2 1 260px', padding: '9px 12px', borderRadius: '10px',
-          border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', outline: 'none' });
+          border: '1px solid var(--control-border, ' + C.stroke + ')', background: C.btn, color: C.fg, font: 'inherit', outline: 'none' });
         ui.placeholder = 'https://…';
+        ui.onfocus = () => ui.style.borderColor = ACCENT;
+        ui.onblur = () => ui.style.borderColor = '';
         const ok = vBtn('Hinzufügen', () => {
           const url = ui.value.trim();
           if (!url) { ui.focus(); return; }
@@ -1594,13 +1669,16 @@
       return i;
     };
     const wLink = (label, fn) => {
-      const a = mk('div', { color: ACCENT, fontSize: '12px', cursor: 'pointer', marginTop: 'auto' }, label);
+      const a = mk('button', { border: '0', padding: '0', background: 'none', color: ACCENT,
+        fontSize: '12px', cursor: 'pointer', marginTop: 'auto', font: 'inherit', textAlign: 'left' }, label);
       a.onclick = fn;
       return a;
     };
     const wLine = (label, sub, fn) => {
-      const r = mk('div', { display: 'flex', flexDirection: 'column', gap: '1px', padding: '6px 8px',
-        borderRadius: '8px', minWidth: '0', cursor: fn ? 'pointer' : 'default' });
+      const r = mk(fn ? 'button' : 'div', { display: 'flex', flexDirection: 'column', gap: '1px',
+        padding: '6px 8px', borderRadius: '8px', minWidth: '0', cursor: fn ? 'pointer' : 'default',
+        border: '0', background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left',
+        width: '100%' });
       r.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px' }, label));
       if (sub) r.append(mk('div', { color: C.sub, fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
       if (fn) {
@@ -1668,9 +1746,11 @@
       } },
       { id: 'note', label: 'Notiz', icon: 'pencil', build: (c) => {
         const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '72px', resize: 'vertical',
-          border: '1px solid ' + C.stroke, borderRadius: '10px', background: 'transparent', color: C.fg,
+          border: '1px solid var(--control-border, ' + C.stroke + ')', borderRadius: '10px', background: 'transparent', color: C.fg,
           font: 'inherit', padding: '8px 10px', outline: 'none' });
         ta.placeholder = 'Kurznotiz…';
+        ta.onfocus = () => ta.style.borderColor = ACCENT;
+        ta.onblur = () => ta.style.borderColor = '';
         ta.value = localStorage.getItem('profox.note') || '';
         ta.oninput = () => localStorage.setItem('profox.note', ta.value);
         c.append(ta);
@@ -1765,9 +1845,15 @@
         .filter(([label, keys]) => (label + ' ' + keys).toLowerCase().includes(q))
         .slice(0, 4)
         .forEach(([label, , run]) => {
-          const h = mk('div', { padding: '10px 14px', borderRadius: '10px', background: C.btn,
-            border: '1px solid ' + C.stroke, cursor: 'pointer' }, label);
+          const h = mk('button', { padding: '10px 14px', borderRadius: '10px', background: C.btn,
+            border: '1px solid ' + C.stroke, cursor: 'pointer', color: C.fg, font: 'inherit',
+            textAlign: 'left', width: '100%' }, label);
+          h.className = 'hit';
           h.onclick = () => run();
+          h.onkeydown = (ev) => {
+            if (ev.key === 'ArrowDown') { ev.preventDefault(); (h.nextElementSibling || search).focus(); }
+            else if (ev.key === 'ArrowUp') { ev.preventDefault(); (h.previousElementSibling || search).focus(); }
+          };
           hits.append(h);
         });
     });
@@ -1812,11 +1898,31 @@
     search.focus();
     requestAnimationFrame(() => { back.style.opacity = '1'; card.style.transform = ''; });
     uspaceKeys = (e) => {
-      const inSearch = document.activeElement === search;
+      const ae = document.activeElement || {};
+      const inSearch = ae === search;
       // In Textfeldern (Suche, Widget-Eingaben, View-Formulare) keine Pfeil-/Enter-Navigation kapern.
-      const inField = inSearch || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
-      if (e.key === 'Escape') { viewOpen ? closeView() : closeUspace(); return; }
-      if (e.key === 'ArrowDown' && (!inField || inSearch)) { e.preventDefault(); inSearch ? setFocus(0) : move(0, 1); }
+      const inField = inSearch || /^(INPUT|TEXTAREA)$/.test(ae.tagName || '') ||
+        !!(ae.closest && ae.closest('.hit'));
+      // Fokus-Falle: Tab darf den Dialog nicht verlassen.
+      if (e.key === 'Tab') {
+        const els = [...back.querySelectorAll('button, input, textarea, select, [tabindex]:not([tabindex="-1"])')]
+          .filter((el) => el.offsetParent !== null && !el.disabled);
+        const first = els[0], last = els[els.length - 1];
+        if (!e.shiftKey && ae === last) { e.preventDefault(); first.focus(); return; }
+        if (e.shiftKey && (ae === first || !back.contains(ae))) { e.preventDefault(); last.focus(); return; }
+        if (!back.contains(ae)) { e.preventDefault(); first.focus(); return; }
+        if (inField) return; // normales Tab im Formular
+      }
+      if (e.key === 'Escape') {
+        if (/^(INPUT|TEXTAREA)$/.test(ae.tagName || '')) return; // Feld behandelt Escape selbst
+        viewOpen ? closeView() : closeUspace();
+        return;
+      }
+      if (e.key === 'ArrowDown' && (!inField || inSearch)) {
+        e.preventDefault();
+        if (inSearch) { const h = hits.querySelector('button'); if (h) { h.focus(); return; } setFocus(0); }
+        else move(0, 1);
+      }
       else if (e.key === 'ArrowUp' && (!inField || inSearch)) { e.preventDefault(); inSearch ? setFocus(focusables.length - 1) : move(0, -1); }
       else if (e.key === 'ArrowLeft' && !inField) { e.preventDefault(); move(-1, 0); }
       else if (e.key === 'ArrowRight' && !inField) { e.preventDefault(); move(1, 0); }
@@ -1938,6 +2044,9 @@
       background: 'rgba(0,0,0,.45)', backdropFilter: 'blur(6px)',
       display: 'grid', placeItems: 'center', font: '14px ' + FONT });
     back.id = '__profox_pin';
+    back.setAttribute('role', 'dialog');
+    back.setAttribute('aria-modal', 'true');
+    back.setAttribute('aria-label', set ? 'PIN festlegen' : 'Passwörter entsperren');
     const card = mk('div', { width: '296px', padding: '26px 24px 18px', borderRadius: '22px',
       background: T.bg, color: T.fg, border: '1px solid ' + T.stroke,
       boxShadow: '0 32px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06)',
@@ -1952,6 +2061,11 @@
     const sub = mk('div', { color: T.sub, fontSize: '12.5px', textAlign: 'center' });
 
     const dots = mk('div', { display: 'flex', gap: '12px', margin: '16px 0 18px' });
+    dots.setAttribute('role', 'status');
+    dots.setAttribute('aria-live', 'polite');
+    const dotsLive = mk('span', { position: 'absolute', width: '1px', height: '1px',
+      overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' });
+    dots.append(dotsLive);
     const dotEls = [0, 1, 2, 3].map(() => {
       const d = mk('div', { width: '14px', height: '14px', borderRadius: '50%',
         border: '1.5px solid ' + T.stroke, background: 'transparent',
@@ -1983,6 +2097,7 @@
     mkKey('&#10140;', () => commit(), true); // ➜
 
     const err = mk('div', { color: '#ff8787', fontSize: '12px', minHeight: '16px', marginTop: '10px' });
+    err.setAttribute('aria-live', 'assertive');
     const cancel = mk('button', { border: '0', background: 'none', color: T.sub, font: '12.5px ' + FONT,
       cursor: 'pointer', padding: '6px 10px', borderRadius: '8px' });
     cancel.textContent = 'Abbrechen';
@@ -2011,6 +2126,7 @@
         d.style.transform = on ? 'scale(1.08)' : 'none';
       });
       err.textContent = error || '';
+      dotsLive.textContent = st.value.length ? st.value.length + ' von 4 Ziffern' : '';
     };
     const commit = () => {
       if (st.busy || st.value.length !== 4) return;
@@ -2270,6 +2386,10 @@
         const col = isFolder && /^#[0-9a-f]{3,8}$/i.test(e.color || '') ? e.color : '#60cdff';
         const parentId = path.length ? path[path.length - 1] : 0;
         const t = document.createElement('div');
+        t.tabIndex = 0;
+        t.setAttribute('role', 'button');
+        t.setAttribute('aria-label', isFolder ? 'Ordner ' + (e.name || '') : (e.title || e.url || 'Lesezeichen'));
+        t.dataset.shelftile = '1';
         Object.assign(t.style, { display: 'flex', flexDirection: 'column', alignItems: 'center',
           justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px', position: 'relative',
           border: '1px solid rgba(255,255,255,.08)', background: 'rgba(255,255,255,.05)',
@@ -2382,6 +2502,8 @@
           send('shelfsync ' + parentId);
         };
         t.append(del);
+        t.onfocus = () => { del.style.display = 'flex'; };
+        t.onblur = (ev) => { if (!t.contains(ev.relatedTarget)) del.style.display = 'none'; };
         grid.append(t);
       });
     };
@@ -2391,13 +2513,25 @@
     // Klick aufs Panel selbst (nicht auf einen Eintrag): Shelf gleitet weg und gibt
     // die Seite frei. Es kommt zurück, sobald man wieder an den unteren Rand fährt.
     shelf.onclick = (e) => {
-      if (e.target.closest('button')) return;
+      if (e.target.closest('button, [data-shelftile]')) return;
       // Im Ordner: eine Ebene zurück statt komplett schließen.
       goBack();
     };
-    // Tastatur: Esc / Pfeil links gehen eine Ebene zurück, am Stamm schließen.
+    // Tastatur: Esc / Pfeil links verlassen den Ordner, Pfeile navigieren die Kacheln.
     shelfKeys = (e) => {
-      if (e.key === 'Escape' || e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+      const tiles = [...grid.querySelectorAll('[data-shelftile]')];
+      const i = tiles.indexOf(document.activeElement);
+      if (e.key === 'Escape') { e.preventDefault(); goBack(); return; }
+      if (!tiles.length) return;
+      if (e.key === 'ArrowLeft' && i < 0) { e.preventDefault(); goBack(); return; }
+      const cols = Math.max(1, Math.floor(grid.clientWidth / 120));
+      let j = -1;
+      if (e.key === 'ArrowRight') j = i < 0 ? 0 : Math.min(tiles.length - 1, i + 1);
+      else if (e.key === 'ArrowLeft') j = Math.max(0, i - 1);
+      else if (e.key === 'ArrowDown') j = i < 0 ? 0 : Math.min(tiles.length - 1, i + cols);
+      else if (e.key === 'ArrowUp') j = i < 0 ? 0 : Math.max(0, i - cols);
+      else if ((e.key === 'Enter' || e.key === ' ') && i >= 0) { e.preventDefault(); tiles[i].click(); return; }
+      if (j >= 0) { e.preventDefault(); tiles[j].focus(); }
     };
     document.addEventListener('keydown', shelfKeys, true);
     document.addEventListener('mousemove', shelfMove);

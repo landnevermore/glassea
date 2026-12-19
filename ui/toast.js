@@ -15,6 +15,9 @@
     if (host && host.isConnected) return;
     host = document.createElement('div');
     host.id = '__profox_toast_host';
+    host.setAttribute('role', 'status');
+    host.setAttribute('aria-live', 'polite');
+    host.setAttribute('aria-atomic', 'true');
     Object.assign(host.style, { position: 'fixed', right: '12px', bottom: '12px',
       zIndex: '2147483647', pointerEvents: 'none' });
     const root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
@@ -28,6 +31,7 @@
     ensure();
     kind = ICONS[kind] ? kind : 'info';
     const dark = !matchMedia('(prefers-color-scheme: light)').matches;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const el = document.createElement('div');
     Object.assign(el.style, { pointerEvents: 'auto', display: 'flex', gap: '10px', alignItems: 'flex-start',
       minWidth: '240px', maxWidth: '380px', padding: '12px 14px', borderRadius: '12px',
@@ -36,17 +40,19 @@
       border: '1px solid ' + (dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'),
       boxShadow: '0 12px 32px rgba(0,0,0,.45)', cursor: 'pointer',
       font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif',
-      opacity: '0', transform: 'translateX(16px)', transition: 'opacity .18s ease, transform .18s ease' });
+      opacity: '0', transform: 'translateX(16px)', transition: reduce ? 'none' : 'opacity .18s ease, transform .18s ease' });
+    if (kind === 'error') el.setAttribute('role', 'alert');
     const ic = document.createElement('div');
     Object.assign(ic.style, { flex: 'none', display: 'grid', placeItems: 'center', width: '26px', height: '26px',
       borderRadius: '8px', marginTop: '1px', color: COLORS[kind],
       background: 'color-mix(in srgb, ' + COLORS[kind] + ' 16%, transparent)' });
-    ic.innerHTML = '<svg style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24">' + ICONS[kind] + '</svg>';
+    ic.innerHTML = '<svg aria-hidden="true" focusable="false" style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24">' + ICONS[kind] + '</svg>';
     const mid = document.createElement('div');
     Object.assign(mid.style, { minWidth: '0', display: 'flex', flexDirection: 'column', gap: '2px' });
     if (title) {
       const t = document.createElement('div');
       t.style.fontWeight = '600';
+      t.style.overflowWrap = 'anywhere';
       t.textContent = title;
       mid.append(t);
     }
@@ -65,9 +71,18 @@
       setTimeout(() => el.remove(), 200);
     };
     el.onclick = kill;
+    el.tabIndex = 0;
+    el.onkeydown = (e) => {
+      if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kill(); }
+    };
     box.append(el);
     while (box.children.length > 4) box.firstChild.remove(); // nie den Bildschirm fluten
-    timer = setTimeout(kill, timeout || (kind === 'error' ? 8000 : 5000));
+    const arm = () => { clearTimeout(timer); timer = setTimeout(kill, timeout || (kind === 'error' ? 8000 : 5000)); };
+    el.onmouseenter = () => clearTimeout(timer);
+    el.onmouseleave = arm;
+    el.onfocus = () => clearTimeout(timer);
+    el.onblur = arm;
+    arm();
     requestAnimationFrame(() => { el.style.opacity = '1'; el.style.transform = 'none'; });
   };
 })();

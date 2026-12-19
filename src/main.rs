@@ -90,8 +90,10 @@ const probe = () => {
   const m = c.match(/rgba?\(([^)]+)\)/);
   if (!m) return;
   const p = m[1].split(',').map(Number);
-  const light = 0.2126*p[0] + 0.7152*p[1] + 0.0722*p[2] > 140;
-  if (window.ipc) window.ipc.postMessage('pagebg ' + (light ? 1 : 0) + ' rgb(' + p[0] + ',' + p[1] + ',' + p[2] + ')');
+  // Nichts Deckendes gefunden (alpha 0) -> weißer Seitenhintergrund, nicht schwarz.
+  const rgb = p.length > 3 && p[3] === 0 ? [255, 255, 255] : p;
+  const light = 0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2] > 140;
+  if (window.ipc) window.ipc.postMessage('pagebg ' + (light ? 1 : 0) + ' rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')');
 };
 if (document.readyState === 'complete') probe();
 else window.addEventListener('load', probe, { once: true });
@@ -208,8 +210,11 @@ document.addEventListener('mousemove', (e) => {
 
 // Eigenes Kontextmenü statt des WebView2-Standardmenüs (rechts: gleiche Optik wie Leiste).
 (() => {
-  let menu = null;
-  const close = () => { if (menu) { menu.remove(); menu = null; } };
+  let menu = null, prevFocus = null;
+  const close = () => {
+    if (menu) { menu.remove(); menu = null; }
+    if (prevFocus) { if (prevFocus.isConnected && prevFocus.focus) prevFocus.focus(); prevFocus = null; }
+  };
   const copyText = (t) => {
     const ta = document.createElement('textarea');
     ta.value = t;
@@ -222,9 +227,12 @@ document.addEventListener('mousemove', (e) => {
   document.addEventListener('contextmenu', (ev) => {
     ev.preventDefault();
     close();
+    prevFocus = document.activeElement;
     const dark = !matchMedia('(prefers-color-scheme: light)').matches;
     const box = document.createElement('div');
+    box.setAttribute('role', 'menu');
     Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '260px',
+      maxHeight: (innerHeight - 16) + 'px', overflowY: 'auto',
       padding: '8px', borderRadius: '10px',
       background: dark ? 'rgba(30,30,32,.97)' : 'rgba(250,250,250,.98)',
       color: dark ? '#fff' : 'rgba(0,0,0,.9)',
@@ -265,6 +273,7 @@ document.addEventListener('mousemove', (e) => {
     const item = (label, fn) => {
       const meta = META[label] || ['copy', COPY];
       const b = document.createElement('button');
+      b.setAttribute('role', 'menuitem');
       Object.assign(b.style, { display: 'flex', alignItems: 'center', gap: '12px', width: '100%',
         textAlign: 'left', border: '0', background: 'none', color: 'inherit', padding: '10px 14px',
         borderRadius: '8px', font: 'inherit', cursor: 'pointer' });
@@ -302,10 +311,14 @@ document.addEventListener('mousemove', (e) => {
       item('Kopieren', () => document.execCommand('copy'));
       item('Einfügen', () => {
         ed.focus();
+        // Clipboard-API verweigert oft -> execCommand('paste') als Fallback.
+        const fallback = () => { try { document.execCommand('paste'); } catch (e) {} };
         if (navigator.clipboard && navigator.clipboard.readText) {
           navigator.clipboard.readText()
             .then((t) => document.execCommand('insertText', false, t))
-            .catch(() => {});
+            .catch(fallback);
+        } else {
+          fallback();
         }
       });
       item('Alles auswählen', () => { ed.focus(); if (ed.select) ed.select(); });
@@ -326,9 +339,24 @@ document.addEventListener('mousemove', (e) => {
     box.style.left = Math.max(4, Math.min(ev.clientX, innerWidth - r.width - 8)) + 'px';
     box.style.top = Math.max(4, Math.min(ev.clientY, innerHeight - r.height - 8)) + 'px';
     menu = box;
+    const first = box.querySelector('button');
+    if (first) first.focus();
   }, true);
   document.addEventListener('mousedown', (e) => { if (menu && !menu.contains(e.target)) close(); }, true);
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') close(); }, true);
+  document.addEventListener('keydown', (e) => {
+    if (!menu) return;
+    if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+    const bs = [...menu.querySelectorAll('button')];
+    if (!bs.length) return;
+    e.preventDefault();
+    const i = bs.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? 0
+      : e.key === 'End' ? bs.length - 1
+      : e.key === 'ArrowDown' ? (i + 1) % bs.length
+      : i <= 0 ? bs.length - 1 : i - 1;
+    bs[next].focus();
+  }, true);
 })();
 
 // Alt halten = User Space "peek" (loslassen schließt wieder).
@@ -1614,11 +1642,12 @@ impl Browser {
   const list = [{list}], sel = {sel}, ACCENT = {accent};
   const light = matchMedia('(prefers-color-scheme: light)').matches;
   const C = light
-    ? {{ bg: 'rgba(249,249,249,.97)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.0373)' }}
+    ? {{ bg: 'rgba(249,249,249,.97)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', sub: 'rgba(0,0,0,.62)', hover: 'rgba(0,0,0,.0373)' }}
     : {{ bg: 'rgba(32,31,39,.97)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.06)' }};
   const SEARCH = '<svg style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>';
   const box = document.createElement('div');
   box.id = id;
+  box.setAttribute('role', 'listbox');
     Object.assign(box.style, {{ position: 'fixed', top: '{top}px', left: '{left}px', width: '{width}px',
     zIndex: '2147483647', background: C.bg, color: C.fg, border: '1px solid ' + C.stroke,
     borderTop: 'none', borderRadius: '0 0 10px 10px', boxShadow: '0 16px 40px rgba(0,0,0,.45)',
@@ -1632,6 +1661,8 @@ impl Browser {
   }}
   list.forEach((s, i) => {{
     const r = document.createElement('div');
+    r.setAttribute('role', 'option');
+    r.setAttribute('aria-selected', i === sel ? 'true' : 'false');
     Object.assign(r.style, {{ display: 'flex', alignItems: 'center', gap: '9px',
       padding: '7px 10px', borderRadius: '4px', overflow: 'hidden', cursor: 'default',
       background: i === sel ? C.hover : 'transparent',
@@ -2005,17 +2036,23 @@ impl Browser {
   const items = [{items}];
   const field = window.__profoxPwEl;
   if (!field || !field.isConnected) return;
+  field.setAttribute('aria-expanded', 'true');
+  field.setAttribute('aria-haspopup', 'listbox');
+  field.setAttribute('aria-controls', id);
   const r = field.getBoundingClientRect();
   const light = matchMedia('(prefers-color-scheme: light)').matches;
   const C = light
-    ? {{ bg: 'rgba(249,249,249,.98)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.08)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.06)' }}
+    ? {{ bg: 'rgba(249,249,249,.98)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.08)', sub: 'rgba(0,0,0,.62)', hover: 'rgba(0,0,0,.06)' }}
     : {{ bg: 'rgba(32,31,39,.98)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.07)' }};
   const ACCENT = {accent};
   const width = Math.min(Math.max(r.width, 260), innerWidth - 16);
   const box = document.createElement('div');
   box.id = id;
+  box.setAttribute('role', 'listbox');
+  box.setAttribute('aria-label', 'Gespeicherte Logins');
   Object.assign(box.style, {{ position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - width - 8)) + 'px',
-    width: width + 'px', top: (r.bottom + 6) + 'px', zIndex: '2147483647', background: C.bg, color: C.fg,
+    width: width + 'px', top: (r.bottom + 6) + 'px', zIndex: '2147483647',
+    maxHeight: (innerHeight - 16) + 'px', overflowY: 'auto', background: C.bg, color: C.fg,
     border: '1px solid ' + C.stroke, borderRadius: '10px', boxShadow: '0 12px 32px rgba(0,0,0,.45)',
     padding: '4px', backdropFilter: 'blur(24px) saturate(1.3)',
     font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' }});
@@ -2027,12 +2064,20 @@ impl Browser {
   const KEY = '<svg style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>';
   const rows = [];
   let sel = -1;
-  const paint = () => rows.forEach((row, i) => {{
-    row.style.background = i === sel ? C.hover : 'transparent';
-    row.style.boxShadow = i === sel ? 'inset 2px 0 0 ' + ACCENT : 'none';
-  }});
-  items.forEach((it) => {{
+  const paint = () => {{
+    rows.forEach((row, i) => {{
+      row.style.background = i === sel ? C.hover : 'transparent';
+      row.style.boxShadow = i === sel ? 'inset 2px 0 0 ' + ACCENT : 'none';
+      row.setAttribute('aria-selected', i === sel ? 'true' : 'false');
+    }});
+    if (sel >= 0) field.setAttribute('aria-activedescendant', rows[sel].id);
+    else field.removeAttribute('aria-activedescendant');
+  }};
+  items.forEach((it, i) => {{
     const row = document.createElement('div');
+    row.id = id + '-' + i;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', 'false');
     Object.assign(row.style, {{ display: 'flex', alignItems: 'center', gap: '9px', padding: '8px 9px',
       borderRadius: '6px', cursor: 'default' }});
     const key = document.createElement('span');
@@ -2053,16 +2098,20 @@ impl Browser {
   (document.body || document.documentElement).append(box);
   // Über dem Feld öffnen, wenn dort Platz ist (wie gewünscht), sonst darunter.
   const h = box.getBoundingClientRect().height;
-  box.style.top = (r.top > h + 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+  box.style.top = Math.max(8, Math.min(r.top > h + 8 ? r.top - h - 6 : r.bottom + 6, innerHeight - h - 8)) + 'px';
   const close = () => {{
     if (window.__profoxMenuCleanup) {{ window.__profoxMenuCleanup(); window.__profoxMenuCleanup = null; }}
     box.remove();
+    field.setAttribute('aria-expanded', 'false');
+    field.removeAttribute('aria-activedescendant');
   }};
   const pick = (i) => {{ close(); window.ipc && window.ipc.postMessage('credlogin ' + i); }};
   const onKey = (e) => {{
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {{
       e.preventDefault(); e.stopPropagation();
-      sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+      sel = sel < 0
+        ? (e.key === 'ArrowDown' ? 0 : rows.length - 1)
+        : (sel + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
       paint(); rows[sel].scrollIntoView({{ block: 'nearest' }});
     }} else if (e.key === 'Enter' && sel >= 0) {{
       e.preventDefault(); e.stopPropagation(); pick(items[sel].i);
