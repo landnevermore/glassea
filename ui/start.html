@@ -60,7 +60,7 @@
   .widgets { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
   .widget { position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 118px;
     padding: clamp(14px, 1.6vw, 22px) clamp(16px, 1.8vw, 26px);
-    border-radius: 24px; border: 1px solid var(--stroke); color: var(--text);
+    border-radius: 24px; border: 1px solid var(--control-border); color: var(--text);
     text-align: left; font: inherit; overflow: hidden; background: var(--surface); }
   .widget .lbl { display: flex; gap: 10px; align-items: baseline; font-size: 11px; font-weight: 700;
     letter-spacing: 2px; text-transform: uppercase; color: var(--faint); }
@@ -98,14 +98,18 @@
   .widget[draggable="true"], .tile[draggable="true"] { cursor: grab; }
   .dragging { opacity: .4; }
   .dropline { position: absolute; top: 10px; bottom: 10px; width: 2px; border-radius: 2px;
-    background: var(--accent); display: none; z-index: 6; }
+    background: var(--accent); display: none; z-index: 6; pointer-events: none; }
   .dropline.h { top: auto; bottom: auto; left: 10px; right: 10px; width: auto; height: 2px; }
   .droptarget { outline: 2px solid var(--accent); }
   [data-section] { position: relative; }
   .secgrip { position: absolute; top: 8px; right: 8px; z-index: 5; cursor: grab; color: var(--faint);
     background: var(--surface); border: 1px solid var(--stroke); border-radius: 8px; padding: 2px 8px;
     font: inherit; font-size: 14px; line-height: 1.2; opacity: 0; transition: opacity var(--dur) var(--ease); }
-  [data-section]:hover .secgrip, .secgrip:focus-visible { opacity: 1; }
+  [data-section]:hover > .secgrip, .widget:hover > .secgrip, .secgrip:focus-visible { opacity: 1; }
+  [data-section] > .secgrip { top: 6px; right: -18px; width: 18px; padding: 4px 0; }
+  .widget > .secgrip { top: 6px; right: 6px; z-index: 2; }
+  .wxopen { position: absolute; inset: 0; z-index: 1; background: none; border: 0; border-radius: inherit; cursor: pointer; }
+  .wxopen:focus-visible { outline: 4px solid var(--accent); outline-offset: 4px; }
   .sr { position: absolute; left: -9999px; }
   .minimenu { position: fixed; z-index: 50; display: flex; flex-direction: column; min-width: 160px;
     padding: 6px; border-radius: 12px; background: var(--bg); border: 1px solid var(--stroke);
@@ -153,7 +157,7 @@
   h2 .count { color: var(--accent); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
   .tile { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 10px 16px; border-radius: 18px;
-    text-decoration: none; color: var(--text); border: 1px solid var(--stroke); overflow: hidden; background: var(--surface);
+    text-decoration: none; color: var(--text); border: 1px solid var(--control-border); overflow: hidden; background: var(--surface);
     transition: transform .12s var(--ease), border-color .12s; }
   .tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
     background: color-mix(in srgb, var(--accent) 8%, var(--surface)); transform: translateY(-1px); }
@@ -186,7 +190,7 @@
   .panel h4:first-child { margin-top: 0; }
   .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
   .opt { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 16px 20px; border-radius: 18px;
-    border: 1px solid var(--stroke); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+    border: 1px solid var(--control-border); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
     transition: background .12s, border-color .12s; }
   .opt b { font-size: 16px; }
   .opt small { color: var(--muted); font-size: 12px; }
@@ -243,7 +247,8 @@
   </section>
 
   <section class="widgets" id="widgets" data-section="widgets" aria-label="Widgets">
-    <div class="widget wx" id="wxCard" data-widget="wx" data-f role="button" tabindex="0" aria-label="Wetter und Ort einstellen">
+    <div class="widget wx" id="wxCard" data-widget="wx">
+      <button class="wxopen" type="button" data-f aria-label="Wetter und Ort einstellen"></button>
       <div class="lbl">Wetter <b id="wxCity">Berlin</b></div>
       <div class="wxrow"><div class="wxicon" id="wxIcon">🌡️</div><div class="wxtemp" id="wxTemp">…°</div></div>
       <div class="wxfoot"><span class="wxdesc" id="wxDesc">Lade Wetter…</span><span class="wxprov" id="wxProvider"></span></div>
@@ -406,10 +411,11 @@
   }
   const applyWidgetOrder = () => applyOrder($('widgets'), 'widgets', '[data-widget]', (el) => el.dataset.widget);
   const applySectionOrder = () => applyOrder(document.querySelector('main'), 'sections', '[data-section]', (el) => el.dataset.section);
-  const applyTileOrder = () => applyOrder(document.querySelector('.marks .grid'), 'tiles', '.tile', (el) => el.getAttribute('href'));
+  const applyTileOrder = () => applyOrder(document.querySelector('.marks .grid'), 'tiles', '.tile', (el) => el.dataset.key);
   /* Standard-DnD für alle sortierbaren Flächen (docs/UI-CONVENTIONS.md):
      Linie an den Rändern = einsetzen, Outline in der Mitte = tauschen.
      opt = { type, id, get, set, apply, axis: 'x'|'y', handle?, keys? } */
+  let dragType = '';
   function stdDnd(el, opt) {
     const line = document.createElement('div');
     line.className = 'dropline' + (opt.axis === 'y' ? ' h' : '');
@@ -438,35 +444,43 @@
       move(fwd ? 1 : -1);
     });
     src.addEventListener('dragstart', (ev) => {
+      dragType = opt.type;
       ev.dataTransfer.setData('text/plain', opt.type + ':' + opt.id());
       ev.dataTransfer.effectAllowed = 'move';
       el.classList.add('dragging');
     });
     src.addEventListener('dragend', () => {
+      dragType = '';
       el.classList.remove('dragging');
       line.style.display = 'none'; el.classList.remove('droptarget'); pos = null;
+      document.querySelectorAll('.droptarget').forEach((x) => x.classList.remove('droptarget'));
+      document.querySelectorAll('.dropline').forEach((x) => { x.style.display = 'none'; });
     });
     el.addEventListener('dragover', (ev) => {
+      if (!dragType || dragType !== opt.type) return;
       ev.preventDefault();
       const r = el.getBoundingClientRect();
       const p = opt.axis === 'y' ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width;
       pos = p < 0.3 ? 'before' : p > 0.7 ? 'after' : 'swap';
       line.style.display = pos === 'swap' ? 'none' : 'block';
       if (opt.axis === 'y') {
-        line.style.top = pos === 'before' ? '-1px' : 'auto';
-        line.style.bottom = pos === 'after' ? '-1px' : 'auto';
+        line.style.top = pos === 'before' ? '0' : 'auto';
+        line.style.bottom = pos === 'after' ? '0' : 'auto';
       } else {
-        line.style.left = pos === 'before' ? '-1px' : 'auto';
-        line.style.right = pos === 'after' ? '-1px' : 'auto';
+        line.style.left = pos === 'before' ? '0' : 'auto';
+        line.style.right = pos === 'after' ? '0' : 'auto';
       }
       el.classList.toggle('droptarget', pos === 'swap');
     });
-    el.addEventListener('dragleave', () => {
+    el.addEventListener('dragleave', (ev) => {
+      if (el.contains(ev.relatedTarget)) return;
       line.style.display = 'none'; el.classList.remove('droptarget'); pos = null;
     });
     el.addEventListener('drop', (ev) => {
+      if (!dragType || dragType !== opt.type) return;
       ev.preventDefault(); ev.stopPropagation();
       line.style.display = 'none'; el.classList.remove('droptarget');
+      if (!pos) return;
       const raw = ev.dataTransfer.getData('text/plain');
       const srcId = raw.startsWith(opt.type + ':') ? raw.slice(opt.type.length + 1) : '';
       const target = opt.id();
@@ -496,7 +510,8 @@
     const down = axis === 'y' ? 'Nach unten' : 'Nach rechts';
     grip.addEventListener('contextmenu', (ev) => {
       ev.preventDefault(); ev.stopPropagation();
-      miniMenu(ev.clientX, ev.clientY, [
+      const r = grip.getBoundingClientRect();
+      miniMenu(ev.clientX || r.left, ev.clientY || r.bottom, [
         { label: up, run: () => move(-1) },
         { label: down, run: () => move(1) },
         { label: 'Entfernen', run: () => { hideItem(key, idOf()); apply(); } },
@@ -519,12 +534,15 @@
     const r = m.getBoundingClientRect();
     if (r.right > innerWidth - 8) m.style.left = Math.max(8, innerWidth - r.width - 8) + 'px';
     if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - r.height - 8) + 'px';
+    const opener = document.activeElement;
     const close = (e) => {
       if (e.type === 'keydown' && e.key !== 'Escape') return;
       if (e.type === 'mousedown' && m.contains(e.target)) return;
+      if (e.type === 'keydown') { e.preventDefault(); e.stopImmediatePropagation(); }
       m.remove();
       document.removeEventListener('mousedown', close, true);
       document.removeEventListener('keydown', close, true);
+      if (opener && document.contains(opener)) opener.focus();
     };
     document.addEventListener('mousedown', close, true);
     document.addEventListener('keydown', close, true);
@@ -690,6 +708,7 @@
   document.addEventListener('keydown', (e) => {
     const a = document.activeElement;
     if (e.key === 'Escape' && !$('sheet').hidden) { e.preventDefault(); closeSheet(); return; }
+    if (!$('sheet').hidden) return;
     if (e.key === '/' && a !== q && a.tagName !== 'INPUT') { e.preventDefault(); q.focus(); return; }
     if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
       if (a === q && e.key === 'ArrowDown' && !sugg.classList.contains('show')) {
@@ -697,7 +716,7 @@
       }
       return;
     }
-    if (NAV.includes(e.key)) { e.preventDefault(); focusEl(candidate(a, e.key)); return; }
+    if (NAV.includes(e.key) && !e.altKey) { e.preventDefault(); focusEl(candidate(a, e.key)); return; }
     if (e.key === 'Escape') { q.focus(); q.select(); return; }
     if ((e.key === 'Enter' || e.key === ' ') && a && a.getAttribute('role') === 'button') {
       e.preventDefault(); a.click(); return;
@@ -942,6 +961,7 @@
   function optBtn(label, note, on, onClick) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'opt' + (on ? ' on' : ''); b.dataset.f = '';
+    b.setAttribute('aria-pressed', String(!!on));
     const t = document.createElement('b'); t.textContent = label;
     const s = document.createElement('small'); s.textContent = note;
     b.append(t, s);
@@ -1084,9 +1104,15 @@
     el.getAttribute('aria-label') || el.dataset.section,
     'sections', () => el.dataset.section, 'y',
     () => CFG.sections, (v) => { CFG.sections = v; }, applySectionOrder));
+  const tileSeen = {};
+  document.querySelectorAll('.marks .tile').forEach((el) => {
+    const h = el.getAttribute('href');
+    tileSeen[h] = (tileSeen[h] || 0) + 1;
+    el.dataset.key = h + '#' + tileSeen[h];
+  });
   applyTileOrder();
   document.querySelectorAll('.marks .tile').forEach((el) => stdDnd(el, { type: 'tile',
-    id: () => el.getAttribute('href'), get: () => CFG.tiles, set: (v) => { CFG.tiles = v; },
+    id: () => el.dataset.key, get: () => CFG.tiles, set: (v) => { CFG.tiles = v; },
     apply: applyTileOrder, axis: 'x' }));
   fillQuick();
   fillSearches();
