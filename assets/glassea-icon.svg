@@ -1,40 +1,27 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#0e2a47"/>
-      <stop offset="1" stop-color="#071626"/>
-    </linearGradient>
-    <linearGradient id="waveA" x1="0" y1="0" x2="1" y2="0">
+    <linearGradient id="a" x1="0" y1="0" x2="1" y2="0">
       <stop offset="0" stop-color="#7fe3ff"/>
       <stop offset=".5" stop-color="#2f8fe6"/>
       <stop offset="1" stop-color="#7b6cff"/>
     </linearGradient>
-    <linearGradient id="waveB" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".55"/>
-      <stop offset=".6" stop-color="#8ee9ff" stop-opacity=".22"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity=".06"/>
+    <linearGradient id="b" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".7"/>
+      <stop offset=".55" stop-color="#9feaff" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".1"/>
     </linearGradient>
-    <linearGradient id="glass" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".5"/>
-      <stop offset=".55" stop-color="#ffffff" stop-opacity=".1"/>
+    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity=".45"/>
       <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
     </linearGradient>
-    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
-      <feGaussianBlur stdDeviation="5"/>
-    </filter>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
-  <rect x="8" y="8" width="240" height="240" rx="56" fill="none" stroke="#ffffff" stroke-opacity=".14" stroke-width="2"/>
-  <!-- hintere Glaswelle -->
-  <path d="M8 160 C 50 130, 90 195, 140 160 S 215 120, 248 150 L 248 200 Q 248 248 192 248 L 64 248 Q 8 248 8 200 Z" fill="url(#waveB)" opacity=".55"/>
-  <!-- mittlere Hauptwelle -->
-  <path d="M8 175 C 55 145, 95 210, 145 175 S 215 135, 248 165 L 248 205 Q 248 248 192 248 L 64 248 Q 8 248 8 205 Z" fill="url(#waveA)" opacity=".88"/>
-  <!-- vordere Glaswelle -->
-  <path d="M8 195 C 55 170, 100 225, 150 192 S 220 160, 248 185 L 248 210 Q 248 248 192 248 L 64 248 Q 8 248 8 210 Z" fill="url(#waveB)" opacity=".45"/>
-  <!-- Glanzkanten -->
-  <path d="M8 175 C 55 145, 95 210, 145 175 S 215 135, 248 165" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="2.5"/>
-  <path d="M8 160 C 50 130, 90 195, 140 160 S 215 120, 248 150" fill="none" stroke="#bfe9ff" stroke-opacity=".25" stroke-width="2"/>
-  <!-- Glas-Sheen oben -->
-  <path d="M8 90 C 70 60, 130 130, 190 90 S 240 70 248 82 L 248 120 C 200 150, 140 80, 80 120 S 20 140 8 128 Z" fill="url(#glass)" filter="url(#soft)" opacity=".6"/>
-  <circle cx="176" cy="64" r="9" fill="#bfe9ff" opacity=".55"/>
+  <!-- nur Wellen: von hinten (weich) nach vorn (deckend) gestapelt -->
+  <path d="M0 96 C 36 66, 76 126, 124 96 S 210 66, 256 88 L 256 256 L 0 256 Z" fill="url(#b)" opacity=".35"/>
+  <path d="M0 124 C 40 94, 84 154, 132 124 S 216 92, 256 116 L 256 256 L 0 256 Z" fill="url(#a)" opacity=".5"/>
+  <path d="M0 152 C 44 122, 88 182, 136 152 S 220 120, 256 144 L 256 256 L 0 256 Z" fill="url(#c)" opacity=".45"/>
+  <path d="M0 180 C 48 150, 92 210, 140 180 S 224 148, 256 172 L 256 256 L 0 256 Z" fill="url(#a)" opacity=".75"/>
+  <path d="M0 210 C 52 180, 96 240, 144 210 S 228 178, 256 202 L 256 256 L 0 256 Z" fill="url(#b)" opacity=".55"/>
+  <!-- Glanzkanten auf den Kämmen -->
+  <path d="M0 124 C 40 94, 84 154, 132 124 S 216 92, 256 116" fill="none" stroke="#ffffff" stroke-opacity=".3" stroke-width="2"/>
+  <path d="M0 180 C 48 150, 92 210, 140 180 S 224 148, 256 172" fill="none" stroke="#bfe9ff" stroke-opacity=".25" stroke-width="2"/>
 </svg>
