@@ -4,6 +4,8 @@ mod credentials;
 mod downloads;
 mod extensions;
 mod firefox;
+mod pwa;
+mod torrents;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -15,12 +17,14 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::window::{Window, WindowBuilder};
 use wry::{
     NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder,
-    WebViewBuilderExtWindows,
+    WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
 const CHROME_H: f64 = 76.0; // Tab-Zeile (36) + Such-Zeile (40)
 const SHADOW_PAD: f64 = 8.0; // transparente Zone unter der Leiste, damit Schatten nicht abgeschnitten werden
+const APP_CONTROLS_W: f64 = 152.0; // rechte Zone der App-Titelleiste: User-Space-Button + Fenster-Buttons
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
+const TOAST_JS: &str = include_str!("../ui/toast.js");
 const THEME_CSS: &str = include_str!("../ui/theme.css");
 // wry-Defaults ohne msSmartScreenProtection: SmartScreen bleibt aktiv.
 // Alle Webviews im selben Datenverzeichnis müssen dieselben Args nutzen.
@@ -29,6 +33,8 @@ const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
 // In jede Content-Seite injiziert: weiches Einblenden + Tastatur-Shortcuts -> IPC an die Shell.
 // window-Capture: läuft vor allen Seiten-Handlern (Seiten fangen z. B. Ctrl+K selbst ab).
 const CONTENT_JS: &str = r#"
+// Toast-System (unten rechts) – geteilt mit ui/chrome.html.
+__TOAST_JS__
 // Weiches Einblenden: Theme-Fläche über der Seite, blendet nach dem ersten Paint aus,
 // damit Laden/Navigation nicht als hartes Aufblitzen sichtbar wird.
 (() => {
@@ -90,17 +96,96 @@ const probe = () => {
 if (document.readyState === 'complete') probe();
 else window.addEventListener('load', probe, { once: true });
 
-// Login-Feld erkannt -> Leiste darf passende Logins für diese Origin anbieten.
+// Login-Feld erkannt -> Shell zeigt das Autofill-Menü über dem Feld.
+// __profoxPwEl merkt sich das Feld, damit das Füllen exakt dorthin schreibt.
 const loginProbe = () => {
   if (window.__profoxNoProbe) return;
-  const pw = [...document.querySelectorAll('input[type=password]')].some((e) => e.getClientRects().length > 0);
-  if (pw && window.ipc) window.ipc.postMessage('loginform');
+  let el = document.activeElement;
+  if (!(el && el.matches && el.matches('input[type=password]') && el.getClientRects().length > 0)) {
+    el = [...document.querySelectorAll('input[type=password]')].find((e) => e.getClientRects().length > 0);
+  }
+  if (!el) return;
+  window.__profoxPwEl = el;
+  if (window.ipc) window.ipc.postMessage('loginform');
 };
-window.addEventListener('load', loginProbe, { once: true });
-// SPAs bauen Login-Formulare erst später -> bei Fokus auf ein Passwortfeld erneut anbieten.
+// Nur bei Fokus anbieten (kein ungefragtes Menü beim Laden);
+// SPAs bauen Login-Formulare erst später -> focusin deckt das ab.
 document.addEventListener('focusin', (e) => {
   if (e.target.matches && e.target.matches('input[type=password]')) loginProbe();
 }, true);
+
+// PWA-Manifest erkennen: die Shell zeigt dann "Als App installieren" im Kontextmenü.
+const manifestProbe = () => {
+  if (window.__profoxManifest) return;
+  const link = document.querySelector('link[rel~="manifest"]');
+  if (!link || !link.href) return;
+  fetch(link.href, { credentials: 'include' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((m) => {
+      if (!m || typeof m !== 'object') return;
+      window.__profoxManifest = { url: link.href, manifest: m };
+      if (window.ipc) window.ipc.postMessage('pwamanifest ' + JSON.stringify(window.__profoxManifest));
+    })
+    .catch(() => {});
+};
+if (document.readyState === 'complete') manifestProbe();
+else window.addEventListener('load', manifestProbe, { once: true });
+
+// App-Modus-Bridge: die Shell ruft __glasseaSetTitlebar mit der Titelzonen-Geometrie auf.
+// Die App darf ihre Titelleiste selbst zeichnen (window-controls-overlay-Ersatz).
+(() => {
+  const ipc = (m) => window.ipc && window.ipc.postMessage(m);
+  let geom = { x: 0, y: 0, width: 0, height: 0, visible: true };
+  window.glassea = {
+    isApp: false,
+    // Meldung an den Nutzer als Toast in der Leiste (unten rechts).
+    notify(text) { ipc('toast ' + String(text || '').slice(0, 200)); },
+    setTitlebar(cfg) { if (window.__glasseaApp) ipc('apptitlebar ' + JSON.stringify(cfg || {})); },
+    window(action) { if (window.__glasseaApp) ipc('appwin ' + action); },
+    exitApp() { if (window.__glasseaApp) ipc('appexit'); },
+    setTitle(t) { if (window.__glasseaApp) ipc('apptitle ' + String(t || '')); },
+    openTab(u) { if (window.__glasseaApp) ipc('appopenurl ' + String(u || '')); },
+    openExternal(u) { if (window.__glasseaApp) ipc('appexternal ' + String(u || '')); },
+  };
+  window.__glasseaSetTitlebar = (g) => {
+    if (!g) return;
+    geom = g;
+    window.__glasseaApp = true;
+    window.glassea.isApp = true;
+    // Init-Script läuft vor dem Parsen -> documentElement kann noch fehlen.
+    const applyVars = () => {
+      if (!document.documentElement) { setTimeout(applyVars, 0); return; }
+      const s = document.documentElement.style;
+      s.setProperty('--titlebar-area-x', (g.x || 0) + 'px');
+      s.setProperty('--titlebar-area-y', (g.y || 0) + 'px');
+      s.setProperty('--titlebar-area-width', Math.max(0, g.width || 0) + 'px');
+      s.setProperty('--titlebar-area-height', (g.height || 0) + 'px');
+      if (g.color) s.setProperty('--titlebar-area-color', g.color);
+    };
+    applyVars();
+    if (!navigator.windowControlsOverlay) {
+      const listeners = new Set();
+      const ov = {
+        visible: !!g.visible,
+        getTitlebarAreaRect: () => new DOMRect(geom.x || 0, geom.y || 0, Math.max(0, geom.width || 0), geom.height || 0),
+        addEventListener(t, f) { if (t === 'geometrychange' && f) listeners.add(f); },
+        removeEventListener(t, f) { if (t === 'geometrychange') listeners.delete(f); },
+        ongeometrychange: null,
+        dispatchEvent(e) {
+          if (e.type !== 'geometrychange') return true;
+          if (ov.ongeometrychange) { try { ov.ongeometrychange(e); } catch (_) {} }
+          listeners.forEach((f) => { try { f(e); } catch (_) {} });
+          return true;
+        },
+      };
+      Object.defineProperty(navigator, 'windowControlsOverlay', { value: ov, configurable: true });
+      window.__glasseaOverlay = ov;
+    }
+    const ov = window.__glasseaOverlay;
+    if (ov) { ov.visible = !!g.visible; ov.dispatchEvent(new Event('geometrychange')); }
+  };
+  if (window.__glasseaBoot) window.__glasseaSetTitlebar(window.__glasseaBoot);
+})();
 
 // Lesezeichen-Shelf: Maus am unteren Rand öffnet die Leisten-Ansicht.
 let lastShelf = 0;
@@ -231,6 +316,10 @@ document.addEventListener('mousemove', (e) => {
     item('Neu laden', () => window.ipc && window.ipc.postMessage('reload'));
     sep();
     item('Seite als Lesezeichen', () => window.ipc && window.ipc.postMessage('bookmarktoggle'));
+    // Jede http(s)-Seite ist installierbar – mit Manifest oder als Ersatz-App.
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      item('Als App installieren', () => window.ipc && window.ipc.postMessage('installpwa'));
+    }
     item('User Space', () => window.ipc && window.ipc.postMessage('commandcenter'));
     document.documentElement.append(box);
     const r = box.getBoundingClientRect();
@@ -280,12 +369,28 @@ enum UserEvent {
     Chrome(String),
     Content(u64, String),
     Title(u64, String),
+    Favicon(u64, String),
     Loaded(u64, String),
     NavigateNewTab(String),
     FirefoxImport(Option<firefox::FirefoxData>, Vec<credentials::Login>, String, Option<bookmarks::Store>),
     WebSuggest(u64, String, Vec<String>),
     Downloads,
+    /// Fertiger/fehlgeschlagener Download für den Toast: (Name, "done" | "failed").
+    DownloadDone(String, &'static str),
     CredBreach(usize, u32),
+}
+
+/// Passwort-Aktion, die erst nach der PIN-Eingabe laufen darf.
+#[derive(Clone)]
+enum CredAction {
+    Panel,
+    OpenView,
+    Page,
+    Fill(usize),
+    Reveal(usize),
+    Copy(usize),
+    Import(PathBuf),
+    Csv(String),
 }
 
 struct TabGroup {
@@ -300,11 +405,15 @@ struct Tab {
     webview: WebView,
     url: String,
     title: String,
+    favicon: String, // echtes Seiten-Icon von WebView2 (leer = keins gemeldet)
     is_start: bool,
     internal: Option<String>, // HTML interner Seiten (Start/Panel) – Reload schreibt neu statt about:blank zu laden
     light: bool,             // Seitenhintergrund hell? -> Leistentexte auf dunkel schalten
     bg: String,              // oberste Seitenfarbe, wird als Leisten-Hintergrund fortgesetzt
     group: Option<u64>,      // Tab-Gruppe (Anzeige in der Tab-Leiste)
+    manifest: Option<pwa::Manifest>, // zuletzt von der Seite gemeldetes Manifest
+    app: Option<pwa::App>,  // läuft als installierte Web-App (App-Modus)
+    tb: pwa::Titlebar,      // von der App gesetzte Titelleisten-Optionen
 }
 
 struct Browser {
@@ -318,12 +427,17 @@ struct Browser {
     active: u64,
     next_id: u64,
     start_html: String,
+    start_cfg: serde_json::Value, // Einstellungen der Startseite (profox-data/start.json)
+    ff: Option<firefox::FirefoxData>, // zuletzt importierte Firefox-Daten (Verlauf/beliebt)
+    ff_note: String,             // Hinweis des letzten Imports (Startseite zeigt ihn)
     downloads: Arc<Mutex<downloads::Downloads>>,
+    torrents: torrents::Torrents,
     last_dl_push: Option<Instant>,
     creds: Vec<credentials::Login>,
     cred_path: PathBuf,
     bm: bookmarks::Store,
     bm_path: PathBuf,
+    pwa: pwa::Store,         // installierte Web-Apps (profox-data/pwa.json)
     bm_undo: Option<Vec<bookmarks::Entry>>,
     history: Vec<(String, String)>,
     accent: String,
@@ -332,6 +446,8 @@ struct Browser {
     uspace: bool,            // User-Space-Panel offen -> Chrome-Webview deckt das ganze Fenster
     bar_menu: bool,          // Kontextmenü der Lesezeichenleiste offen -> Leiste expandiert
     uspace_view: Option<String>, // Sub-View, die nach dem Re-Render wieder geöffnet wird
+    cred_unlock: Option<Instant>, // letzte PIN-Bestätigung (gilt 5 Minuten)
+    cred_pending: Option<CredAction>, // Aktion, die auf die Entsperrung wartet
     suggest_sel: i32,
     suggest_geom: (f64, f64), // (left, width) der Adressleiste in CSS-px
     suggest_query: String,
@@ -599,6 +715,7 @@ fn build_tab(
     proxy: &EventLoopProxy<UserEvent>,
     downloads: &Arc<Mutex<downloads::Downloads>>,
     start_html: &str,
+    boot_js: &str,
 ) -> wry::Result<Tab> {
     let ipc_p = proxy.clone();
     let title_p = proxy.clone();
@@ -609,7 +726,10 @@ fn build_tab(
     let builder = WebViewBuilder::new_with_web_context(ctx)
         .with_background_color(bg_rgba)
         .with_default_context_menus(false)
-        .with_initialization_script(CONTENT_JS.replace("__BG__", bg_css))
+        .with_initialization_script(format!(
+            "{boot_js}\n{}",
+            CONTENT_JS.replace("__BG__", bg_css).replace("__TOAST_JS__", TOAST_JS)
+        ))
         .with_ipc_handler(move |req| {
             let _ = ipc_p.send_event(UserEvent::Content(id, req.body().clone()));
         })
@@ -630,7 +750,27 @@ fn build_tab(
         .with_browser_extensions_enabled(true);
     let webview = builder.with_html(start_html).build_as_child(window)?;
     downloads::attach(&webview, Arc::clone(downloads), proxy.clone());
-    Ok(Tab { id, webview, url: String::new(), title: "Neuer Tab".into(), is_start: false, internal: None, light: false, bg: String::new(), group: None })
+    attach_favicon(&webview, id, proxy.clone());
+    Ok(Tab { id, webview, url: String::new(), title: "Neuer Tab".into(), favicon: String::new(), is_start: false, internal: None, light: false, bg: String::new(), group: None, manifest: None, app: None, tb: pwa::Titlebar::default() })
+}
+
+/// Meldet das von WebView2 erkannte Seiten-Icon (auch `<link rel=icon>`, SVG, data:) an die Tab-Leiste.
+fn attach_favicon(webview: &WebView, id: u64, proxy: EventLoopProxy<UserEvent>) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_15;
+    use webview2_com::{FaviconChangedEventHandler, take_pwstr};
+    use windows_core::Interface;
+    // Ältere WebView2-Runtimes (vor 1.0.1518) kennen die Schnittstelle nicht -> Leiste fällt auf /favicon.ico zurück.
+    let Ok(core) = webview.webview().cast::<ICoreWebView2_15>() else { return };
+    let handler = FaviconChangedEventHandler::create(Box::new(move |sender, _| {
+        let mut pw = Default::default();
+        if let Some(s) = sender.and_then(|s| s.cast::<ICoreWebView2_15>().ok()) {
+            unsafe { s.FaviconUri(&mut pw)? };
+        }
+        let _ = proxy.send_event(UserEvent::Favicon(id, take_pwstr(pw)));
+        Ok(())
+    }));
+    let mut token = Default::default();
+    unsafe { core.add_FaviconChanged(&handler, &mut token) }.ok();
 }
 
 impl Browser {
@@ -646,15 +786,36 @@ impl Browser {
         // User Space/Kontextmenü offen: Chrome-Webview deckt das ganze Fenster, das Panel rendert darin.
         // Sonst: Leistenhöhe + transparente Schatten-Zone unten.
         let expanded = self.uspace || self.bar_menu;
-        let ch = if expanded { h } else { bar + (SHADOW_PAD * scale) as u32 };
+        // App-Modus: aktiver Tab ist eine installierte Web-App -> Leiste wird zur Titelleiste.
+        let app = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active)
+            .and_then(|t| t.app.as_ref().map(|a| (a.clone(), t.tb.clone())));
+        let overlay = app.as_ref().map(|(a, tb)| tb.overlay.unwrap_or(a.overlay())).unwrap_or(false);
+        let tb_h = app.as_ref().map(|(_, tb)| tb.height).unwrap_or(32.0);
+        let ch = if expanded {
+            h
+        } else if app.is_some() {
+            (tb_h * scale) as u32
+        } else {
+            bar + (SHADOW_PAD * scale) as u32
+        };
         let _ = self.chrome.set_bounds(Rect {
             position: Position::Physical(PhysicalPosition::new(0, 0)),
             size: Size::Physical(PhysicalSize::new(w, ch)),
         });
-        let _ = self.chrome.set_visible(expanded || !fullscreen || self.chrome_shown);
+        let _ = self.chrome.set_visible(expanded || !fullscreen || self.chrome_shown || app.is_some());
         // Im Fenstermodus beginnt der Inhalt unter der Leiste, damit Seitenkopf klickbar
         // bleibt; nur im Fullscreen läuft die Seite full-bleed hinter der Peek-Leiste.
-        let top = if fullscreen { 0 } else { bar };
+        // Im App-Modus mit eigenem Titlebar-Overlay ebenfalls ab y=0 (App zeichnet selbst).
+        let top = if fullscreen || (app.is_some() && overlay) {
+            0
+        } else if app.is_some() {
+            ch
+        } else {
+            bar
+        };
         let content_h = h.saturating_sub(top);
         for t in &self.tabs {
             let _ = t.webview.set_bounds(Rect {
@@ -666,6 +827,45 @@ impl Browser {
         // Content-Webviews werden nach der Chrome-Webview erzeugt und liegen im
         // Z-Order darüber -> Chrome-Leiste nach jedem Layout wieder nach oben.
         self.raise_chrome();
+        match &app {
+            Some((a, tb)) => {
+                let background = tb.background.clone().unwrap_or_else(|| {
+                    for c in [&a.theme_color, &a.background_color] {
+                        if !c.is_empty() {
+                            return c.clone();
+                        }
+                    }
+                    "#202020".to_string()
+                });
+                let data = serde_json::json!({
+                    "name": a.name,
+                    "icon": a.icon,
+                    "background": background,
+                    "color": tb.color.clone().unwrap_or_default(),
+                    "overlay": overlay,
+                    "height": tb.height,
+                });
+                let _ = self.chrome.evaluate_script(&format!("profox.setAppMode({data});"));
+                // Geometrie der Titelzone an die App: Window-Controls bleiben rechts.
+                let w_css = w as f64 / scale;
+                let geom = serde_json::json!({
+                    "x": 0,
+                    "y": 0,
+                    "width": (w_css - APP_CONTROLS_W).max(0.0),
+                    "height": tb.height,
+                    "visible": overlay,
+                    "color": tb.color.clone().unwrap_or_default(),
+                });
+                if let Some(t) = self.tabs.iter().find(|t| t.id == self.active) {
+                    let _ = t
+                        .webview
+                        .evaluate_script(&format!("window.__glasseaSetTitlebar && window.__glasseaSetTitlebar({geom});"));
+                }
+            }
+            None => {
+                let _ = self.chrome.evaluate_script("profox.setAppMode(null);");
+            }
+        }
     }
 
     fn push_tabs(&self) {
@@ -674,10 +874,11 @@ impl Browser {
             .iter()
             .map(|t| {
                 format!(
-                    "{{\"id\":{},\"title\":{},\"url\":{},\"light\":{},\"bg\":{},\"gid\":{}}}",
+                    "{{\"id\":{},\"title\":{},\"url\":{},\"icon\":{},\"light\":{},\"bg\":{},\"gid\":{}}}",
                     t.id,
                     js_str(&t.title),
                     js_str(&t.url),
+                    js_str(&t.favicon),
                     t.light,
                     js_str(&t.bg),
                     t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into())
@@ -723,7 +924,7 @@ impl Browser {
         self.next_id += 1;
         let tab = {
             let Self { window, ctx, proxy, downloads, .. } = self;
-            build_tab(window, ctx, id, proxy, downloads, &html)
+            build_tab(window, ctx, id, proxy, downloads, &html, "")
                 .ok()
                 .map(|mut t| {
                     t.is_start = is_start;
@@ -734,6 +935,10 @@ impl Browser {
                 })
         };
         if let Some(tab) = tab {
+            // Startseite: durchsichtige Webview über dem Mica-Hintergrund (siehe show_start).
+            if is_start {
+                let _ = tab.webview.set_background_color((0, 0, 0, 0));
+            }
             self.tabs.push(tab);
             self.active = id;
         }
@@ -743,10 +948,81 @@ impl Browser {
         self.focus_active();
     }
 
+    /// Installierte Web-App in einem App-Tab öffnen.
+    fn open_app(&mut self, id: &str) {
+        let Some(app) = self.pwa.get(id).cloned() else { return };
+        self.close_user_space();
+        let tab_id = self.next_id;
+        self.next_id += 1;
+        // Frühes Init-Script: navigator.windowControlsOverlay + CSS-Variablen stehen
+        // der App schon vor ihrem ersten Script zur Verfügung (echtes WCO liefert das auch).
+        let (w, _, scale) = self.size();
+        let geom = serde_json::json!({
+            "x": 0,
+            "y": 0,
+            "width": (w as f64 / scale - APP_CONTROLS_W).max(0.0),
+            "height": pwa::Titlebar::default().height,
+            "visible": app.overlay(),
+            "color": "",
+        });
+        let boot = format!("window.__glasseaBoot = {geom};");
+        let built = {
+            let Self { window, ctx, proxy, downloads, .. } = self;
+            build_tab(window, ctx, tab_id, proxy, downloads, "", &boot).ok()
+        };
+        let Some(mut tab) = built else { return };
+        tab.app = Some(app.clone());
+        tab.title = app.name.clone();
+        tab.url = app.start_url.clone();
+        let _ = tab.webview.load_url(&app.start_url);
+        self.tabs.push(tab);
+        self.active = tab_id;
+        self.layout();
+        self.raise_chrome();
+        self.push_tabs();
+        self.focus_active();
+    }
+
+    /// App-Modus des aktiven Tabs beenden – der Tab bleibt als normaler Browser-Tab.
+    fn exit_app(&mut self) {
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == self.active) {
+            t.app = None;
+            t.tb = pwa::Titlebar::default();
+        }
+        self.layout();
+        self.raise_chrome();
+        self.push_tabs();
+    }
+
+    /// Erkanntes Manifest als App installieren und die Apps-Ansicht zeigen.
+    /// Ohne Manifest wird ein Ersatz-Manifest aus Titel, URL, Favicon und Seitenfarbe gebaut.
+    fn install_pwa(&mut self, tab_id: u64) {
+        let Some((manifest, url, title, favicon, bg)) = self
+            .tabs
+            .iter()
+            .find(|t| t.id == tab_id)
+            .map(|t| (t.manifest.clone(), t.url.clone(), t.title.clone(), t.favicon.clone(), t.bg.clone()))
+        else {
+            return;
+        };
+        let Some(m) = manifest.or_else(|| pwa::Manifest::fallback(&url, &title, &favicon, &bg)) else {
+            return;
+        };
+        let app = pwa::App::from_manifest(&m);
+        let name = app.name.clone();
+        self.pwa.upsert(app);
+        self.pwa.save();
+        self.uspace_view = Some("apps".into());
+        self.show_user_space();
+        self.toast("success", "App installiert", &name);
+    }
+
     fn show_start(&mut self) {
         let id = self.active;
         let html = self.start_html.clone();
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            // Startseite liegt über dem Mica-Hintergrund: Webview durchsichtig, Seite halbtransparent.
+            let _ = t.webview.set_background_color((0, 0, 0, 0));
             // load_html statt document.write: Init-Scripts (Shortcuts + IPC) laufen neu.
             let _ = t.webview.load_html(&html);
             t.url = String::new();
@@ -816,9 +1092,19 @@ impl Browser {
         }
     }
 
-    fn push_bookmarks(&self) {
-        // Die obere Lesezeichenleiste ist entfallen – nur noch den Stern-Zustand aktualisieren.
+    fn push_bookmarks(&mut self) {
+        // Die obere Lesezeichenleiste ist entfallen – Stern-Zustand und Startseite aktualisieren.
         self.push_star();
+        self.rebuild_start();
+    }
+
+    /// Startseiten-HTML aus lokalem Lesezeichen-Store + Firefox-Daten neu bauen.
+    fn rebuild_start(&mut self) {
+        let mut flat = Vec::new();
+        flatten_bm(&self.bm.items, &mut flat);
+        let local: Vec<(String, String)> = flat.into_iter().map(|(t, u, _)| (t, u)).collect();
+        self.start_html =
+            firefox::start_page(&local, self.ff.as_ref(), &self.ff_note, &self.accent, &self.start_cfg);
     }
 
     /// Führt eine Lesezeichen-Änderung mit Undo-Snapshot aus.
@@ -860,7 +1146,8 @@ impl Browser {
     }
 
     fn push_downloads(&self) {
-        let active = self.downloads.lock().unwrap().active_count();
+        let active =
+            self.downloads.lock().unwrap().active_count() + self.torrents.active_count();
         let _ = self.chrome.evaluate_script(&format!("profox.setDownloads({active});"));
     }
 
@@ -879,11 +1166,42 @@ impl Browser {
         self.push_downloads();
     }
 
+    fn run_torrent_cmd(&mut self, msg: &str) {
+        let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
+        if cmd == "torsetproxy" {
+            self.torrents.set_proxy(arg);
+            return;
+        }
+        let Ok(id) = arg.parse::<u32>() else { return };
+        let cmd = match cmd {
+            "torpause" => "pause",
+            "torresume" => "resume",
+            "torcancel" => "cancel",
+            "toropen" => "open",
+            "torshow" => "show",
+            _ => return,
+        };
+        self.torrents.command(cmd, id);
+        self.push_downloads();
+    }
+
     fn handle_cc(&mut self, msg: &str, cf: &mut ControlFlow) {
         let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
         match cmd {
             "cc:newtab" => self.new_tab(),
             "cc:home" => self.show_start(),
+            "cc:appopen" => self.open_app(arg.trim()),
+            "cc:installcurrent" => self.install_pwa(self.active),
+            "cc:appremove" => {
+                let id = arg.trim();
+                let name = self.pwa.get(id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
+                if self.pwa.remove(id) {
+                    self.pwa.save();
+                    self.uspace_view = Some("apps".into());
+                    self.show_user_space();
+                    self.toast("info", "App entfernt", &name);
+                }
+            }
             "cc:navnewtab" => {
                 // Mittelklick auf Lesezeichen/Verlauf: im neuen Tab öffnen.
                 let u = arg.trim();
@@ -903,8 +1221,10 @@ impl Browser {
                 }
             }
             "cc:credfill" => {
-                if let Ok(i) = arg.parse() {
-                    self.fill_cred(i);
+                if let Ok(i) = arg.parse::<usize>() {
+                    if let Some(g) = self.cred_global_index(i) {
+                        self.cred_fill(g);
+                    }
                 }
             }
             "cc:credadd" => {
@@ -930,14 +1250,17 @@ impl Browser {
                 }
             }
             "cc:credreveal" => {
-                // Passwort nur auf Klick und nur an die Leisten-Webview schicken.
                 if let Ok(i) = arg.parse::<usize>() {
-                    if let Some(c) = self.creds.get(i) {
-                        let _ = self.chrome.evaluate_script(&format!(
-                            "profox.setCredPass({}, {});",
-                            i,
-                            js_str(&c.pass)
-                        ));
+                    if self.cred_gate(CredAction::Reveal(i)) {
+                        self.cred_reveal(i);
+                    }
+                }
+            }
+            "cc:credcopy" => {
+                if let Some(i) = arg.split_whitespace().next().and_then(|v| v.parse::<usize>().ok()) {
+                    let a = CredAction::Copy(i);
+                    if self.cred_gate(a.clone()) {
+                        self.run_cred_action(a);
                     }
                 }
             }
@@ -991,8 +1314,54 @@ impl Browser {
                 }
             }
             "cc:credpage" => {
-                let html = self.creds_page_html();
-                self.new_tab_html(html, false);
+                let a = CredAction::Page;
+                if self.cred_gate(a.clone()) {
+                    self.run_cred_action(a);
+                }
+            }
+            "cc:credopen" => {
+                // Rail-Klick "Passwörter": erst nach Windows-Login rendern.
+                let a = CredAction::OpenView;
+                if self.cred_gate(a.clone()) {
+                    self.run_cred_action(a);
+                }
+            }
+            "cc:credimport" => {
+                if let Ok(i) = arg.trim().parse::<usize>() {
+                    if let Some((_, root)) = credentials::chromium_roots().get(i) {
+                        let a = CredAction::Import(root.clone());
+                        if self.cred_gate(a.clone()) {
+                            self.run_cred_action(a);
+                        }
+                    }
+                }
+            }
+            "cc:credimportcsv" => {
+                if let Ok(text) = serde_json::from_str::<String>(arg) {
+                    let a = CredAction::Csv(text);
+                    if self.cred_gate(a.clone()) {
+                        self.run_cred_action(a);
+                    }
+                }
+            }
+            "cc:credupdate" => {
+                if let Ok(v) = serde_json::from_str::<serde_json::Value>(arg) {
+                    let done = v["i"].as_u64().map(|i| i as usize).and_then(|i| {
+                        let c = self.creds.get_mut(i)?;
+                        let origin = v["origin"].as_str().unwrap_or("");
+                        if !origin.is_empty() {
+                            c.origin = origin.to_string();
+                        }
+                        c.user = v["user"].as_str().unwrap_or("").to_string();
+                        if let Some(p) = v["pass"].as_str().filter(|p| !p.is_empty()) {
+                            c.pass = p.to_string();
+                        }
+                        Some(())
+                    });
+                    if done.is_some() {
+                        self.cred_after_change();
+                    }
+                }
             }
             "cc:openfolder" => {
                 let dir = data_dir().join("extensions");
@@ -1034,6 +1403,16 @@ impl Browser {
                 if let Some(snap) = self.bm_undo.take() {
                     self.bm.items = snap;
                     self.bm_changed();
+                }
+            }
+            _ if cmd.starts_with("cc:tor") => {
+                self.run_torrent_cmd(&msg[3..]);
+                // Offene View mit frischem Stand neu rendern.
+                if self.uspace {
+                    self.uspace_view = Some(
+                        if msg.starts_with("cc:torsetproxy") { "settings".into() } else { "downloads".into() },
+                    );
+                    self.show_user_space();
                 }
             }
             _ if cmd.starts_with("cc:dl") => {
@@ -1078,7 +1457,16 @@ impl Browser {
 
     fn active_load(&mut self, url: &str) {
         self.close_user_space();
+        if url.starts_with("magnet:") {
+            if self.torrents.add(url).is_some() {
+                self.uspace_view = Some("downloads".into());
+                self.show_user_space();
+            }
+            return;
+        }
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == self.active) {
+            // Normale Seiten brauchen eine deckende Fläche (Startseite war durchsichtig).
+            let _ = t.webview.set_background_color(page_bg().0);
             let _ = t.webview.load_url(url);
         }
     }
@@ -1329,15 +1717,20 @@ impl Browser {
         let users: Vec<String> = self.creds_for_active().iter().map(|c| c.user.clone()).collect();
         let downloads: serde_json::Value = serde_json::from_str(&self.downloads.lock().unwrap().json())
             .unwrap_or_else(|_| serde_json::json!([]));
+        let torrents: serde_json::Value = serde_json::from_str(&self.torrents.json())
+            .unwrap_or_else(|_| serde_json::json!([]));
         let history: Vec<&(String, String)> = self.history.iter().take(12).collect();
         let backup = self.cred_path.with_extension("dat.bak").exists();
         let view = self.uspace_view.take().unwrap_or_default();
         let data = serde_json::json!({
             "tabs": tabs,
             "downloads": downloads,
+            "torrents": torrents,
+            "torrentProxy": self.torrents.proxy(),
             "users": users,
             "bookmarks": &self.bm.items,
             "history": history,
+            "apps": &self.pwa.apps,
             "accent": self.accent,
             "user": std::env::var("USERNAME").unwrap_or_default(),
             "dataDir": data_dir().display().to_string(),
@@ -1349,6 +1742,12 @@ impl Browser {
                 .map(|c| serde_json::json!({"origin": c.origin, "user": c.user}))
                 .collect::<Vec<_>>(),
             "backup": backup,
+            // Importierbare Browser: id = Index in chromium_roots() zur Klick-Zeit.
+            "importBrowsers": credentials::chromium_roots()
+                .iter()
+                .enumerate()
+                .map(|(i, (name, _))| serde_json::json!({ "id": i, "label": name }))
+                .collect::<Vec<_>>(),
             "view": view,
             // Höhe der Leiste in CSS-px: das Panel beginnt darunter, die Leiste bleibt bedienbar.
             "barH": CHROME_H,
@@ -1372,12 +1771,24 @@ impl Browser {
     }
 
     fn show_creds(&mut self) {
+        if self.cred_gate(CredAction::Panel) {
+            self.show_creds_now();
+        }
+    }
+
+    fn show_creds_now(&mut self) {
         let users = self
             .creds_for_active()
             .iter()
             .map(|c| js_str(&c.user))
             .collect::<Vec<_>>()
             .join(",");
+        let host = self
+            .tabs
+            .iter()
+            .find(|t| t.id == self.active)
+            .and_then(|t| origin_of(&t.url).split("://").nth(1).map(str::to_string))
+            .unwrap_or_default();
         // Leiste kurz expandieren: das Popover liegt unterhalb der 76-px-Leiste und
         // würde sonst abgeschnitten. Schließen kollabiert über "uspaceclose".
         if !self.uspace {
@@ -1386,24 +1797,171 @@ impl Browser {
             self.raise_chrome();
         }
         // Panel lebt in der Chrome-Webview: die Seite sieht nur, dass ein Klick kam.
-        let _ = self.chrome.evaluate_script(&format!("profox.showCreds([{users}]);"));
+        let _ = self.chrome.evaluate_script(&format!(
+            "profox.showCreds([{users}], {});",
+            js_str(&host)
+        ));
+    }
+
+    /// PIN-Gate: true, wenn entsperrt; sonst PIN abfragen und die Aktion nach
+    /// erfolgreicher Eingabe ausführen (cred_unlocked).
+    fn cred_gate(&mut self, action: CredAction) -> bool {
+        const UNLOCK_SECS: u64 = 300;
+        if self.cred_unlock.map(|t| t.elapsed().as_secs() < UNLOCK_SECS).unwrap_or(false) {
+            return true;
+        }
+        if self.cred_pending.is_some() {
+            return false; // nur eine Abfrage gleichzeitig
+        }
+        self.cred_pending = Some(action);
+        self.show_pin_prompt();
+        false
+    }
+
+    fn pin_path(&self) -> PathBuf {
+        self.cred_path.with_file_name("pin.dat")
+    }
+
+    fn show_pin_prompt(&mut self) {
+        // Leiste expandieren: das PIN-Fenster rendert in der Chrome-Webview über der Seite.
+        if !self.uspace {
+            self.bar_menu = true;
+            self.layout();
+            self.raise_chrome();
+        }
+        let set = !credentials::pin_is_set(&self.pin_path());
+        let _ = self.chrome.focus();
+        let _ = self.chrome.evaluate_script(&format!("profox.showPinPrompt({set});"));
+    }
+
+    fn cred_unlocked(&mut self) {
+        self.cred_unlock = Some(Instant::now());
+        let _ = self.chrome.evaluate_script("profox.hidePinPrompt();");
+        if let Some(a) = self.cred_pending.take() {
+            self.run_cred_action(a);
+        }
+    }
+
+    fn cred_fill(&mut self, i: usize) {
+        if self.cred_gate(CredAction::Fill(i)) {
+            self.fill_cred(i);
+        }
+    }
+
+    /// Führt die Aktion aus, die auf die Entsperrung gewartet hat.
+    fn run_cred_action(&mut self, a: CredAction) {
+        match a {
+            CredAction::Panel => self.show_creds_now(),
+            CredAction::OpenView => {
+                self.uspace_view = Some("credentials".into());
+                self.show_user_space();
+            }
+            CredAction::Page => {
+                let html = self.creds_page_html();
+                self.new_tab_html(html, false);
+            }
+            CredAction::Fill(i) => self.fill_cred(i),
+            CredAction::Reveal(i) => self.cred_reveal(i),
+            CredAction::Copy(i) => {
+                // Passwort nur in die vertrauenswürdige Leisten-Webview geben, nie in die Seite.
+                if let Some(c) = self.creds.get(i) {
+                    let _ = self.chrome.evaluate_script(&format!("profox.copyText({});", js_str(&c.pass)));
+                }
+            }
+            CredAction::Import(root) => {
+                let r = credentials::import_chromium(&root);
+                self.cred_import_done(r);
+            }
+            CredAction::Csv(text) => {
+                let r = credentials::import_csv(&text);
+                self.cred_import_done(r);
+            }
+        }
+    }
+
+    fn cred_reveal(&mut self, i: usize) {
+        // Passwort nur auf Klick und nur an die Leisten-Webview schicken.
+        if let Some(c) = self.creds.get(i) {
+            let _ = self.chrome.evaluate_script(&format!(
+                "profox.setCredPass({}, {});",
+                i,
+                js_str(&c.pass)
+            ));
+        }
+    }
+
+    /// Nutzer-Meldungen: unten rechts im ganzen Fenster – im offenen User Space in der
+    /// Leiste, sonst direkt in der aktiven Seite (eigene Toast-Ebene).
+    fn toast(&mut self, kind: &str, title: &str, text: &str) {
+        let js = format!(
+            "window.__profoxToast({}, {}, {});",
+            js_str(kind), js_str(title), js_str(text)
+        );
+        if self.uspace {
+            let _ = self.chrome.evaluate_script(&js);
+        } else {
+            self.active_eval(&js);
+        }
+    }
+
+    fn cred_notice(&mut self, text: &str) {
+        self.toast("key", "Passwörter", text);
+    }
+
+    fn cred_after_change(&mut self) {
+        credentials::save_store(&self.cred_path, &self.creds);
+        self.uspace_view = Some("credentials".into());
+        self.show_user_space();
+    }
+
+    fn cred_import_done(&mut self, r: Result<Vec<credentials::Login>, String>) {
+        match r {
+            Ok(v) => {
+                let n = v.len();
+                credentials::merge(&mut self.creds, v);
+                self.cred_notice(&format!("{n} Passwörter übernommen"));
+                self.cred_after_change();
+            }
+            Err(e) => self.cred_notice(&e),
+        }
+    }
+
+    /// Globaler Store-Index des n-ten Logins für die aktive Origin.
+    /// Menü/Popover listen nur die passenden Einträge, adressieren aber den Store.
+    fn cred_global_index(&self, local: usize) -> Option<usize> {
+        let tab = self.tabs.iter().find(|t| t.id == self.active)?;
+        let origin = origin_of(&tab.url);
+        if origin.is_empty() {
+            return None;
+        }
+        self.creds
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| origin_of(&c.origin) == origin)
+            .nth(local)
+            .map(|(i, _)| i)
     }
 
     fn fill_cred(&self, i: usize) {
-        let Some(login) = self.creds_for_active().get(i).copied() else { return };
+        let Some(login) = self.creds.get(i) else { return };
         let (user, pass) = (js_str(&login.user), js_str(&login.pass));
         let js = format!(
             r#"
 (() => {{
   window.__profoxNoProbe = true; // kein erneutes Autofill-Angebot direkt nach dem Füllen
+  if (window.__profoxMenuCleanup) {{ window.__profoxMenuCleanup(); window.__profoxMenuCleanup = null; }}
+  document.getElementById('__profox_logins')?.remove();
   const set = (el, v) => {{
     const d = Object.getOwnPropertyDescriptor(el.constructor.prototype, 'value');
     (d && d.set ? d.set : (x => el.value = x)).call(el, v);
     el.dispatchEvent(new Event('input', {{ bubbles: true }}));
     el.dispatchEvent(new Event('change', {{ bubbles: true }}));
   }};
-  // Erstes sichtbares Passwortfeld, bevorzugt im selben Formular wie der Benutzername.
-  const pw = [...document.querySelectorAll('input[type=password]')].find((e) => e.getClientRects().length > 0);
+  // Feld, das das Autofill-Menü geöffnet hat; sonst erstes sichtbares Passwortfeld.
+  const cand = window.__profoxPwEl;
+  const pw = (cand && cand.isConnected && cand.getClientRects().length)
+    ? cand
+    : [...document.querySelectorAll('input[type=password]')].find((e) => e.getClientRects().length > 0);
   if (!pw) return;
   set(pw, {pass});
   const scope = pw.form || document;
@@ -1417,6 +1975,117 @@ impl Browser {
         if let Some(t) = self.tabs.iter().find(|t| t.id == self.active) {
             let _ = t.webview.evaluate_script(&js);
         }
+    }
+
+    /// Autofill-Menü direkt über/unter dem fokussierten Passwortfeld in der Seite.
+    /// Es zeigt nur Benutzernamen - Passwörter bleiben aus dem Seiten-DOM, bis
+    /// der Nutzer einen Eintrag wählt (dann füllt die Shell per fill_cred).
+    fn render_login_menu(&self) {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
+        let origin = origin_of(&tab.url);
+        if origin.is_empty() {
+            return;
+        }
+        let items = self
+            .creds
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| origin_of(&c.origin) == origin)
+            .map(|(i, c)| format!("{{\"i\":{i},\"u\":{}}}", js_str(&c.user)))
+            .collect::<Vec<_>>();
+        if items.is_empty() {
+            return;
+        }
+        let js = format!(
+            r#"
+(() => {{
+  const id = '__profox_logins';
+  if (window.__profoxMenuCleanup) {{ window.__profoxMenuCleanup(); window.__profoxMenuCleanup = null; }}
+  document.getElementById(id)?.remove();
+  const items = [{items}];
+  const field = window.__profoxPwEl;
+  if (!field || !field.isConnected) return;
+  const r = field.getBoundingClientRect();
+  const light = matchMedia('(prefers-color-scheme: light)').matches;
+  const C = light
+    ? {{ bg: 'rgba(249,249,249,.98)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.08)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.06)' }}
+    : {{ bg: 'rgba(32,31,39,.98)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.07)' }};
+  const ACCENT = {accent};
+  const width = Math.min(Math.max(r.width, 260), innerWidth - 16);
+  const box = document.createElement('div');
+  box.id = id;
+  Object.assign(box.style, {{ position: 'fixed', left: Math.max(8, Math.min(r.left, innerWidth - width - 8)) + 'px',
+    width: width + 'px', top: (r.bottom + 6) + 'px', zIndex: '2147483647', background: C.bg, color: C.fg,
+    border: '1px solid ' + C.stroke, borderRadius: '10px', boxShadow: '0 12px 32px rgba(0,0,0,.45)',
+    padding: '4px', backdropFilter: 'blur(24px) saturate(1.3)',
+    font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' }});
+  const head = document.createElement('div');
+  head.textContent = 'Gespeicherte Logins';
+  Object.assign(head.style, {{ padding: '5px 9px 6px', fontSize: '11px', color: C.sub,
+    textTransform: 'uppercase', letterSpacing: '.6px' }});
+  box.append(head);
+  const KEY = '<svg style="width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>';
+  const rows = [];
+  let sel = -1;
+  const paint = () => rows.forEach((row, i) => {{
+    row.style.background = i === sel ? C.hover : 'transparent';
+    row.style.boxShadow = i === sel ? 'inset 2px 0 0 ' + ACCENT : 'none';
+  }});
+  items.forEach((it) => {{
+    const row = document.createElement('div');
+    Object.assign(row.style, {{ display: 'flex', alignItems: 'center', gap: '9px', padding: '8px 9px',
+      borderRadius: '6px', cursor: 'default' }});
+    const key = document.createElement('span');
+    Object.assign(key.style, {{ display: 'grid', color: ACCENT, flex: 'none' }});
+    key.innerHTML = KEY;
+    const u = document.createElement('div');
+    u.textContent = it.u || '(ohne Benutzername)';
+    Object.assign(u.style, {{ flex: '1', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis' }});
+    const dots = document.createElement('div');
+    dots.textContent = '\u2022'.repeat(8);
+    dots.style.color = C.sub;
+    row.append(key, u, dots);
+    row.onmouseenter = () => {{ sel = rows.indexOf(row); paint(); }};
+    row.onmousedown = (e) => {{ e.preventDefault(); pick(it.i); }};
+    rows.push(row);
+    box.append(row);
+  }});
+  (document.body || document.documentElement).append(box);
+  // Über dem Feld öffnen, wenn dort Platz ist (wie gewünscht), sonst darunter.
+  const h = box.getBoundingClientRect().height;
+  box.style.top = (r.top > h + 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
+  const close = () => {{
+    if (window.__profoxMenuCleanup) {{ window.__profoxMenuCleanup(); window.__profoxMenuCleanup = null; }}
+    box.remove();
+  }};
+  const pick = (i) => {{ close(); window.ipc && window.ipc.postMessage('credlogin ' + i); }};
+  const onKey = (e) => {{
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {{
+      e.preventDefault(); e.stopPropagation();
+      sel = (sel + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+      paint(); rows[sel].scrollIntoView({{ block: 'nearest' }});
+    }} else if (e.key === 'Enter' && sel >= 0) {{
+      e.preventDefault(); e.stopPropagation(); pick(items[sel].i);
+    }} else if (e.key === 'Escape') {{
+      close();
+    }}
+  }};
+  const onDown = (e) => {{ if (!box.contains(e.target)) close(); }};
+  const onScroll = () => close();
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('mousedown', onDown, true);
+  document.addEventListener('scroll', onScroll, true);
+  window.__profoxMenuCleanup = () => {{
+    document.removeEventListener('keydown', onKey, true);
+    document.removeEventListener('mousedown', onDown, true);
+    document.removeEventListener('scroll', onScroll, true);
+  }};
+}})();
+"#,
+            items = items.join(","),
+            accent = js_str(&self.accent),
+        );
+        let _ = tab.webview.evaluate_script(&js);
     }
 
     fn handle_chrome(&mut self, msg: &str, cf: &mut ControlFlow) {
@@ -1456,7 +2125,9 @@ impl Browser {
                 } else {
                     let v = arg.trim();
                     if !v.is_empty() {
-                        let target = if v.contains("://") || v.starts_with("file:") {
+                        let target = if v.starts_with("magnet:") {
+                            v.to_string()
+                        } else if v.contains("://") || v.starts_with("file:") {
                             v.to_string()
                         } else if v.contains('.') && !v.contains(' ') {
                             format!("https://{v}")
@@ -1570,11 +2241,35 @@ impl Browser {
             }
             "uspacepeekend" => self.end_peek(),
             "credfill" => {
-                if let Ok(i) = arg.parse() {
-                    self.fill_cred(i);
+                if let Ok(i) = arg.parse::<usize>() {
+                    if let Some(g) = self.cred_global_index(i) {
+                        self.cred_fill(g);
+                    }
                 }
             }
             "credpanel" => self.show_creds(),
+            "pinset" => {
+                // Erst-Einrichtung: PIN aus der Leisten-Webview (dort doppelt bestätigt).
+                match credentials::pin_set(&self.pin_path(), arg.trim()) {
+                    Ok(()) => self.cred_unlocked(),
+                    Err(e) => self.cred_notice(&e),
+                }
+            }
+            "pincheck" => {
+                if credentials::pin_check(&self.pin_path(), arg.trim()) {
+                    self.cred_unlocked();
+                } else {
+                    let _ = self.chrome.evaluate_script("profox.pinError();");
+                }
+            }
+            "pincancel" => {
+                self.cred_pending = None;
+                let _ = self.chrome.evaluate_script("profox.hidePinPrompt();");
+                if !self.uspace && self.bar_menu {
+                    self.bar_menu = false;
+                    self.layout();
+                }
+            }
             "uspaceclose" => {
                 self.close_user_space();
                 if self.bar_menu {
@@ -1615,6 +2310,7 @@ impl Browser {
                 self.uspace_view = Some("bookmarks".into());
                 self.show_user_space();
             }
+            "appexit" => self.exit_app(),
             _ if cmd.starts_with("cc:") => self.handle_cc(msg, cf),
             _ => {}
         }
@@ -1623,6 +2319,22 @@ impl Browser {
     fn handle_content(&mut self, id: u64, msg: &str, cf: &mut ControlFlow) {
         match msg {
             "focusurl" => self.focus_url(),
+            _ if msg.starts_with("startcfg ") => {
+                // Einstellungen der Startseite (Wetter-Anbieter, Ort, News-Quellen, Suchverlauf).
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg["startcfg ".len()..]) else { return };
+                if !v.is_object() {
+                    return;
+                }
+                let old = format!("window.START_CFG = {};", firefox::cfg_json(&self.start_cfg));
+                let new = format!("window.START_CFG = {};", firefox::cfg_json(&v));
+                if old == new {
+                    return;
+                }
+                self.start_html = self.start_html.replace(&old, &new);
+                let path = data_dir().join("start.json");
+                let _ = std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap_or_default());
+                self.start_cfg = v;
+            }
             "commandcenter" => {
                 self.peek = false;
                 self.show_user_space();
@@ -1659,12 +2371,75 @@ impl Browser {
             "newtab" => self.new_tab(),
             "closetab" => self.close_tab(id, cf),
             "credpanel" => self.show_creds(),
-            "loginform" => {
-                // Autofill-Angebot: nur anzeigen, gefüllt wird per Klick in der Leiste.
-                if !self.creds_for_active().is_empty() {
-                    self.show_creds();
+            "loginform" => self.render_login_menu(),
+            _ if msg.starts_with("credlogin ") => {
+                // Auswahl aus dem Autofill-Menü - Entsperrung vor dem Füllen.
+                if let Ok(i) = msg["credlogin ".len()..].parse() {
+                    self.cred_fill(i);
                 }
             }
+            _ if msg.starts_with("pwamanifest ") => {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg["pwamanifest ".len()..]) else {
+                    return;
+                };
+                let Some(url) = v["url"].as_str() else { return };
+                let Some(m) = v.get("manifest") else { return };
+                if let Some(m) = pwa::Manifest::parse(url, &m.to_string()) {
+                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                        t.manifest = Some(m);
+                    }
+                }
+            }
+            "installpwa" => self.install_pwa(id),
+            _ if msg.starts_with("toast ") => {
+                // window.glassea.notify(...) aus der Seite: unten rechts als Toast zeigen.
+                let text: String = msg["toast ".len()..].chars().take(200).collect();
+                if !text.trim().is_empty() {
+                    self.toast("info", "", text.trim());
+                }
+            }
+            _ if msg.starts_with("apptitlebar ") => {
+                let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg["apptitlebar ".len()..]) else {
+                    return;
+                };
+                let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) else { return };
+                if let Some(h) = v["height"].as_f64() {
+                    t.tb.height = h.clamp(24.0, 96.0);
+                }
+                t.tb.background = v["background"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+                t.tb.color = v["color"].as_str().filter(|s| !s.is_empty()).map(str::to_string);
+                if let Some(o) = v["overlay"].as_bool() {
+                    t.tb.overlay = Some(o);
+                }
+                self.layout();
+            }
+            _ if msg.starts_with("appwin ") => match &msg["appwin ".len()..] {
+                "minimize" => self.window.set_minimized(true),
+                "maximize" => self.window.set_maximized(!self.window.is_maximized()),
+                "close" => self.close_tab(id, cf),
+                _ => {}
+            },
+            _ if msg.starts_with("apptitle ") => {
+                let title = msg["apptitle ".len()..].to_string();
+                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    t.title = title;
+                }
+                self.push_tabs();
+            }
+            _ if msg.starts_with("appopenurl ") => {
+                let url = msg["appopenurl ".len()..].trim();
+                // Nur echte Web-URLs - keine javascript:/data:-Injection aus der App.
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    let _ = self.proxy.send_event(UserEvent::NavigateNewTab(url.to_string()));
+                }
+            }
+            _ if msg.starts_with("appexternal ") => {
+                let url = msg["appexternal ".len()..].trim();
+                if url.starts_with("https://") || url.starts_with("http://") {
+                    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+                }
+            }
+            "appexit" => self.exit_app(),
             _ if msg.starts_with("pagebg ") => {
                 // "pagebg <0|1> rgb(r,g,b)": oberste Seitenfarbe + Helligkeit übernehmen.
                 let mut it = msg["pagebg ".len()..].splitn(2, ' ');
@@ -1711,8 +2486,12 @@ fn main() -> wry::Result<()> {
     // Windows-Akzentfarbe als Theme-Tint für Fenster und UI – der Browser gehört dem Nutzer.
     let accent = accent_color().unwrap_or_else(|| "#60cdff".into());
 
-    // Start-Panel lebt im Binary (with_html).
-    let mut start_html = firefox::start_page(None, "", &accent);
+    // Start-Panel lebt im Binary (with_html); Einstellungen der Startseite in profox-data/start.json.
+    let start_cfg: serde_json::Value = std::fs::read_to_string(data_dir().join("start.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let mut start_html = firefox::start_page(&[], None, "", &accent, &start_cfg);
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[allow(unused_mut)]
@@ -1753,7 +2532,7 @@ fn main() -> wry::Result<()> {
 
     // Chrome-Leiste (Tabs + Toolbar). Extensions werden nur hier einmal geladen (Profil-weit).
     let chrome_ipc = proxy.clone();
-    let chrome_html = CHROME_HTML.replace("__THEME__", THEME_CSS);
+    let chrome_html = CHROME_HTML.replace("__THEME__", THEME_CSS).replace("__TOAST_JS__", TOAST_JS);
     let chrome = WebViewBuilder::new_with_web_context(&mut ctx)
         .with_html(&chrome_html)
         .with_focused(true)
@@ -1772,11 +2551,16 @@ fn main() -> wry::Result<()> {
         .with_extensions_path(ext_dir)
         .build_as_child(&window)?;
 
-    let downloads = Arc::new(Mutex::new(downloads::Downloads::default()));
+    let downloads = Arc::new(Mutex::new(downloads::Downloads::load(dir.join("downloads.json"))));
+    let torrents = torrents::Torrents::new(&dir, proxy.clone());
     let bm_path = dir.join("bookmarks.json");
     let cred_path = dir.join("credentials.dat");
+    let pwa = pwa::Store::load(&dir.join("pwa.json"));
     let bm = bookmarks::Store::load(&bm_path).unwrap_or_default();
-    let first = build_tab(&window, &mut ctx, 1, &proxy, &downloads, &start_html)?;
+    let mut first = build_tab(&window, &mut ctx, 1, &proxy, &downloads, &start_html, "")?;
+    // Erster Tab zeigt die Startseite: is_start setzen (Reload/Home) und durchsichtige Webview über Mica.
+    first.is_start = true;
+    let _ = first.webview.set_background_color((0, 0, 0, 0));
 
     let mut browser = Browser {
         window,
@@ -1789,12 +2573,17 @@ fn main() -> wry::Result<()> {
         active: 1,
         next_id: 2,
         start_html: std::mem::take(&mut start_html),
+        start_cfg,
+        ff: None,
+        ff_note: String::new(),
         downloads,
+        torrents,
         last_dl_push: None,
         creds: vec![],
         cred_path: cred_path.clone(),
         bm,
         bm_path: bm_path.clone(),
+        pwa,
         bm_undo: None,
         history: vec![],
         accent,
@@ -1803,6 +2592,8 @@ fn main() -> wry::Result<()> {
         uspace: false,
         bar_menu: false,
         uspace_view: None,
+        cred_unlock: None,
+        cred_pending: None,
         suggest_sel: -1,
         suggest_geom: (140.0, 720.0),
         suggest_query: String::new(),
@@ -1878,17 +2669,36 @@ fn main() -> wry::Result<()> {
                     }
                     browser.push_tabs();
                 }
+                UserEvent::Favicon(id, uri) => {
+                    if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
+                        tab.favicon = uri;
+                    }
+                    browser.push_tabs();
+                }
                 UserEvent::Loaded(id, u) => {
+                    let active = browser.active;
+                    let mut app_reload = false;
                     if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
                         // Echte Navigation: Start-/Intern-Seiten-Zustand nicht mehr anwenden,
                         // sonst zeigt Reload wieder die Startseite.
                         if !u.is_empty() && u != "about:blank" {
+                            // Manifest der vorherigen Seite nicht auf die neue Seite übertragen.
+                            if tab.url != u {
+                                tab.manifest = None;
+                            }
                             tab.is_start = false;
                             tab.internal = None;
+                            // Seite ist keine Startseite mehr: deckende Fläche statt Mica-Durchsicht.
+                            let _ = tab.webview.set_background_color(page_bg().0);
                         }
                         tab.url = u;
+                        app_reload = tab.app.is_some() && tab.id == active;
                     }
                     browser.push_tabs();
+                    // Init-Script der App (Titelleisten-Bridge) läuft bei jeder Navigation neu.
+                    if app_reload {
+                        browser.layout();
+                    }
                 }
                 UserEvent::NavigateNewTab(u) => {
                     browser.close_user_space();
@@ -1911,6 +2721,13 @@ fn main() -> wry::Result<()> {
                         browser.push_downloads();
                     }
                 }
+                UserEvent::DownloadDone(name, state) => {
+                    if state == "done" {
+                        browser.toast("download", "Download fertig", &name);
+                    } else {
+                        browser.toast("error", "Download fehlgeschlagen", &name);
+                    }
+                }
                 UserEvent::CredBreach(i, count) => {
                     let _ = browser
                         .chrome
@@ -1921,11 +2738,15 @@ fn main() -> wry::Result<()> {
                     if let Some(bm) = bm {
                         browser.bm = bm;
                     }
+                    if !note.is_empty() {
+                        browser.toast("info", "Import", &note);
+                    }
                     if let Some(d) = &ff {
                         browser.history = d.history.clone();
                     }
+                    browser.ff = ff;
+                    browser.ff_note = note;
                     browser.push_bookmarks();
-                    browser.start_html = firefox::start_page(ff.as_ref(), &note, &browser.accent);
                     let html = browser.start_html.clone();
                     let ids: Vec<u64> = browser
                         .tabs
