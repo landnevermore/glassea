@@ -30,6 +30,19 @@
   /* Eine Leiste: Island-Tabs · Nav-Icons · Quick Actions */
   #tabrow { display: flex; align-items: center; height: 36px; padding: 4px 8px 0; gap: 4px; }
   #tabs { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; height: 32px; }
+  /* App-Modus: Leiste wird zur Titelleiste der installierten Web-App. */
+  #appident { display: none; align-items: center; gap: 8px; flex: 1; min-width: 0; padding-left: 4px; }
+  #appident img { width: 16px; height: 16px; border-radius: 4px; flex: none; }
+  #appident .an { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+  #appident .aexit { border: 0; background: none; color: var(--muted); width: 24px; height: 24px;
+    border-radius: 6px; cursor: pointer; display: grid; place-items: center; flex: none; }
+  #appident .aexit:hover { background: var(--layer); color: var(--text); }
+  :root.appmode #appident { display: flex; }
+  :root.appmode.overlay #appident { display: none; }
+  :root.appmode #tabs, :root.appmode #searchrow { display: none; }
+  :root.appmode #tabrow { padding: 0 6px 0 10px; }
+  :root.appmode #tabrow .wbtn, :root.appmode #tabrow .btn { color: var(--app-fg, var(--muted)); }
+  :root.appmode #closewin:hover { color: #fff; }
   /* Zweite Zeile: Suchleiste */
   #searchrow { display: flex; align-items: center; height: 40px; padding: 0 10px; gap: 8px; }
 
@@ -172,8 +185,14 @@
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
 </svg>
 <div id="tabrow">
+  <div id="appident">
+    <img id="appicon" alt="">
+    <span class="an" id="appname"></span>
+    <button class="aexit" id="appexit" title="Im Browser öffnen"><svg class="icon"><use href="#i-external"/></svg></button>
+  </div>
   <div id="tabs">
     <button id="newtab" title="Neuer Tab (Ctrl+T)"><svg class="icon"><use href="#i-plus"/></svg></button>
   </div>
@@ -199,6 +218,7 @@
     <button id="star" title="Seite als Lesezeichen"><svg class="icon"><use href="#i-star"/></svg></button>
   </div>
 </div>
+<script>__TOAST_JS__</script>
 <script>
   let tabs = [], active = 0, groups = [];
   let barH = 76; // Höhe der sichtbaren Leiste in CSS-px (kommt mit setTabs)
@@ -293,9 +313,11 @@
       const title = t.title || 'Neuer Tab';
       let host = '';
       try { host = new URL(t.url).hostname; } catch (e) {}
-      if (host) {
+      // Echtes Icon von WebView2 zuerst, sonst klassisch /favicon.ico raten.
+      const iconSrc = t.icon || (host ? 'https://' + host + '/favicon.ico' : '');
+      if (iconSrc) {
         const img = document.createElement('img');
-        img.src = 'https://' + host + '/favicon.ico';
+        img.src = iconSrc;
         img.onerror = () => {
           img.remove();
           fav.style.background = `hsl(${hue(title)} 80% 68%)`;
@@ -456,10 +478,52 @@
       const t = tabs.find((t) => t.id === active);
       if (t) setUrl(t.url);
       // Leiste setzt die oberste Seitenfarbe fort; bei hellen Seiten dunkle Schrift.
-      if (t && t.bg) {
+      // Im App-Modus gehört die Farbe der App-Titelleiste, nicht der Seite.
+      if (t && t.bg && !document.documentElement.classList.contains('appmode')) {
         applyBarBg(t.bg);
         document.documentElement.classList.toggle('light', !!t.light);
       }
+    },
+    setAppMode(app) {
+      const root = document.documentElement;
+      const row = document.getElementById('tabrow');
+      if (!app) {
+        root.classList.remove('appmode');
+        root.classList.remove('overlay');
+        row.style.height = '';
+        root.style.removeProperty('--app-fg');
+        const t = tabs.find((t) => t.id === active);
+        if (t && t.bg) { applyBarBg(t.bg); root.classList.toggle('light', !!t.light); }
+        else applyBarBg(null);
+        return;
+      }
+      root.classList.add('appmode');
+      root.classList.toggle('overlay', !!app.overlay);
+      row.style.height = (app.height || 32) + 'px';
+      document.getElementById('appname').textContent = app.name || '';
+      const ic = document.getElementById('appicon');
+      ic.onerror = () => { ic.style.display = 'none'; };
+      if (app.icon) { ic.src = app.icon; ic.style.display = 'block'; } else { ic.style.display = 'none'; }
+      const bg = app.background || '';
+      // Overlay: die App zeichnet unter der Leiste -> Leiste transparent halten.
+      if (app.overlay || !bg) applyBarBg(null); else applyBarBg(bg);
+      root.style.setProperty('--app-fg', app.color || '');
+      // Helle Titelleiste -> dunkle Icons/Schrift.
+      const lum = (c) => {
+        let r = 32, g = 32, b = 32;
+        const h = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c || '');
+        const rgb = /^rgba?\(([^)]+)\)/.exec(c || '');
+        if (h) {
+          let v = h[1];
+          if (v.length === 3) v = v.split('').map((x) => x + x).join('');
+          r = parseInt(v.slice(0, 2), 16); g = parseInt(v.slice(2, 4), 16); b = parseInt(v.slice(4, 6), 16);
+        } else if (rgb) {
+          const p = rgb[1].split(',').map(Number);
+          r = p[0] || 0; g = p[1] || 0; b = p[2] || 0;
+        }
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      root.classList.toggle('light', !app.overlay && lum(bg) > 150);
     },
     setDownloads(n) {
       const b = $('#dlbadge');
@@ -497,20 +561,21 @@
     const EASE = 'cubic-bezier(.2,0,0,1)';
     const post = (m) => send(m);
     const tabs = data.tabs || [], downloads = data.downloads || [], users = data.users || [],
-      bookmarks = data.bookmarks || [], history = data.history || [];
+      bookmarks = data.bookmarks || [], history = data.history || [], apps = data.apps || [],
+      torrents = data.torrents || [], torrentProxy = data.torrentProxy || '';
     const fmt = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024))); return (b / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
+    const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s'; };
     const mk = (tag, css, text) => { const e = document.createElement(tag); Object.assign(e.style, css); if (text != null) e.textContent = text; return e; };
     const FONT = '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
 
     const back = mk('div', { position: 'fixed', top: ((data.barH || 76)) + 'px', left: '0', right: '0', bottom: '0',
       zIndex: '2147483647', background: 'rgba(0,0,0,.45)',
-      display: 'flex', alignItems: 'flex-start', justifyContent: 'center', font: '14px ' + FONT,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', font: '14px ' + FONT,
       opacity: '0', transition: REDUCE ? 'none' : 'opacity .18s ' + EASE });
     back.id = '__profox_cc';
     back.onclick = (e) => { if (e.target === back) closeUspace(); };
 
-    const card = mk('div', { width: 'min(1120px, 94vw)', height: 'min(720px, calc(100vh - 180px))',
-      marginTop: '28px',
+    const card = mk('div', { width: 'min(1300px, 96vw)', height: 'min(840px, calc(100vh - 120px))',
       display: 'flex', gap: '10px', padding: '12px', borderRadius: '16px', position: 'relative',
       background: C.bg, color: C.fg, border: '1px solid ' + C.stroke,
       boxShadow: '0 32px 80px rgba(0,0,0,.55)', overflow: 'hidden',
@@ -624,12 +689,64 @@
         [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]);
       vRow('Vollbild', 'F11',
         [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]);
+      // Torrent-Schutz: SOCKS5-Proxy für Peer-Verbindungen (DHT wird dann abgeschaltet).
+      const pBox = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
+        borderRadius: '12px', background: C.btn });
+      pBox.append(mk('div', { fontWeight: '600' }, 'SOCKS5-Proxy für Torrents'));
+      const pIn = vInput(pBox, 'socks5://host:port oder socks5h://user:pass@host:port');
+      pIn.value = torrentProxy || '';
+      pBox.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px' },
+        'Peer-Verbindungen laufen über den Proxy, DHT wird dabei abgeschaltet. Gilt ab dem nächsten Start. Für echten Schutz zusätzlich ein systemweites VPN (WireGuard) nutzen.'));
+      const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end' });
+      pRow.append(vBtn('Speichern', () => post('cc:torsetproxy ' + pIn.value.trim())));
+      pBox.append(pRow);
+      viewPane.append(pBox);
     });
     const openProfile = () => openView('Profil', () => {
       vRow('Windows-Benutzer', data.user || 'Unbekannt', []);
       vRow('Datenverzeichnis', data.dataDir, []);
-      vRow('Version', 'Glassea ' + (data.version || ''), []);
+      // Easter Egg: 5 Klicks auf die Version öffnen das Entwickler-Panel.
+      const ver = vRow('Version', 'Glassea ' + (data.version || ''), []);
+      let clicks = 0, last = 0;
+      ver.onclick = () => {
+        const now = Date.now();
+        clicks = now - last < 1500 ? clicks + 1 : 1;
+        last = now;
+        if (clicks >= 5) { clicks = 0; openDev(); }
+      };
       vRow('Aussprache', '[GLASS SEA] · /ˈɡlæs siː/', []);
+    });
+    // Verstecktes Admin-/Dev-Panel: alles einmal durchtesten.
+    const openDev = () => openView('Entwickler', () => {
+      const group = (t) => viewPane.append(mk('div', { margin: '14px 0 6px', fontSize: '12px', color: C.sub,
+        textTransform: 'uppercase', letterSpacing: '.6px' }, t));
+      const row = (...btns) => {
+        const r = mk('div', { display: 'flex', gap: '8px', flexWrap: 'wrap' });
+        r.append(...btns);
+        viewPane.append(r);
+      };
+      group('Toasts');
+      row(...[['info', 'Info'], ['success', 'Erfolg'], ['error', 'Fehler'], ['download', 'Download'], ['key', 'Passwort']]
+        .map(([k, l]) => vBtn(l, () => window.profox.toast(k, 'Test: ' + l,
+          'Test-Toast um ' + new Date().toLocaleTimeString('de-DE')))));
+      group('Panels');
+      row(...[['Lesezeichen', openBookmarks], ['Apps', openApps], ['Passwörter', openCredentials],
+        ['Downloads', openDownloads], ['Extensions', openExtensions], ['Widgets', openWidgets],
+        ['Verlauf', openHistory], ['Module', openModules]]
+        .map(([l, fn]) => vBtn(l, fn)));
+      group('Lokale Daten zurücksetzen');
+      row(...[['Widgets', W_KEY], ['KI-Adresse', AI_KEY], ['Notiz', 'profox.note'], ['Module', MOD_KEY]]
+        .map(([l, k]) => vBtn(l, () => {
+          localStorage.removeItem(k);
+          pendingView = 'dev';
+          window.profox.showUserSpace(lastData);
+        })));
+      group('Info');
+      const info = mk('div', { font: '12px ' + FONT, color: C.sub, lineHeight: '1.7', padding: '2px 4px' });
+      info.textContent = 'Version ' + (data.version || '?') + ' · Daten ' + data.dataDir +
+        ' · Tabs ' + tabs.length + ' · Verlauf ' + history.length + ' · Downloads ' + downloads.length +
+        ' · Sichtbare Widgets: ' + widgetOrder().filter((id) => !widgetOff(id)).join(', ');
+      viewPane.append(info);
     });
     const openModules = () => openView('Module', () => {
       for (const m of MODULES) {
@@ -650,6 +767,47 @@
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
     });
+    const openApps = () => openView('Apps', () => {
+      const cur = tabs.find((t) => t.active) || {};
+      // Jede Seite ist installierbar, nicht nur solche mit Manifest.
+      vRow(cur.title || 'Aktuelle Seite', cur.url || '',
+        [vBtn('Als App installieren', () => post('cc:installcurrent'))]);
+      if (!apps.length) vRow('Keine installierten Apps', 'Rechtsklick auf einer Seite -> "Als App installieren"', []);
+      apps.forEach((a) => vRow(a.name || a.start_url, a.start_url,
+        [vBtn('Öffnen', () => { closeUspace(); post('cc:appopen ' + a.id); }),
+         vBtn('Entfernen', () => post('cc:appremove ' + a.id))]));
+    });
+    const openWidgets = () => openView('Widgets', () => {
+      const order = widgetOrder();
+      order.forEach((id, i) => {
+        const w = WIDGETS.find((x) => x.id === id);
+        const acts = [];
+        if (i > 0) acts.push(vBtn('↑', () => { widgetMove(id, -1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); }));
+        if (i < order.length - 1) acts.push(vBtn('↓', () => { widgetMove(id, 1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); }));
+        acts.push(vBtn(widgetOff(id) ? 'Einblenden' : 'Ausblenden', () => {
+          widgetToggle(id);
+          // Panel lokal neu aufbauen und Widgets-View wieder öffnen.
+          pendingView = 'widgets';
+          window.profox.showUserSpace(lastData);
+        }));
+        vRow(w.label, widgetOff(id) ? 'Ausgeblendet' : 'Sichtbar', acts);
+      });
+      const box = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
+        borderRadius: '12px', background: C.btn });
+      box.append(mk('div', { fontWeight: '600' }, 'KI-Adresse'));
+      const inp = vInput(box, 'https://…?q=');
+      inp.value = aiUrl();
+      box.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px' },
+        'Der eingegebene Text wird als Query-Parameter angehängt, z. B. https://chatgpt.com/?q= oder https://duckduckgo.com/?q='));
+      const row = mk('div', { display: 'flex', justifyContent: 'flex-end' });
+      row.append(vBtn('Speichern', () => {
+        localStorage.setItem(AI_KEY, inp.value.trim() || AI_DEFAULT);
+        pendingView = 'widgets';
+        window.profox.showUserSpace(lastData);
+      }));
+      box.append(row);
+      viewPane.append(box);
+    });
     const vInput = (parent, ph, type) => {
       const i = mk('input', { width: '100%', boxSizing: 'border-box', padding: '10px 14px', margin: '6px 0',
         border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, color: C.fg,
@@ -664,24 +822,94 @@
     };
     const openCredentials = () => openView('Passwörter', (head) => {
       head.append(mk('div', { flex: '1' }));
-      // Aktionen oben rechts als Glas-Icons statt Formular am Listenende.
-      const form = mk('div', { display: 'none', padding: '2px 2px 8px' });
-      const fOrigin = vInput(form, 'Origin, z. B. https://example.com');
-      const fUser = vInput(form, 'Benutzername');
-      const fPass = vInput(form, 'Passwort', 'password');
-      const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', paddingTop: '2px' });
-      addRow.append(vBtn('Hinzufügen', () => {
+      // Formular als Karte - gleiche Optik für Anlegen und Bearbeiten.
+      const form = mk('div', { display: 'none', padding: '14px 16px', margin: '2px 0 10px',
+        border: '1px solid ' + C.stroke, borderRadius: '14px',
+        background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)' });
+      const formHead = mk('div', { display: 'flex', alignItems: 'center', gap: '10px' });
+      const formTitle = mk('div', { flex: '1', fontSize: '14px', fontWeight: '600' }, 'Neuer Login');
+      formHead.append(formTitle);
+      form.append(formHead);
+      const field = (parent, label, ph, type) => {
+        const wrap = mk('div', { display: 'flex', flexDirection: 'column', gap: '4px',
+          margin: '10px 0 0', position: 'relative' });
+        wrap.append(mk('div', { fontSize: '11px', color: C.sub, textTransform: 'uppercase',
+          letterSpacing: '.5px' }, label));
+        parent.append(wrap);
+        const i = vInput(wrap, ph, type);
+        i.style.margin = '0';
+        return i;
+      };
+      const fOrigin = field(form, 'Origin', 'example.com oder https://example.com');
+      const cols = mk('div', { display: 'flex', gap: '10px' });
+      form.append(cols);
+      const colUser = mk('div', { flex: '1', minWidth: '0' });
+      const colPass = mk('div', { flex: '1', minWidth: '0' });
+      cols.append(colUser, colPass);
+      const fUser = field(colUser, 'Benutzername', 'Benutzername');
+      const fPass = field(colPass, 'Passwort', 'Passwort', 'password');
+      fPass.style.paddingRight = '40px';
+      // Auge zum Einblenden beim Tippen.
+      const eye = mk('button', { position: 'absolute', right: '8px', bottom: '7px', width: '26px',
+        height: '26px', display: 'grid', placeItems: 'center', border: '0', background: 'none',
+        color: C.sub, cursor: 'pointer', borderRadius: '6px' });
+      eye.innerHTML = ICON('eye', 14);
+      eye.onclick = () => { fPass.type = fPass.type === 'password' ? 'text' : 'password'; };
+      fPass.parentElement.append(eye);
+      // "example.com" -> vollständige Origin.
+      fOrigin.addEventListener('blur', () => {
+        const v = fOrigin.value.trim();
+        if (v && !v.includes('://')) fOrigin.value = 'https://' + v;
+      });
+      let editIndex = -1; // >= 0: Formular bearbeitet diesen Eintrag
+      const resetForm = () => {
+        editIndex = -1;
+        form.style.display = 'none';
+        formTitle.textContent = 'Neuer Login';
+        addBtn.textContent = 'Hinzufügen';
+        fPass.placeholder = 'Passwort';
+        fPass.type = 'password';
+        fOrigin.value = fUser.value = fPass.value = '';
+      };
+      const submit = () => {
         const origin = fOrigin.value.trim(), user = fUser.value, pass = fPass.value;
+        if (editIndex >= 0) {
+          if (!origin) { fOrigin.focus(); return; }
+          post('cc:credupdate ' + JSON.stringify({ i: editIndex, origin, user, pass }));
+          resetForm();
+          return;
+        }
         if (!origin || !pass) { (origin ? fPass : fOrigin).focus(); return; }
         post('cc:credadd ' + JSON.stringify({ origin, user, pass }));
-      }));
+      };
+      const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' });
+      const cancelBtn = vBtn('Abbrechen', () => resetForm());
+      const addBtn = mk('button', { border: '0', background: ACCENT, color: '#000', borderRadius: '10px',
+        padding: '9px 16px', font: 'inherit', fontWeight: '600', cursor: 'pointer', flex: 'none',
+        transition: REDUCE ? 'none' : 'filter .12s ' + EASE });
+      addBtn.textContent = 'Hinzufügen';
+      addBtn.onclick = submit;
+      addBtn.onmouseenter = () => addBtn.style.filter = 'brightness(1.1)';
+      addBtn.onmouseleave = () => addBtn.style.filter = 'none';
+      viewFocus.push(addBtn);
+      addRow.append(cancelBtn, addBtn);
       form.append(addRow);
-      vIconBtn(head, 'plus', 'Neuer Login', () => {
+      [fOrigin, fUser, fPass].forEach((i) => i.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); submit(); }
+        if (e.key === 'Escape') resetForm();
+      }));
+      const openForm = () => {
         form.style.display = 'block';
         form.scrollIntoView({ block: 'nearest' });
+      };
+      vIconBtn(head, 'plus', 'Neuer Login', () => {
+        resetForm();
+        openForm();
         fOrigin.focus();
       });
       vIconBtn(head, 'download', data.backup ? 'Backup erneut erstellen' : 'Backup erstellen', () => post('cc:credbackup'));
+      vIconBtn(head, 'paste', 'Passwörter importieren', () => openCredImport());
       viewPane.append(form);
       const credSearch = mk('input', { width: '100%', boxSizing: 'border-box', margin: '2px 0 10px', padding: '10px 14px',
         border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, color: C.fg,
@@ -689,7 +917,7 @@
       credSearch.placeholder = 'Logins filtern…';
       credSearch.onfocus = () => credSearch.style.borderColor = ACCENT;
       credSearch.onblur = () => credSearch.style.borderColor = C.stroke;
-      const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '8px' });
+      const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px' });
       viewPane.append(credSearch, grid);
       const credCard = (cred, i) => {
         const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px',
@@ -715,47 +943,85 @@
           img.onerror = () => img.remove();
           img.src = 'https://' + host + '/favicon.ico';
         }
-        top.append(dot, mk('div', { flex: '1' }));
-        const ib = (icon, tip, fn) => {
-          const b = mk('button', { width: '32px', height: '32px', display: 'grid', placeItems: 'center',
-            border: '0', background: 'none', color: C.fg, borderRadius: '8px', cursor: 'pointer', flex: 'none' });
-          b.title = tip;
-          b.innerHTML = ICON(icon, 16);
-          b.onclick = (ev) => { ev.stopPropagation(); fn(); };
-          b.onmouseenter = () => b.style.background = C.hover;
-          b.onmouseleave = () => b.style.background = 'none';
-          viewFocus.push(b);
-          top.append(b);
-          return b;
-        };
-        const mid = mk('div', { minWidth: '0' });
+        // Text direkt neben dem Favicon, Aktionen darunter als runde Icon-Buttons.
+        const mid = mk('div', { minWidth: '0', flex: '1' });
         mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           fontWeight: '600' }, cred.origin || '(ohne Origin)'));
         mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px', overflow: 'hidden',
           textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, cred.user || '(ohne Benutzername)'));
-        const pwLine = mk('div', { color: C.sub, fontSize: '12px', marginTop: '4px',
+        top.append(dot, mid);
+
+        const pwLine = mk('div', { color: C.sub, fontSize: '12px',
           fontFamily: 'Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis',
           whiteSpace: 'nowrap' }, credPasses[i] != null ? credPasses[i] : '••••••••');
         if (credPasses[i] != null) credNodes[i] = pwLine;
-        mid.append(pwLine);
-        const badge = mk('div', { fontSize: '11px', marginTop: '4px',
+        const badge = mk('div', { fontSize: '11px',
           display: credBreach[i] != null ? 'block' : 'none' },
           credBreach[i] > 0 ? 'In ' + credBreach[i] + ' Datenlecks gefunden' : 'Kein Leak bekannt');
         badge.className = 'breach';
         if (credBreach[i] != null) badge.style.color = credBreach[i] > 0 ? '#ff8787' : '#69db7c';
-        mid.append(badge);
-        ib('shield', 'Auf Datenleck prüfen (nur Hash-Prefix geht raus)', () => post('cc:credcheck ' + i));
-        ib('eye', 'Passwort anzeigen/verbergen', () => {
-          if (credPasses[i] != null) {
-            credPasses[i] = null;
-            pwLine.textContent = '••••••••';
-            return;
-          }
-          credNodes[i] = pwLine;
-          post('cc:credreveal ' + i);
-        });
-        ib('x', 'Löschen', () => post('cc:creddelete ' + i));
-        c.append(top, mid);
+
+        const actions = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: 'auto' });
+        const ibtn = (icon, tip, fn, danger) => {
+          const b = mk('button', { width: '32px', height: '30px', display: 'grid', placeItems: 'center',
+            border: '0', background: 'transparent',
+            color: danger ? '#ff8787' : C.fg, cursor: 'pointer', flex: 'none',
+            transition: REDUCE ? 'none' : 'background .12s ' + EASE });
+          b.title = tip;
+          b.innerHTML = ICON(icon, 14);
+          b.onclick = (ev) => { ev.stopPropagation(); fn(b); };
+          b.onmouseenter = () => b.style.background = C.hover;
+          b.onmouseleave = () => b.style.background = 'transparent';
+          viewFocus.push(b);
+          return b;
+        };
+        // Zusammengehörige Aktionen als eine Pill-Gruppe mit Trennlinien.
+        const group = (...btns) => {
+          const g = mk('div', { display: 'inline-flex', alignItems: 'center', borderRadius: '999px',
+            border: '1px solid ' + C.stroke, background: C.btn, overflow: 'hidden', flex: 'none' });
+          btns.forEach((b, idx) => {
+            if (idx) b.style.borderLeft = '1px solid ' + C.stroke;
+            g.append(b);
+          });
+          actions.append(g);
+          return g;
+        };
+        group(
+          ibtn('user', 'Benutzername kopieren', () => window.profox.copyText(cred.user || '')),
+          // Passwort-Kopie läuft über die Shell: das Passwort bleibt aus dem Seiten-DOM.
+          ibtn('key', 'Passwort kopieren', () => post('cc:credcopy ' + i + ' pass')),
+        );
+        let shown = credPasses[i] != null;
+        group(
+          ibtn('eye', 'Passwort anzeigen/verbergen', () => {
+            if (shown) {
+              shown = false;
+              credPasses[i] = null;
+              pwLine.textContent = '••••••••';
+              return;
+            }
+            shown = true;
+            credNodes[i] = pwLine;
+            post('cc:credreveal ' + i);
+          }),
+          ibtn('shield', 'Auf Datenleck prüfen', () => post('cc:credcheck ' + i)),
+        );
+        group(
+          ibtn('pencil', 'Bearbeiten', () => {
+            editIndex = i;
+            formTitle.textContent = 'Login bearbeiten';
+            fOrigin.value = cred.origin || '';
+            fUser.value = cred.user || '';
+            fPass.value = '';
+            fPass.type = 'password';
+            fPass.placeholder = 'Neues Passwort (leer = unverändert)';
+            addBtn.textContent = 'Speichern';
+            openForm();
+            fUser.focus();
+          }),
+          ibtn('x', 'Löschen', () => post('cc:creddelete ' + i), true),
+        );
+        c.append(top, pwLine, badge, actions);
         grid.append(c);
       };
       const drawCreds = () => {
@@ -776,6 +1042,45 @@
       const link = mk('div', { marginTop: '10px' });
       grid.after(link);
       link.append(vBtn('Login-Manager als Seite öffnen', () => { closeUspace(); post('cc:credpage'); }));
+    });
+
+    const openCredImport = () => openView('Importieren', () => {
+      const browsers = data.importBrowsers || [];
+      if (!browsers.length) {
+        vRow('Kein Browser gefunden', 'Chrome, Edge, Brave, Opera, Vivaldi oder Chromium installieren', []);
+      }
+      browsers.forEach((b) => vRow(b.label, 'Gespeicherte Passwörter übernehmen',
+        [vBtn('Importieren', () => post('cc:credimport ' + b.id))]));
+      const box = mk('div', { margin: '8px 0', padding: '14px 16px', border: '1px solid ' + C.stroke,
+        borderRadius: '12px', background: C.btn });
+      box.append(mk('div', { fontWeight: '600' }, 'CSV-Import'));
+      box.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px' },
+        'Export aus Chrome/Edge/Brave, Bitwarden, 1Password, KeePass … – Datei wählen oder Inhalt einfügen.'));
+      const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '110px', marginTop: '10px',
+        padding: '10px 12px', border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.bg,
+        color: C.fg, font: '12px Consolas, monospace', outline: 'none', resize: 'vertical' });
+      ta.placeholder = 'CSV hier einfügen…';
+      ta.onfocus = () => ta.style.borderColor = ACCENT;
+      ta.onblur = () => ta.style.borderColor = C.stroke;
+      const file = document.createElement('input');
+      file.type = 'file';
+      file.accept = '.csv,text/csv,text/plain';
+      file.style.color = C.sub;
+      file.onchange = () => {
+        const f = file.files && file.files[0];
+        if (!f) return;
+        const rd = new FileReader();
+        rd.onload = () => { ta.value = String(rd.result || ''); };
+        rd.readAsText(f);
+      };
+      const row = mk('div', { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' });
+      row.append(file, mk('div', { flex: '1' }), vBtn('CSV importieren', () => {
+        if (!ta.value.trim()) { ta.focus(); return; }
+        post('cc:credimportcsv ' + JSON.stringify(ta.value));
+      }));
+      box.append(ta, row);
+      viewPane.append(box);
+      viewFocus.push(ta);
     });
 
     const railItem = (icon, label, target) => {
@@ -1116,12 +1421,35 @@
 
     const openDownloads = () => openView('Downloads', () => {
       const active = downloads.filter((d) => d.state === 'progress');
-      const done = downloads.filter((d) => d.state !== 'progress');
+      const done = downloads.filter((d) => d.state === 'done');
+      const failed = downloads.filter((d) => d.state === 'failed');
       const group = (t) => viewPane.append(mk('div', { margin: '16px 0 4px', fontSize: '12px', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       if (!downloads.length) {
         vRow('Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.', []);
         return;
+      }
+      // Stats aus den Feldern, die der Download-Manager ohnehin liefert – nichts extra gespeichert.
+      const loaded = downloads.reduce((n, d) => n + (d.received || 0), 0);
+      const last = done[done.length - 1];
+      const strip = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
+        gap: '8px', margin: '4px 0 10px' });
+      const stat = (label, value) => {
+        const c = mk('div', { padding: '12px 14px', borderRadius: '12px',
+          border: '1px solid ' + C.stroke, background: C.btn });
+        c.append(mk('div', { fontSize: '20px', fontWeight: '700' }, value),
+          mk('div', { fontSize: '12px', color: C.sub, marginTop: '2px' }, label));
+        strip.append(c);
+      };
+      stat('Geladen gesamt', fmt(loaded));
+      stat('Abgeschlossen', String(done.length));
+      stat('Aktiv', String(active.length));
+      if (failed.length) stat('Fehlgeschlagen', String(failed.length));
+      viewPane.append(strip);
+      if (last) {
+        vRow(last.name || last.url, 'Letzter Download · ' + fmt(last.received),
+          [vBtn('Öffnen', () => post('cc:dlopen ' + last.id)),
+           vBtn('Ordner', () => post('cc:dlshow ' + last.id))]);
       }
       if (active.length) {
         group('Aktiv (' + active.length + ')');
@@ -1137,7 +1465,8 @@
             fontWeight: '600' }, d.name || d.url));
           mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px' },
             (d.total ? pct + '% · ' : '') + fmt(d.received) + (d.total ? ' / ' + fmt(d.total) : '') +
-            ' · ' + fmt(d.speed) + '/s'));
+            ' · ' + fmt(d.speed) + '/s' +
+            (d.speed > 0 && d.total > d.received ? ' · noch ' + fmtTime((d.total - d.received) / d.speed) : '')));
           row.append(ic, mid,
             vBtn('Pause', () => post('cc:dlpause ' + d.id)),
             vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id)));
@@ -1153,12 +1482,41 @@
       if (done.length) {
         group('Abgeschlossen (' + done.length + ')');
         for (const d of done) {
-          const acts = d.state === 'done'
-            ? [vBtn('Öffnen', () => post('cc:dlopen ' + d.id)), vBtn('Ordner', () => post('cc:dlshow ' + d.id))]
-            : [];
-          vRow(d.name || d.url, d.state === 'done' ? 'Fertig · ' + fmt(d.received) : 'Fehlgeschlagen', acts);
+          vRow(d.name || d.url, 'Fertig · ' + fmt(d.received),
+            [vBtn('Öffnen', () => post('cc:dlopen ' + d.id)), vBtn('Ordner', () => post('cc:dlshow ' + d.id))]);
         }
       }
+      if (failed.length) {
+        group('Fehlgeschlagen (' + failed.length + ')');
+        for (const d of failed) vRow(d.name || d.url, 'Fehlgeschlagen', []);
+      }
+      if (torrents.length || !torrentProxy) {
+        group('Torrents' + (torrents.length ? ' (' + torrents.length + ')' : ''));
+        if (!torrentProxy) {
+          vRow('Kein SOCKS5-Proxy', 'Deine IP ist im Torrent-Swarm sichtbar. Proxy unter Einstellungen setzen oder ein VPN nutzen.', []);
+        }
+        for (const t of torrents) {
+          const pct = t.total ? Math.round(t.received / t.total * 100) : 0;
+          const live = t.state === 'progress';
+          const acts = (t.state === 'done' || t.state === 'failed')
+            ? [vBtn('Ordner', () => post('cc:torshow ' + t.id))]
+            : [vBtn(live ? 'Pause' : 'Fortsetzen', () => post((live ? 'cc:torpause ' : 'cc:torresume ') + t.id)),
+               vBtn('Abbrechen', () => post('cc:torcancel ' + t.id))];
+          const status = t.state === 'done' ? 'Fertig · ' + fmt(t.received)
+            : t.state === 'failed' ? 'Fehlgeschlagen' + (t.error ? ': ' + t.error : '')
+            : t.state === 'paused' ? 'Pausiert · ' + (t.total ? pct + '% · ' : '') + fmt(t.received)
+            : (t.total ? pct + '% · ' : '') + fmt(t.received) + (t.total ? ' / ' + fmt(t.total) : '') + ' · ' + fmt(t.speed) + '/s';
+          vRow(t.name || t.url, status, acts);
+        }
+      }
+    });
+    const openHistory = () => openView('Verlauf', () => {
+      if (!history.length) {
+        vRow('Kein Verlauf', 'Besuchte Seiten erscheinen hier.', []);
+        return;
+      }
+      history.forEach(([t, u]) => vRow(t || u, u.replace(/^https?:\/\//, ''),
+        [vBtn('Öffnen', () => { closeUspace(); post('cc:nav ' + u); })]));
     });
     const scrollSection = (id) => {
       const t = content.querySelector('#' + id);
@@ -1167,13 +1525,16 @@
     // Eine Registry für alles: Rail, Kacheln, Palette, Module-View.
     const MODULES = [
       { id: 'bookmarks', label: 'Lesezeichen', icon: 'bookmark', open: openBookmarks, rail: true, tile: true },
-      { id: 'passwords', label: 'Passwörter', icon: 'key', open: openCredentials, rail: true, tile: true },
+      { id: 'apps', label: 'Apps', icon: 'grid', open: openApps, rail: true, tile: true },
+      // Öffnen erst nach Windows-Login (cc:credopen entsperrt und re-rendert dann mit view=credentials).
+      { id: 'passwords', label: 'Passwörter', icon: 'key', open: () => post('cc:credopen'), rail: true, tile: true },
       { id: 'downloads', label: 'Downloads', icon: 'download', open: openDownloads, rail: true, tile: true },
       { id: 'extensions', label: 'Extensions', icon: 'puzzle', open: openExtensions, tile: true },
       { id: 'settings', label: 'Einstellungen', icon: 'gear', open: openSettings, tile: true },
       { id: 'profile', label: 'Profil', icon: 'user', open: openProfile, tile: true },
+      { id: 'widgets', label: 'Widgets', icon: 'layout', open: openWidgets, tile: true },
       { id: 'tabs', label: 'Tabs', icon: 'globe', open: () => scrollSection('sec-tabs'), rail: true },
-      { id: 'history', label: 'Verlauf', icon: 'clock', open: () => scrollSection('sec-history'), rail: true },
+      { id: 'history', label: 'Verlauf', icon: 'clock', open: openHistory, rail: true, tile: true },
     ];
     const on = (id) => moduleOn(id);
     const mods = (key) => MODULES.filter((m) => m[key] && on(m.id));
@@ -1183,6 +1544,186 @@
       ['Neuer Tab', 'neuer tab new tab', () => post('cc:newtab')],
       ['Startseite', 'startseite home start', () => post('cc:home')],
     ];
+
+    // Startseiten-Widgets: Katalog, Sichtbarkeit und KI-Adresse in localStorage.
+    const W_KEY = 'profox.widgets', AI_KEY = 'profox.aiUrl';
+    const AI_DEFAULT = 'https://www.perplexity.ai/search?q=';
+    const W_DEFAULT_OFF = ['note', 'apps'];
+    const widgetState = () => {
+      try { return JSON.parse(localStorage.getItem(W_KEY) || '{}'); } catch (e) { return {}; }
+    };
+    const widgetOff = (id) => (widgetState().off || W_DEFAULT_OFF).includes(id);
+    const widgetToggle = (id) => {
+      const s = widgetState(), off = new Set(s.off || W_DEFAULT_OFF);
+      if (off.has(id)) off.delete(id); else off.add(id);
+      s.off = [...off];
+      localStorage.setItem(W_KEY, JSON.stringify(s));
+    };
+    // Gespeicherte Reihenfolge, unbekannte IDs raus, neue Widgets hinten anhängen.
+    const widgetOrder = () => {
+      const ids = WIDGETS.map((w) => w.id);
+      const saved = widgetState().order || [];
+      return [...saved.filter((id) => ids.includes(id)), ...ids.filter((id) => !saved.includes(id))];
+    };
+    const widgetMove = (id, dir) => {
+      const order = widgetOrder();
+      const i = order.indexOf(id), j = i + dir;
+      if (i < 0 || j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]];
+      const s = widgetState();
+      s.order = order;
+      localStorage.setItem(W_KEY, JSON.stringify(s));
+    };
+    // Drop auf ein Widget: davor oder dahinter einsortieren.
+    const widgetReorder = (src, target, after) => {
+      const order = widgetOrder().filter((id) => id !== src);
+      const i = order.indexOf(target);
+      if (i < 0) return;
+      order.splice(i + (after ? 1 : 0), 0, src);
+      const s = widgetState();
+      s.order = order;
+      localStorage.setItem(W_KEY, JSON.stringify(s));
+    };
+    const aiUrl = () => localStorage.getItem(AI_KEY) || AI_DEFAULT;
+    const wInput = (ph) => {
+      const i = mk('input', { flex: '1', minWidth: '0', padding: '9px 12px', borderRadius: '10px',
+        border: '1px solid ' + C.stroke, background: 'transparent', color: C.fg, font: 'inherit', outline: 'none' });
+      i.placeholder = ph;
+      i.onfocus = () => i.style.borderColor = ACCENT;
+      i.onblur = () => i.style.borderColor = C.stroke;
+      return i;
+    };
+    const wLink = (label, fn) => {
+      const a = mk('div', { color: ACCENT, fontSize: '12px', cursor: 'pointer', marginTop: 'auto' }, label);
+      a.onclick = fn;
+      return a;
+    };
+    const wLine = (label, sub, fn) => {
+      const r = mk('div', { display: 'flex', flexDirection: 'column', gap: '1px', padding: '6px 8px',
+        borderRadius: '8px', minWidth: '0', cursor: fn ? 'pointer' : 'default' });
+      r.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px' }, label));
+      if (sub) r.append(mk('div', { color: C.sub, fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
+      if (fn) {
+        r.onclick = fn;
+        r.onmouseenter = () => r.style.background = C.hover;
+        r.onmouseleave = () => r.style.background = 'transparent';
+      }
+      return r;
+    };
+    const WIDGETS = [
+      { id: 'ai', label: 'KI fragen', icon: 'globe', build: (c) => {
+        const row = mk('div', { display: 'flex', gap: '6px' });
+        const inp = wInput('Fragen oder eingeben…');
+        const go = () => {
+          const q = inp.value.trim();
+          if (!q) { inp.focus(); return; }
+          post('cc:nav ' + aiUrl() + encodeURIComponent(q));
+          closeUspace();
+        };
+        inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
+        const goBtn = mk('button', { width: '36px', height: '36px', display: 'grid', placeItems: 'center',
+          flex: 'none', border: '1px solid ' + C.stroke, background: C.btn, color: ACCENT,
+          borderRadius: '10px', cursor: 'pointer' });
+        goBtn.innerHTML = ICON('chevronright', 16);
+        goBtn.onclick = go;
+        goBtn.onmouseenter = () => goBtn.style.background = C.hover;
+        goBtn.onmouseleave = () => goBtn.style.background = C.btn;
+        row.append(inp, goBtn);
+        c.append(row, wLink('KI-Adresse ändern', openWidgets));
+      } },
+      { id: 'downloads', label: 'Downloads', icon: 'download', build: (c) => {
+        const active = downloads.filter((d) => d.state === 'progress');
+        const done = downloads.filter((d) => d.state === 'done');
+        const last = done[done.length - 1];
+        c.append(mk('div', { fontSize: '20px', fontWeight: '700' },
+          active.length ? active.length + ' aktiv' : 'Keine aktiven'));
+        if (last) c.append(wLine(last.name || last.url, 'Zuletzt · ' + fmt(last.received)));
+        c.append(wLink('Downloads öffnen', openDownloads));
+      } },
+      { id: 'tabs', label: 'Tabs', icon: 'globe', build: (c) => {
+        c.append(mk('div', { fontSize: '20px', fontWeight: '700' }, tabs.length + ' offen'));
+        tabs.slice(0, 2).forEach((t) => c.append(wLine(t.title || '(ohne Titel)', t.active ? 'Aktiv' : '',
+          () => { post('cc:activate ' + t.id); closeUspace(); })));
+        c.append(wLink('Alle Tabs', () => scrollSection('sec-tabs')));
+      } },
+      { id: 'history', label: 'Verlauf', icon: 'clock', build: (c) => {
+        if (!history.length) c.append(mk('div', { color: C.sub, fontSize: '12px' }, 'Noch kein Verlauf.'));
+        history.slice(0, 3).forEach(([t, u]) => c.append(wLine(t || u, u.replace(/^https?:\/\//, ''),
+          () => { post('cc:nav ' + u); closeUspace(); })));
+        c.append(wLink('Ganzer Verlauf', openHistory));
+      } },
+      { id: 'clock', label: 'Uhr', icon: 'clock', build: (c) => {
+        const time = mk('div', { fontSize: '30px', fontWeight: '700', lineHeight: '1.1' });
+        const date = mk('div', { color: C.sub, fontSize: '12px' });
+        c.append(time, date);
+        let iv = 0;
+        const tick = () => {
+          if (!c.isConnected) { clearInterval(iv); return; } // Panel zu -> Timer beenden
+          const now = new Date();
+          time.textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+          date.textContent = now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+        };
+        tick();
+        iv = setInterval(tick, 1000);
+      } },
+      { id: 'note', label: 'Notiz', icon: 'pencil', build: (c) => {
+        const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '72px', resize: 'vertical',
+          border: '1px solid ' + C.stroke, borderRadius: '10px', background: 'transparent', color: C.fg,
+          font: 'inherit', padding: '8px 10px', outline: 'none' });
+        ta.placeholder = 'Kurznotiz…';
+        ta.value = localStorage.getItem('profox.note') || '';
+        ta.oninput = () => localStorage.setItem('profox.note', ta.value);
+        c.append(ta);
+      } },
+      { id: 'apps', label: 'Apps', icon: 'grid', build: (c) => {
+        if (!apps.length) c.append(mk('div', { color: C.sub, fontSize: '12px' }, 'Keine installierten Apps.'));
+        apps.slice(0, 3).forEach((a) => c.append(wLine(a.name || a.start_url, a.start_url,
+          () => { post('cc:appopen ' + a.id); closeUspace(); })));
+        c.append(wLink('Alle Apps', openApps));
+      } },
+    ];
+    const wCard = (w) => {
+      const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '14px',
+        border: '1px solid ' + C.stroke, borderRadius: '14px', background: C.btn, minHeight: '112px',
+        transition: REDUCE ? 'none' : 'background .15s ' + EASE });
+      const h = mk('div', { display: 'flex', alignItems: 'center', gap: '8px', color: C.sub,
+        fontSize: '11px', fontWeight: '600', letterSpacing: '.6px', textTransform: 'uppercase' });
+      const ic = mk('span', { display: 'grid', color: ACCENT });
+      ic.innerHTML = ICON(w.icon, 14);
+      h.append(ic, mk('span', {}, w.label));
+      c.append(h);
+      // Reihenfolge per Drag & Drop, Handle ist die Kopfzeile (Inputs bleiben bedienbar).
+      h.draggable = true;
+      h.style.cursor = 'grab';
+      h.ondragstart = (ev) => {
+        ev.dataTransfer.setData('text/plain', w.id);
+        ev.dataTransfer.effectAllowed = 'move';
+        c.style.opacity = '.4';
+      };
+      h.ondragend = () => {
+        c.style.opacity = '1';
+        [...wGrid.children].forEach((n) => { n.style.boxShadow = 'none'; });
+      };
+      c.ondragover = (ev) => {
+        ev.preventDefault();
+        ev.dataTransfer.dropEffect = 'move';
+        // Einfüge-Linie wie bei den Lesezeichen: obere oder untere Kartenhälfte.
+        const r = c.getBoundingClientRect();
+        c.style.boxShadow = ev.clientY - r.top > r.height / 2 ? 'inset 0 -2px 0 ' + ACCENT : 'inset 0 2px 0 ' + ACCENT;
+      };
+      c.ondragleave = () => { c.style.boxShadow = 'none'; };
+      c.ondrop = (ev) => {
+        ev.preventDefault();
+        c.style.boxShadow = 'none';
+        const src = ev.dataTransfer.getData('text/plain');
+        if (!src || src === w.id) return;
+        const r = c.getBoundingClientRect();
+        widgetReorder(src, w.id, ev.clientY - r.top > r.height / 2);
+        window.profox.showUserSpace(lastData);
+      };
+      w.build(c);
+      return c;
+    };
 
     // Rail
     railItem('home', 'Start', 'sec-top');
@@ -1240,6 +1781,15 @@
     qTile('plus', 'Neuer Tab', 'cc:newtab');
     qTile('home', 'Startseite', 'cc:home');
 
+    // Widgets (anpassbar über die Widgets-View)
+    const wGrid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
+      gap: '8px', padding: '6px 2px' });
+    for (const id of widgetOrder()) {
+      const w = WIDGETS.find((x) => x.id === id);
+      if (w && !widgetOff(id)) wGrid.append(wCard(w));
+    }
+    if (wGrid.children.length) content.append(wGrid);
+
     if (on('tabs')) {
       section('Tabs', 'sec-tabs');
       for (const t of tabs) {
@@ -1254,12 +1804,6 @@
       users.forEach((u, i) => cardRow('key', u || '(ohne Benutzername)', 'Ausfüllen', [], 'cc:credfill ' + i));
     }
 
-    if (on('history')) {
-      section('Verlauf', 'sec-history');
-      if (!history.length) cardRow('clock', 'Kein Verlauf', '', [], null);
-      for (const [t, u] of history) cardRow('clock', t, u.replace(/^https?:\/\//, ''), [], 'cc:nav ' + u);
-    }
-
     card.append(rail, content, viewPane);
     back.append(card);
     document.body.append(back);
@@ -1269,13 +1813,15 @@
     requestAnimationFrame(() => { back.style.opacity = '1'; card.style.transform = ''; });
     uspaceKeys = (e) => {
       const inSearch = document.activeElement === search;
+      // In Textfeldern (Suche, Widget-Eingaben, View-Formulare) keine Pfeil-/Enter-Navigation kapern.
+      const inField = inSearch || /^(INPUT|TEXTAREA)$/.test((document.activeElement || {}).tagName || '');
       if (e.key === 'Escape') { viewOpen ? closeView() : closeUspace(); return; }
-      if (e.key === 'ArrowDown') { e.preventDefault(); inSearch ? setFocus(0) : move(0, 1); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); inSearch ? setFocus(focusables.length - 1) : move(0, -1); }
-      else if (e.key === 'ArrowLeft' && !inSearch) { e.preventDefault(); move(-1, 0); }
-      else if (e.key === 'ArrowRight' && !inSearch) { e.preventDefault(); move(1, 0); }
-      else if (e.key === 'Tab') { e.preventDefault(); setFocus(fi + (e.shiftKey ? -1 : 1)); }
-      else if (e.key === 'Enter' && !inSearch && fi >= 0) { e.preventDefault(); list()[fi].click(); }
+      if (e.key === 'ArrowDown' && (!inField || inSearch)) { e.preventDefault(); inSearch ? setFocus(0) : move(0, 1); }
+      else if (e.key === 'ArrowUp' && (!inField || inSearch)) { e.preventDefault(); inSearch ? setFocus(focusables.length - 1) : move(0, -1); }
+      else if (e.key === 'ArrowLeft' && !inField) { e.preventDefault(); move(-1, 0); }
+      else if (e.key === 'ArrowRight' && !inField) { e.preventDefault(); move(1, 0); }
+      else if (e.key === 'Tab' && !inField) { e.preventDefault(); setFocus(fi + (e.shiftKey ? -1 : 1)); }
+      else if (e.key === 'Enter' && !inField && fi >= 0) { e.preventDefault(); list()[fi].click(); }
     };
     document.addEventListener('keydown', uspaceKeys, true);
     // Nach einer Aktion (Löschen/Anlegen/Backup/Download/Lesezeichen) dieselbe Sub-View wieder öffnen.
@@ -1283,8 +1829,13 @@
     pendingView = null;
     if (viewToOpen === 'credentials') openCredentials();
     else if (viewToOpen === 'downloads') openDownloads();
+    else if (viewToOpen === 'settings') openSettings();
     else if (viewToOpen === 'bookmarks') openBookmarks();
     else if (viewToOpen === 'modules') openModules();
+    else if (viewToOpen === 'apps') openApps();
+    else if (viewToOpen === 'history') openHistory();
+    else if (viewToOpen === 'widgets') openWidgets();
+    else if (viewToOpen === 'dev') openDev();
   };
 
   // Magnetische Buttons: ziehen sich beim Hovern sanft zum Cursor.
@@ -1300,7 +1851,7 @@
   document.querySelectorAll('#newtab, .btn, .nav, .wbtn, #searchbtn, #star').forEach(magnetize);
 
   // Login-Panel (Ctrl+Shift+P) – lebt in der Leiste, sieht nie die Seite.
-  window.profox.showCreds = (users) => {    document.getElementById('__profox_creds')?.remove();
+  window.profox.showCreds = (users, host) => {    document.getElementById('__profox_creds')?.remove();
     const T = matchMedia('(prefers-color-scheme: light)').matches
       ? { bg: '#f9f9f9', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', hover: 'rgba(0,0,0,.0373)', sub: 'rgba(0,0,0,.4458)' }
       : { bg: '#202020', fg: '#fff', stroke: 'rgba(255,255,255,.08)', hover: '#2d2d2d', sub: 'rgba(255,255,255,.544)' };
@@ -1311,7 +1862,9 @@
       padding: '6px', font: '13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
       minWidth: '220px', boxShadow: '0 8px 24px rgba(0,0,0,.4)' });
     const head = document.createElement('div');
-    head.textContent = users.length ? 'Gespeicherte Logins' : 'Keine gespeicherten Logins für diese Seite';
+    head.textContent = users.length
+      ? 'Gespeicherte Logins' + (host ? ' · ' + host : '')
+      : 'Keine gespeicherten Logins für diese Seite';
     Object.assign(head.style, { padding: '6px 8px', color: users.length ? T.fg : T.sub });
     box.append(head);
     users.forEach((u, i) => {
@@ -1337,6 +1890,170 @@
     document.addEventListener('mousedown', outside, true);
     box.onclick = (e) => { if (e.target === box) closeBox(true); };
     document.body.append(box);
+  };
+  // Toasts kommen aus ui/toast.js (unten rechts, auch für Seiten); hier nur die Leisten-API.
+  window.profox.toast = window.__profoxToast;
+  // Bestehende Aufrufe (Passwort-Aktionen) laufen über das Toast-System.
+  window.profox.credNotice = (text) => window.__profoxToast('key', 'Passwörter', text);
+  // Shell kopiert sensible Werte (Passwort) über die Leisten-Webview in die Zwischenablage.
+  window.profox.copyText = (t) => {
+    const done = () => window.profox.credNotice('In die Zwischenablage kopiert');
+    const fallback = () => {
+      const ta = document.createElement('textarea');
+      ta.value = t; document.body.append(ta); ta.select();
+      document.execCommand('copy'); ta.remove(); done();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, fallback);
+    else fallback();
+  };
+  // --- PIN-Sperre für Passwörter: Ziffernpad --------------------------------
+  let pinEl = null, pinState = null, pinCleanup = null;
+  window.profox.hidePinPrompt = () => {
+    if (pinEl) { pinEl.remove(); pinEl = null; }
+    if (pinCleanup) { pinCleanup(); pinCleanup = null; }
+    pinState = null;
+  };
+  window.profox.pinError = () => {
+    if (!pinState) return;
+    pinState.stage = 1;
+    pinState.first = '';
+    pinState.value = '';
+    pinState.busy = false;
+    pinState.render('Falsche PIN');
+    pinEl.querySelector('.pincard').animate(
+      [{ transform: 'translateX(0)' }, { transform: 'translateX(-8px)' },
+       { transform: 'translateX(8px)' }, { transform: 'translateX(0)' }], { duration: 220 });
+  };
+  window.profox.showPinPrompt = (set) => {
+    window.profox.hidePinPrompt();
+    const light = matchMedia('(prefers-color-scheme: light)').matches;
+    const T = light
+      ? { bg: 'rgba(249,249,249,.99)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.08)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.07)', btn: 'rgba(0,0,0,.045)' }
+      : { bg: 'rgba(28,28,30,.99)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.08)', btn: 'rgba(255,255,255,.055)' };
+    const FONT = '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+    const ACCENT = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff';
+    const mk = (tag, css) => { const e = document.createElement(tag); Object.assign(e.style, css); return e; };
+
+    const back = mk('div', { position: 'fixed', inset: '0', zIndex: '2147483647',
+      background: 'rgba(0,0,0,.45)', backdropFilter: 'blur(6px)',
+      display: 'grid', placeItems: 'center', font: '14px ' + FONT });
+    back.id = '__profox_pin';
+    const card = mk('div', { width: '296px', padding: '26px 24px 18px', borderRadius: '22px',
+      background: T.bg, color: T.fg, border: '1px solid ' + T.stroke,
+      boxShadow: '0 32px 80px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06)',
+      display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px' });
+    card.className = 'pincard';
+
+    const lock = mk('div', { width: '42px', height: '42px', borderRadius: '12px', display: 'grid',
+      placeItems: 'center', color: ACCENT, background: 'color-mix(in srgb, ' + ACCENT + ' 14%, transparent)',
+      marginBottom: '6px' });
+    lock.innerHTML = '<svg style="width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+    const title = mk('div', { fontSize: '18px', fontWeight: '700' });
+    const sub = mk('div', { color: T.sub, fontSize: '12.5px', textAlign: 'center' });
+
+    const dots = mk('div', { display: 'flex', gap: '12px', margin: '16px 0 18px' });
+    const dotEls = [0, 1, 2, 3].map(() => {
+      const d = mk('div', { width: '14px', height: '14px', borderRadius: '50%',
+        border: '1.5px solid ' + T.stroke, background: 'transparent',
+        transition: 'background .12s ease, transform .12s ease, border-color .12s ease' });
+      dots.append(d);
+      return d;
+    });
+
+    const pad = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(3, 64px)',
+      gap: '8px', justifyContent: 'center' });
+    const mkKey = (label, fn, accent) => {
+      const b = mk('button', { height: '52px', border: '1px solid ' + T.stroke,
+        background: T.btn, color: accent ? ACCENT : T.fg, borderRadius: '14px',
+        font: '20px ' + FONT, fontWeight: accent ? '700' : '500', cursor: 'pointer',
+        transition: 'background .1s ease, transform .1s ease', display: 'grid', placeItems: 'center' });
+      b.innerHTML = label;
+      b.onmousedown = (e) => e.preventDefault(); // Fokus im Pad halten
+      b.onclick = fn;
+      b.onmouseenter = () => b.style.background = T.hover;
+      b.onmouseleave = () => b.style.background = T.btn;
+      b.onmousedown = (e) => { e.preventDefault(); b.style.transform = 'scale(.94)'; };
+      b.onmouseup = () => b.style.transform = 'none';
+      pad.append(b);
+      return b;
+    };
+    for (const d of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) mkKey(d, () => press(d));
+    mkKey('&#9003;', () => backspace(), false); // ⌫
+    mkKey('0', () => press('0'));
+    mkKey('&#10140;', () => commit(), true); // ➜
+
+    const err = mk('div', { color: '#ff8787', fontSize: '12px', minHeight: '16px', marginTop: '10px' });
+    const cancel = mk('button', { border: '0', background: 'none', color: T.sub, font: '12.5px ' + FONT,
+      cursor: 'pointer', padding: '6px 10px', borderRadius: '8px' });
+    cancel.textContent = 'Abbrechen';
+    cancel.onclick = () => send('pincancel');
+
+    card.append(lock, title, sub, dots, pad, err, cancel);
+    back.append(card);
+    back.onmousedown = (e) => { if (e.target === back) send('pincancel'); };
+    document.body.append(back);
+    pinEl = back;
+
+    const st = { set, stage: 1, value: '', first: '', busy: false };
+    st.render = (error) => {
+      title.textContent = set
+        ? (st.stage === 2 ? 'PIN wiederholen' : 'PIN festlegen')
+        : 'Passwörter entsperren';
+      sub.textContent = st.busy
+        ? 'Wird geprüft…'
+        : set
+          ? (st.stage === 2 ? 'Zur Bestätigung noch einmal eingeben.' : 'Vier Ziffern – schützt Passwörter und Autofill.')
+          : 'PIN eingeben, um Passwörter zu nutzen.';
+      dotEls.forEach((d, i) => {
+        const on = i < st.value.length;
+        d.style.background = on ? ACCENT : 'transparent';
+        d.style.borderColor = on ? ACCENT : T.stroke;
+        d.style.transform = on ? 'scale(1.08)' : 'none';
+      });
+      err.textContent = error || '';
+    };
+    const commit = () => {
+      if (st.busy || st.value.length !== 4) return;
+      if (set && st.stage === 1) {
+        st.first = st.value;
+        st.value = '';
+        st.stage = 2;
+        st.render('');
+        return;
+      }
+      if (set && st.value !== st.first) {
+        st.stage = 1;
+        st.first = '';
+        st.value = '';
+        st.render('PINs stimmen nicht überein');
+        return;
+      }
+      st.busy = true;
+      st.render('');
+      send((set ? 'pinset ' : 'pincheck ') + st.value);
+    };
+    const press = (d) => {
+      if (st.busy || st.value.length >= 4) return;
+      st.value += d;
+      st.render('');
+      if (st.value.length === 4) setTimeout(commit, 140);
+    };
+    const backspace = () => {
+      if (st.busy) return;
+      st.value = st.value.slice(0, -1);
+      st.render('');
+    };
+    const onKey = (e) => {
+      e.stopPropagation();
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); press(e.key); }
+      else if (e.key === 'Backspace') { e.preventDefault(); backspace(); }
+      else if (e.key === 'Enter') { e.preventDefault(); commit(); }
+      else if (e.key === 'Escape') { send('pincancel'); }
+    };
+    document.addEventListener('keydown', onKey, true);
+    pinCleanup = () => document.removeEventListener('keydown', onKey, true);
+    pinState = st;
+    st.render('');
   };
   // Antwort der Shell auf cc:credreveal – nur im offenen Panel, nie auf der Seite.
   window.profox.setCredPass = (i, pass) => {
@@ -1387,6 +2104,7 @@
       gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
       user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
       grid: '<rect width="7" height="7" x="3" y="3" rx="1"/><rect width="7" height="7" x="14" y="3" rx="1"/><rect width="7" height="7" x="14" y="14" rx="1"/><rect width="7" height="7" x="3" y="14" rx="1"/>',
+      layout: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
       puzzle: '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>',
     };
     const ICON = (name, size) => '<svg style="width:' + (size || 18) + 'px;height:' + (size || 18) +
@@ -1721,6 +2439,7 @@
   $('#min').onclick = () => send('min');
   $('#max').onclick = () => send('maxtoggle');
   $('#closewin').onclick = () => send('closewin');
+  $('#appexit').onclick = () => send('appexit');
 
   // Frameloses Fenster: Ziehen auf leerem Leistenbereich, Doppelklick = Maximieren
   let lastDown = 0;
