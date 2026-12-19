@@ -302,6 +302,27 @@
   (() => {
   const $ = (id) => document.getElementById(id);
   const q = $('q'), sugg = $('sugg');
+  /* Favicon: Glas-Wellen-Logo in Akzentfarbe (wie das Fenster-Icon eingefärbt). */
+  (() => {
+    const a = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim() || '#60cdff';
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
+      '<defs><linearGradient id="w" x1="0" y1="0" x2="1" y2="0">' +
+      '<stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="' + a + '"/>' +
+      '<stop offset="1" stop-color="' + a + '" stop-opacity=".55"/></linearGradient>' +
+      '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
+      '<stop offset="0" stop-color="#fff" stop-opacity=".5"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>' +
+      '</linearGradient></defs>' +
+      '<rect x="2" y="2" width="60" height="60" rx="16" fill="#0b1f33"/>' +
+      '<path d="M2 42 C 12 34, 22 50, 34 42 S 54 30, 62 38 L 62 48 Q 62 62 46 62 L 18 62 Q 2 62 2 48 Z" fill="url(#w)" opacity=".85"/>' +
+      '<path d="M2 48 C 12 40, 24 56, 36 47 S 54 36, 62 44 L 62 50 Q 62 62 46 62 L 18 62 Q 2 62 2 50 Z" fill="url(#g)" opacity=".5"/>' +
+      '<path d="M2 42 C 12 34, 22 50, 34 42 S 54 30, 62 38" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.5"/>' +
+      '<path d="M2 28 C 14 20, 26 36, 38 28 S 54 18, 62 26" fill="none" stroke="' + a + '" stroke-opacity=".35" stroke-width="1.5"/>' +
+      '</svg>';
+    const link = document.createElement('link');
+    link.rel = 'icon'; link.type = 'image/svg+xml';
+    link.href = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    document.head.append(link);
+  })();
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const reveal = (el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
   const ipc = (m) => { try { window.ipc && window.ipc.postMessage(m); } catch (_) {} };
