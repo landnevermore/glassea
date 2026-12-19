@@ -32,7 +32,7 @@
 
   /* Eine Leiste: Island-Tabs · Nav-Icons · Quick Actions */
   #tabrow { display: flex; align-items: center; height: 36px; padding: 4px 8px 0; gap: 4px; }
-  #tabs { display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; height: 32px;
+  #tabs { display: flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; height: 32px;
     overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   #tabs::-webkit-scrollbar { height: 0; }
   /* App-Modus: Leiste wird zur Titelleiste der installierten Web-App. */
@@ -77,7 +77,7 @@
     transition: background .1s, transform .15s ease; }
   #newtab:hover { background: var(--layer); }
 
-  #actions { display: flex; align-items: center; gap: 6px; flex: none; }
+  #actions { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
   .btn { border: 0; background: none; color: var(--text); width: 32px; height: 30px;
     border-radius: 8px; cursor: pointer; display: grid; place-items: center; flex: none;
     position: relative; transition: background .1s, transform .15s ease; }
