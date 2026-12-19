@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Glassea Start</title>
+<style>
+  __THEME__
+  :root { --accent: {{ACCENT}}; --pad: clamp(20px, 4vw, 64px); }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; background: color-mix(in srgb, var(--bg) 74%, transparent); color: var(--text);
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; font-size: 18px; line-height: 1.45; }
+  /* Eine Bildschirmseite, kein Seiten-Scroll: nur das Lesezeichen-Raster scrollt intern. */
+  main { position: relative; display: flex; flex-direction: column; gap: clamp(10px, 1.6vh, 20px);
+    height: 100vh; max-width: 1500px; margin: 0 auto; padding: clamp(14px, 2.2vh, 28px) var(--pad); }
+
+  /* Kopf: Gruß + Uhr */
+  .top { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
+  .top h1 { margin: 0; font-size: clamp(20px, 2.4vw, 34px); font-weight: 700; letter-spacing: .2px; }
+  .clock { display: flex; align-items: baseline; gap: 14px; text-align: right; }
+  .clock .time { font-size: clamp(26px, 3vw, 44px); font-weight: 700; line-height: 1; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
+  .clock .date { color: var(--muted); font-size: clamp(11px, 1vw, 14px); letter-spacing: .6px; text-transform: capitalize; }
+
+  /* Suche */
+  .hero { flex: none; width: 100%; max-width: 1000px; margin: 0 auto; }
+  .searchwrap { position: relative; }
+  #q { width: 100%; padding: clamp(12px, 1.7vh, 20px) clamp(20px, 2.2vw, 30px); font: inherit; font-size: clamp(16px, 1.6vw, 21px);
+    color: var(--text); background: color-mix(in srgb, var(--surface) 78%, transparent); border: 2px solid var(--stroke);
+    border-radius: 999px; outline: none; backdrop-filter: blur(24px); box-shadow: 0 16px 48px rgba(0, 0, 0, .32);
+    transition: border-color .15s, box-shadow .15s; }
+  #q::placeholder { color: var(--faint); }
+  #q:focus { border-color: var(--accent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent), 0 16px 48px rgba(0, 0, 0, .32); }
+
+  /* Suchvorschläge: gleiche Glasfläche wie die Suche */
+  #sugg { position: absolute; left: 0; right: 0; top: calc(100% + 12px); display: none; text-align: left; padding: 10px;
+    max-height: min(62vh, 620px); overflow: auto; background: color-mix(in srgb, var(--bg) 92%, transparent);
+    border: 1px solid var(--stroke); border-radius: 28px; box-shadow: 0 24px 64px rgba(0, 0, 0, .5);
+    backdrop-filter: blur(28px); z-index: 5; }
+  #sugg.show { display: block; }
+  #sugg .sghead { padding: 10px 16px 6px; font-size: 11px; font-weight: 700; letter-spacing: 2px;
+    text-transform: uppercase; color: var(--faint); }
+  #sugg a.sg { display: flex; align-items: center; gap: 16px; padding: 10px 14px; border-radius: 18px;
+    text-decoration: none; color: var(--text); overflow: hidden; }
+  #sugg a.sg:hover, #sugg a.sg.sel { background: color-mix(in srgb, var(--accent) 20%, transparent); }
+  #sugg a.sg.sel { box-shadow: inset 0 0 0 2px var(--accent); }
+  .sgimg { position: relative; flex: none; display: grid; place-items: center; width: 46px; height: 46px;
+    border-radius: 13px; font-size: 20px; font-weight: 800;
+    background: hsl(var(--h, 210) 55% 38% / .5); border: 1px solid hsl(var(--h, 210) 60% 70% / .18); }
+  .sgimg.plain { background: var(--surface-2); border-color: var(--stroke); font-size: 20px; }
+  .sgimg img { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; padding: 2px;
+    object-fit: contain; background: #fff; border-radius: 5px; box-shadow: 0 1px 4px rgba(0, 0, 0, .4); }
+  .sgmeta { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .sgmeta .t { font-size: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sgmeta .h { font-size: 12px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sugg .k { flex: none; margin-left: auto; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+    color: var(--sub); border: 1px solid var(--stroke); border-radius: 6px; padding: 2px 8px; }
+
+  /* Widgets: groß, eigene Karten */
+  .widgets { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+  .widget { position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 118px;
+    padding: clamp(14px, 1.6vw, 22px) clamp(16px, 1.8vw, 26px);
+    border-radius: 24px; border: 1px solid var(--stroke); color: var(--text);
+    text-align: left; font: inherit; overflow: hidden; background: var(--surface); }
+  .widget .lbl { display: flex; gap: 10px; align-items: baseline; font-size: 11px; font-weight: 700;
+    letter-spacing: 2px; text-transform: uppercase; color: var(--faint); }
+  .widget .lbl b { color: var(--muted); font-weight: 600; letter-spacing: 1px; }
+  .widget.small { justify-content: flex-start; }
+
+  /* Wetter: ganze Karte ist der Einstellungs-Knopf */
+  .wx { cursor: pointer; }
+  .wxrow { display: flex; align-items: center; gap: 14px; margin: 4px 0 2px; }
+  .wxicon { font-size: clamp(30px, 3.4vw, 46px); line-height: 1; filter: drop-shadow(0 6px 16px rgba(0, 0, 0, .35)); }
+  .wxtemp { font-size: clamp(38px, 4.4vw, 62px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .wxfoot { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .wxdesc { color: var(--muted); font-size: clamp(12px, 1.1vw, 15px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wxprov { color: var(--faint); font-size: 11px; letter-spacing: 1px; text-transform: uppercase; flex: none; }
+
+  /* Kleine Widgets neben dem Wetter: Meistbesucht + Zuletzt gesucht */
+  .qlist { display: flex; flex-direction: column; gap: 2px; margin-top: 8px; min-height: 0; overflow: hidden; }
+  .qrow { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 3px 6px; margin-left: -6px;
+    border-radius: 10px; text-decoration: none; color: var(--text); }
+  .qrow:hover { background: var(--surface-2); }
+  .qava { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px;
+    font-size: 13px; font-weight: 800; background: hsl(var(--h) 55% 40% / .45); }
+  .qtitle { min-width: 0; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .qmeta { min-width: 0; display: flex; flex-direction: column; gap: 0; }
+  .qhost { min-width: 0; font-size: 11px; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; overflow: hidden; }
+  .chip { max-width: 100%; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--stroke);
+    background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; cursor: pointer;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chip:hover { border-color: var(--accent); }
+  .empty { color: var(--faint); font-size: 13px; margin: 8px 0 0; }
+
+  /* Widgets per Drag & Drop sortieren – gleiche Rückmeldung wie in der Tab-Leiste:
+     Einfüge-Linie an den Rändern, Outline in der Mitte (dort: tauschen). */
+  .widget[draggable="true"] { cursor: grab; }
+  .widget.dragging { opacity: .4; }
+  .dropline { position: absolute; top: 10px; bottom: 10px; width: 2px; border-radius: 2px;
+    background: var(--accent); display: none; z-index: 6; }
+  .widget.droptarget { outline: 2px solid var(--accent); }
+
+  /* Nachrichten-Karussell: breite Karten, horizontal scrollbar, umlaufend */
+  .newscar { flex: none; display: flex; flex-direction: column; min-height: 0; }
+  .carhead { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; }
+  .carhead h2 { margin: 0; }
+  .carhead .count { text-transform: none; letter-spacing: .3px; }
+  .carctl { display: flex; gap: 8px; }
+  .carctl .gear { position: static; width: 34px; height: 34px; font-size: 16px; }
+  .track { display: flex; gap: 16px; overflow-x: auto; padding: 4px 4px 10px; scroll-snap-type: x mandatory;
+    scroll-behavior: smooth; }
+  .track::-webkit-scrollbar { height: 8px; }
+  .newscard { flex: 0 0 clamp(220px, 19vw, 310px); height: clamp(140px, 20vh, 210px); min-height: 0;
+    scroll-snap-align: start; display: flex; flex-direction: column; overflow: hidden; border-radius: 22px;
+    text-decoration: none; color: var(--text); background: var(--surface); border: 1px solid var(--stroke); }
+  .newscard img, .ncimg-ph { width: 100%; flex: 0 0 50%; height: 50%; object-fit: cover; display: block; background: var(--surface-2); }
+  .ncimg-ph { display: grid; place-items: center; font-size: 40px; font-weight: 800;
+    background: hsl(var(--h, 210) 45% 24%); color: hsl(var(--h, 210) 70% 86%); }
+  .ncbody { display: flex; flex-direction: column; gap: 4px; flex: 1; min-height: 0; overflow: hidden; padding: 10px 14px 12px; }
+  .ncsrc { font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--faint); }
+  .nctitle { font-size: 15px; font-weight: 700; line-height: 1.3; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .newscard:hover .nctitle { color: var(--accent); }
+  .newscard:focus-visible, .newscard.focus { outline: 4px solid var(--accent); outline-offset: 4px; }
+  .newcempty { color: var(--muted); padding: 20px 8px; }
+
+  .gear { position: absolute; top: 16px; right: 16px; width: 40px; height: 40px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 19px; line-height: 1; cursor: pointer; z-index: 2;
+    background: var(--surface-2); border: 1px solid var(--stroke); color: var(--muted);
+    transition: background .12s, color .12s, transform .12s; }
+  .gear:hover { background: var(--surface-3); color: var(--text); transform: rotate(30deg); }
+
+  /* Lesezeichen: der einzige Bereich, der bei Platzmangel intern scrollt */
+  .marks { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
+  .marks h2 { flex: none; margin-bottom: 10px; }
+  .marks .grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; padding-right: 4px; }
+  h2 { display: flex; align-items: baseline; gap: 12px; margin: 0 0 18px; font-size: clamp(15px, 1.3vw, 19px);
+    font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--muted); }
+  h2 .count { color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+  .tile { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 10px 16px; border-radius: 18px;
+    text-decoration: none; color: var(--text); border: 1px solid var(--stroke); overflow: hidden; background: var(--surface);
+    transition: transform .12s var(--ease), border-color .12s; }
+  .tile .ava { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px;
+    font-size: 20px; font-weight: 800; background: hsl(var(--h) 60% 45% / .35); border: 1px solid hsl(var(--h) 70% 70% / .25); }
+  .tile .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+  .tile .ttl { font-size: clamp(14px, 1.15vw, 17px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .host { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* am meisten besucht: gleiche Karte, nur farblich abgesetzt */
+  .tile.hot { border-color: color-mix(in srgb, var(--accent) 45%, var(--stroke));
+    background: color-mix(in srgb, var(--accent) 9%, var(--surface)); }
+  .tile.hot .ava { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
+
+  /* TV-Fokus: deutlicher Ring, leichte Vergrößerung */
+  :focus { outline: none; }
+  :focus-visible, .focus { outline: 4px solid var(--accent); outline-offset: 4px; }
+  .tile:focus-visible, .tile.focus, .widget.focus, .widget:focus-visible,
+  .gear:focus-visible, .gear.focus { transform: scale(1.035); border-color: transparent; z-index: 2; }
+  #q:focus-visible { outline: none; }
+
+  /* Einstellungs-Dialog über der Seite */
+  .sheet { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 24px;
+    background: rgba(0, 0, 0, .55); backdrop-filter: blur(6px); }
+  .sheet[hidden] { display: none; }
+  .panel { width: min(980px, 94vw); max-height: 86vh; overflow: auto; padding: clamp(24px, 3vw, 40px);
+    border-radius: 32px; background: var(--bg); border: 1px solid var(--stroke); box-shadow: 0 30px 80px rgba(0, 0, 0, .55); }
+  .panel h3 { margin: 0 0 4px; font-size: clamp(24px, 2.4vw, 34px); }
+  .panel .sub { margin: 0 0 26px; color: var(--muted); }
+  .panel h4 { margin: 28px 0 12px; font-size: 12px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--faint); }
+  .panel h4:first-child { margin-top: 0; }
+  .opts { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+  .opt { display: flex; flex-direction: column; gap: 3px; text-align: left; padding: 16px 20px; border-radius: 18px;
+    border: 1px solid var(--stroke); background: var(--surface); color: var(--text); font: inherit; cursor: pointer;
+    transition: background .12s, border-color .12s; }
+  .opt b { font-size: 16px; }
+  .opt small { color: var(--muted); font-size: 12px; }
+  .opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
+  .cfginput { width: 100%; padding: 16px 20px; border-radius: 16px; background: var(--surface);
+    border: 1px solid var(--stroke); color: var(--text); font: inherit; outline: none; }
+  .cfginput:focus { border-color: var(--accent); }
+  .results { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .results .opt { flex-direction: row; align-items: baseline; gap: 10px; }
+  .results .opt small { margin-left: auto; }
+  .hint2 { color: var(--muted); margin: 8px 2px; font-size: 14px; }
+  .panelrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 30px;
+    padding-top: 20px; border-top: 1px solid var(--stroke); }
+  .locnow { color: var(--muted); font-size: 14px; }
+  .btn { padding: 12px 28px; border-radius: 999px; border: none; background: var(--accent); color: var(--accent-text);
+    font: inherit; font-weight: 700; cursor: pointer; }
+  .btn.ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--stroke); }
+
+  /* minimalistischer Scrollbar: erscheint erst bei Hover */
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background-color: transparent; border-radius: 6px; border: 4px solid transparent; background-clip: content-box; }
+  html:hover::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, .2); }
+  ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .35); }
+  @media (prefers-color-scheme: light) {
+    html:hover::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, .2); }
+    ::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, .35); }
+  }
+  @media (max-width: 640px) {
+    .clock .time { font-size: 36px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <h1 id="greet">Willkommen</h1>
+    <div class="clock"><span class="time" id="clock">--:--</span><span class="date" id="today"></span></div>
+  </header>
+
+  <section class="hero">
+    <div class="searchwrap">
+      <input id="q" data-f placeholder="Suchen oder Adresse eingeben…" autofocus autocomplete="off" spellcheck="false">
+      <div id="sugg"></div>
+    </div>
+  </section>
+
+  <section class="widgets" id="widgets" aria-label="Widgets">
+    <div class="widget wx" id="wxCard" data-widget="wx" data-f role="button" tabindex="0" aria-label="Wetter und Ort einstellen">
+      <div class="lbl">Wetter <b id="wxCity">Berlin</b></div>
+      <div class="wxrow"><div class="wxicon" id="wxIcon">🌡️</div><div class="wxtemp" id="wxTemp">…°</div></div>
+      <div class="wxfoot"><span class="wxdesc" id="wxDesc">Lade Wetter…</span><span class="wxprov" id="wxProvider"></span></div>
+    </div>
+    <div class="widget small" data-widget="popular">
+      <div class="lbl">Meistbesucht</div>
+      <div class="qlist" id="quickList"></div>
+    </div>
+    <div class="widget small" data-widget="searches">
+      <div class="lbl">Zuletzt gesucht</div>
+      <div class="chips" id="searchChips"></div>
+    </div>
+  </section>
+
+  <section class="newscar" aria-label="Nachrichten">
+    <div class="carhead">
+      <h2>Nachrichten <span class="count" id="newsSrc">Quellen</span></h2>
+      <div class="carctl">
+        <button class="gear" type="button" data-f id="newsPrev" aria-label="Vorherige Nachrichten">‹</button>
+        <button class="gear" type="button" data-f id="newsNext" aria-label="Nächste Nachrichten">›</button>
+        <button class="gear" type="button" data-f id="newsCfg" aria-label="Nachrichtenquellen wählen">⚙</button>
+      </div>
+    </div>
+    <div class="track" id="newsTrack"></div>
+  </section>
+
+  <section class="marks" aria-label="Lesezeichen">
+    <h2>Lesezeichen <span class="count">{{APP_COUNT}}</span></h2>
+    <div class="grid">
+{{APPS}}
+    </div>
+  </section>
+</main>
+
+<div class="sheet" id="sheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <h3 id="sheetTitle">Einstellungen</h3>
+    <p class="sub" id="sheetSub"></p>
+    <div id="sheetBody"></div>
+    <div class="panelrow">
+      <span class="locnow" id="sheetNow"></span>
+      <button class="btn" type="button" data-f id="sheetDone">Fertig</button>
+    </div>
+  </div>
+</div>
+
+<script>window.START_CFG = {{START_CFG}};</script>
+<script>
+  (() => {
+  const $ = (id) => document.getElementById(id);
+  const q = $('q'), sugg = $('sugg');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reveal = (el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  const ipc = (m) => { try { window.ipc && window.ipc.postMessage(m); } catch (_) {} };
+  const searchUrl = (s) => 'https://www.google.com/search?q=' + encodeURIComponent(s);
+
+  /* ---- Konfiguration: kommt aus profox-data/start.json (via Rust) ---- */
+  const DEFAULTS = {
+    wx: { provider: 'open-meteo', city: 'Berlin', lat: 52.52, lon: 13.405 },
+    news: { sources: ['tagesschau', 'deutschlandfunk', 'dw', 'spiegel', 'zeit', 'heise'] },
+    searches: [],
+    widgets: ['wx', 'popular', 'searches'],
+  };
+  const saved = window.START_CFG || {};
+  const CFG = {
+    wx: Object.assign({}, DEFAULTS.wx, saved.wx),
+    news: Object.assign({}, DEFAULTS.news, saved.news),
+    searches: Array.isArray(saved.searches) ? saved.searches.filter((s) => typeof s === 'string').slice(0, 8) : [],
+    widgets: Array.isArray(saved.widgets) ? saved.widgets.filter((s) => typeof s === 'string') : DEFAULTS.widgets.slice(),
+  };
+  if (!Array.isArray(CFG.news.sources)) CFG.news.sources = DEFAULTS.news.sources.slice();
+  CFG.searches = CFG.searches.slice();
+  const saveCfg = () => ipc('startcfg ' + JSON.stringify(CFG));
+
+  /* ---- Uhr + Gruß ---- */
+  function tick() {
+    const d = new Date();
+    $('clock').textContent = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    $('today').textContent = d.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    const h = d.getHours();
+    $('greet').textContent = h < 5 ? 'Gute Nacht' : h < 11 ? 'Guten Morgen' : h < 18 ? 'Guten Tag' : 'Guten Abend';
+  }
+  tick();
+  const align = () => { tick(); setTimeout(align, 60000 - (Date.now() % 60000)); };
+  align();
+
+  /* ---- Suche: Vorschläge aus Apps, Verlauf, zuletzt Gesuchtem ---- */
+  const entries = [];
+  document.querySelectorAll('.grid a.tile').forEach((a) => entries.push({
+    url: a.href, title: a.querySelector('.ttl').textContent, kind: a.dataset.k || 'Seite',
+  }));
+  const hostOf = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch (_) { return ''; } };
+  const hueOf = (s) => { let h = 0; for (const c of (s || '?')) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
+
+  /* Widgets: Meistbesucht, Zuletzt gesucht, Weiterlesen – aus vorhandenen Daten */
+  function miniRow(tile, withHost) {
+    const a = document.createElement('a');
+    a.className = 'qrow'; a.href = tile.href; a.dataset.f = ''; a.draggable = false;
+    const ava = document.createElement('span'); ava.className = 'qava';
+    ava.style.setProperty('--h', tile.style.getPropertyValue('--h'));
+    ava.textContent = tile.querySelector('.ava').textContent;
+    const meta = document.createElement('span'); meta.className = 'qmeta';
+    const title = document.createElement('span'); title.className = 'qtitle';
+    title.textContent = tile.querySelector('.ttl').textContent;
+    meta.append(title);
+    if (withHost) {
+      const host = document.createElement('span'); host.className = 'qhost';
+      host.textContent = tile.querySelector('.host')?.textContent || '';
+      meta.append(host);
+    }
+    a.append(ava, meta);
+    return a;
+  }
+  function fillList(box, tiles, empty, withHost) {
+    box.textContent = '';
+    if (!tiles.length) {
+      const p = document.createElement('p'); p.className = 'empty'; p.textContent = empty;
+      box.append(p);
+      return;
+    }
+    for (const t of tiles) box.append(miniRow(t, withHost));
+  }
+  function fillQuick() {
+    fillList($('quickList'), [...document.querySelectorAll('.grid a.tile.hot')].slice(0, 4),
+      'Noch keine meistbesuchten Seiten');
+  }
+  function fillSearches() {
+    const box = $('searchChips');
+    box.textContent = '';
+    if (!CFG.searches.length) {
+      const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Noch nichts gesucht';
+      box.append(p);
+      return;
+    }
+    for (const s of CFG.searches.slice(0, 4)) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'chip'; b.dataset.f = ''; b.textContent = s;
+      b.addEventListener('click', () => { q.focus(); q.value = s; renderSugg(); });
+      box.append(b);
+    }
+  }
+
+  /* Widgets sortieren: dasselbe Drag & Drop wie in der Tab-Leiste –
+     Linie an den Rändern = einsetzen, Outline in der Mitte = tauschen. */
+  function applyWidgetOrder() {
+    const row = $('widgets');
+    const ids = [...row.querySelectorAll('[data-widget]')].map((el) => el.dataset.widget);
+    for (const id of ids) if (!CFG.widgets.includes(id)) CFG.widgets.push(id);
+    CFG.widgets = CFG.widgets.filter((id) => ids.includes(id));
+    for (const id of CFG.widgets) row.append(row.querySelector('[data-widget="' + id + '"]'));
+  }
+  function widgetDnd(el) {
+    const line = document.createElement('div');
+    line.className = 'dropline';
+    el.append(line);
+    let pos = null;
+    el.draggable = true;
+    el.addEventListener('dragstart', (ev) => {
+      ev.dataTransfer.setData('text/plain', 'widget:' + el.dataset.widget);
+      ev.dataTransfer.effectAllowed = 'move';
+      el.classList.add('dragging');
+    });
+    el.addEventListener('dragend', () => {
+      el.classList.remove('dragging');
+      line.style.display = 'none'; el.classList.remove('droptarget'); pos = null;
+    });
+    el.addEventListener('dragover', (ev) => {
+      ev.preventDefault();
+      const r = el.getBoundingClientRect();
+      const px = ev.clientX - r.left;
+      pos = px < r.width * 0.3 ? 'before' : px > r.width * 0.7 ? 'after' : 'swap';
+      line.style.display = pos === 'swap' ? 'none' : 'block';
+      line.style.left = pos === 'before' ? '-1px' : 'auto';
+      line.style.right = pos === 'after' ? '-1px' : 'auto';
+      el.classList.toggle('droptarget', pos === 'swap');
+    });
+    el.addEventListener('dragleave', () => {
+      line.style.display = 'none'; el.classList.remove('droptarget'); pos = null;
+    });
+    el.addEventListener('drop', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      line.style.display = 'none'; el.classList.remove('droptarget');
+      const raw = ev.dataTransfer.getData('text/plain');
+      const src = raw.startsWith('widget:') ? raw.slice(7) : '';
+      const target = el.dataset.widget;
+      if (!src || src === target) return;
+      const order = CFG.widgets.slice();
+      const from = order.indexOf(src), to = order.indexOf(target);
+      if (from < 0 || to < 0) return;
+      if (pos === 'swap') {
+        order[from] = target; order[to] = src;
+      } else {
+        order.splice(from, 1);
+        order.splice(order.indexOf(target) + (pos === 'after' ? 1 : 0), 0, src);
+      }
+      CFG.widgets = order;
+      saveCfg();
+      applyWidgetOrder();
+    });
+  }
+
+  function iconBox(kind, title, url) {
+    const box = document.createElement('span');
+    box.className = 'sgimg';
+    if (kind === 'Suche') { box.classList.add('plain'); box.textContent = '🔍'; return box; }
+    if (kind === 'Zuletzt') { box.classList.add('plain'); box.textContent = '🕘'; return box; }
+    const host = hostOf(url);
+    box.style.setProperty('--h', hueOf(title || host));
+    box.textContent = (title || host || '?').trim().charAt(0).toUpperCase() || '?';
+    if (host) {
+      const img = document.createElement('img');
+      img.alt = ''; img.loading = 'lazy';
+      img.src = 'https://' + host + '/favicon.ico';
+      img.onerror = () => img.remove();
+      box.append(img);
+    }
+    return box;
+  }
+
+  function suggRow(item) {
+    const a = document.createElement('a');
+    a.className = 'sg';
+    a.href = item.url || '#';
+    a.append(iconBox(item.kind, item.title, item.url));
+    const meta = document.createElement('span');
+    meta.className = 'sgmeta';
+    const t = document.createElement('span'); t.className = 't'; t.textContent = item.title;
+    const h = document.createElement('span'); h.className = 'h'; h.textContent = item.sub || hostOf(item.url);
+    meta.append(t, h);
+    a.append(meta);
+    if (item.kind) { const k = document.createElement('span'); k.className = 'k'; k.textContent = item.kind; a.append(k); }
+    if (item.fill) {
+      a.dataset.fill = item.fill;
+      a.addEventListener('click', (e) => { e.preventDefault(); q.value = item.fill; q.focus(); renderSugg(); });
+    }
+    if (item.search) a.dataset.search = '1';
+    return a;
+  }
+
+  let sel = -1;
+  function rememberSearch(s) {
+    if (!s || /^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return;
+    CFG.searches = [s, ...CFG.searches.filter((x) => x !== s)].slice(0, 8);
+    saveCfg();
+    fillSearches();
+  }
+  function renderSugg() {
+    const raw = q.value.trim(), v = raw.toLowerCase();
+    sugg.textContent = '';
+    sel = -1;
+    const recents = CFG.searches.filter((s) => !v || s.toLowerCase().includes(v)).slice(0, v ? 3 : 6);
+    if (recents.length) {
+      const head = document.createElement('div'); head.className = 'sghead'; head.textContent = 'Zuletzt gesucht';
+      sugg.append(head);
+      for (const s of recents) sugg.append(suggRow({ title: s, kind: 'Zuletzt', fill: s }));
+    }
+    if (!v) { sugg.classList.toggle('show', recents.length > 0); return; }
+    const seen = new Set();
+    const hits = entries.filter((e) => (e.title + ' ' + e.url).toLowerCase().includes(v))
+      .filter((e) => !seen.has(e.url) && (seen.add(e.url), true)).slice(0, 6);
+    if (hits.length) {
+      const head = document.createElement('div'); head.className = 'sghead'; head.textContent = 'Seiten'; sugg.append(head);
+      for (const e of hits) sugg.append(suggRow(e));
+    }
+    const head = document.createElement('div'); head.className = 'sghead'; head.textContent = 'Suche'; sugg.append(head);
+    sugg.append(suggRow({ title: 'Suche nach „' + raw + '“', url: searchUrl(raw), kind: 'Suche', sub: 'Google', search: true }));
+    sugg.classList.add('show');
+  }
+  function move(d) {
+    const items = [...sugg.querySelectorAll('a.sg')];
+    if (!items.length) return;
+    sel = (sel + d + items.length) % items.length;
+    items.forEach((a, i) => a.classList.toggle('sel', i === sel));
+    reveal(items[sel]);
+  }
+  q.addEventListener('input', renderSugg);
+  q.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown' && sugg.classList.contains('show')) { e.preventDefault(); move(1); }
+    else if (e.key === 'ArrowUp' && sugg.classList.contains('show')) { e.preventDefault(); move(-1); }
+    else if (e.key === 'Escape') {
+      if (sugg.classList.contains('show')) sugg.classList.remove('show'); else q.blur();
+    } else if (e.key === 'Enter') {
+      const items = [...sugg.querySelectorAll('a.sg')];
+      const it = sel >= 0 ? items[sel] : null;
+      if (it && it.dataset.fill) { q.value = it.dataset.fill; renderSugg(); return; }
+      const v = q.value.trim();
+      if (!v) return;
+      if (it) {
+        if (it.dataset.search) rememberSearch(v);
+        location.href = it.href;
+        return;
+      }
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) rememberSearch(v);
+      location.href = /^[a-z][a-z0-9+.-]*:/i.test(v) ? v : searchUrl(v);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.searchwrap')) sugg.classList.remove('show');
+  });
+
+  /* ---- TV-Navigation: räumliche Pfeiltasten über alle fokussierbaren Karten ---- */
+  const NAV = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+  const focusables = () => [...document.querySelectorAll('[data-f]')].filter((el) => el.offsetParent !== null);
+  function candidate(from, dir) {
+    const list = focusables();
+    if (!from || !list.includes(from)) return list[0] || null;
+    const r = from.getBoundingClientRect();
+    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+    let best = null, bestD = Infinity;
+    for (const el of list) {
+      if (el === from) continue;
+      const b = el.getBoundingClientRect();
+      const dx = b.left + b.width / 2 - cx, dy = b.top + b.height / 2 - cy;
+      const horiz = dir === 'ArrowLeft' || dir === 'ArrowRight';
+      const main = horiz ? dx : dy;
+      const ok = dir === 'ArrowLeft' ? main < -4 : dir === 'ArrowRight' ? main > 4 : dir === 'ArrowUp' ? main < -4 : main > 4;
+      if (!ok) continue;
+      const cross = horiz ? Math.abs(dy) : Math.abs(dx);
+      const d = Math.abs(main) + cross * 3;
+      if (d < bestD) { bestD = d; best = el; }
+    }
+    return best;
+  }
+  function focusEl(el) {
+    if (!el) return;
+    document.querySelectorAll('.focus').forEach((x) => x.classList.remove('focus'));
+    el.classList.add('focus');
+    el.focus({ preventScroll: true });
+    reveal(el);
+  }
+  document.addEventListener('keydown', (e) => {
+    const a = document.activeElement;
+    if (e.key === 'Escape' && !$('sheet').hidden) { e.preventDefault(); closeSheet(); return; }
+    if (e.key === '/' && a !== q && a.tagName !== 'INPUT') { e.preventDefault(); q.focus(); return; }
+    if (a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA')) {
+      if (a === q && e.key === 'ArrowDown' && !sugg.classList.contains('show')) {
+        e.preventDefault(); focusEl(candidate(q, 'ArrowDown'));
+      }
+      return;
+    }
+    if (NAV.includes(e.key)) { e.preventDefault(); focusEl(candidate(a, e.key)); return; }
+    if (e.key === 'Escape') { q.focus(); q.select(); return; }
+    if ((e.key === 'Enter' || e.key === ' ') && a && a.getAttribute('role') === 'button') {
+      e.preventDefault(); a.click(); return;
+    }
+    if (e.key === 'Enter' && a && a.tagName === 'A') { e.preventDefault(); a.click(); }
+  });
+
+  /* ---- Wetter-Widget ----------------------------------------------------------
+     Anbieter sind umschaltbar; Ort wird gesucht. Koordinaten kommen aus CFG.wx. */
+  const WX_PROVIDERS = {
+    'open-meteo': { name: 'Open-Meteo', note: 'weltweit · kein Schlüssel' },
+    brightsky: { name: 'Bright Sky (DWD)', note: 'Deutscher Wetterdienst' },
+    metno: { name: 'MET Norway', note: 'norwegisches Wetterinstitut' },
+    wttr: { name: 'wttr.in', note: 'schlicht · weltweit' },
+  };
+  const WX_CODE = { 0: ['☀️', 'Klar'], 1: ['🌤️', 'Fast klar'], 2: ['⛅', 'Teils wolkig'], 3: ['☁️', 'Bewölkt'],
+    45: ['🌫️', 'Nebel'], 48: ['🌫️', 'Reifnebel'], 51: ['🌦️', 'Leichter Niesel'], 53: ['🌦️', 'Niesel'],
+    55: ['🌧️', 'Starker Niesel'], 56: ['🌧️', 'Gefr. Niesel'], 57: ['🌧️', 'Gefr. Niesel'], 61: ['🌧️', 'Leichter Regen'],
+    63: ['🌧️', 'Regen'], 65: ['🌧️', 'Starker Regen'], 66: ['🌧️', 'Gefr. Regen'], 67: ['🌧️', 'Gefr. Regen'],
+    71: ['🌨️', 'Leichter Schnee'], 73: ['🌨️', 'Schnee'], 75: ['❄️', 'Starker Schnee'], 77: ['🌨️', 'Schneegriesel'],
+    80: ['🌦️', 'Schauer'], 81: ['🌦️', 'Schauer'], 82: ['⛈️', 'Starke Schauer'], 85: ['🌨️', 'Schneeschauer'],
+    86: ['🌨️', 'Schneeschauer'], 95: ['⛈️', 'Gewitter'], 96: ['⛈️', 'Gewitter, Hagel'], 99: ['⛈️', 'Gewitter, Hagel'] };
+  const getJson = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); };
+
+  async function wxOpenMeteo(lat, lon) {
+    const j = await getJson('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
+      '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1');
+    const [icon, label] = WX_CODE[j.current.weather_code] || ['🌡️', 'Wetter'];
+    return { temp: j.current.temperature_2m, min: j.daily.temperature_2m_min[0], max: j.daily.temperature_2m_max[0], icon, label };
+  }
+  async function wxBrightSky(lat, lon) {
+    const j = await getJson('https://api.brightsky.dev/current_weather?lat=' + lat + '&lon=' + lon);
+    const w = j.weather || {};
+    const map = { 'clear-day': '☀️', 'clear-night': '🌙', 'partly-cloudy-day': '⛅', 'partly-cloudy-night': '☁️',
+      cloudy: '☁️', fog: '🌫️', rain: '🌧️', snow: '🌨️', thunderstorm: '⛈️', wind: '💨', sleet: '🌨️', hail: '⛈️' };
+    return { temp: w.temperature, icon: map[w.icon] || '🌡️', label: w.condition || 'Wetter' };
+  }
+  async function wxMetno(lat, lon) {
+    const j = await getJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + lat + '&lon=' + lon);
+    const ts = j.properties.timeseries;
+    const now = ts[0];
+    const sym = (now.data.next_1_hours || now.data.next_6_hours || {}).summary?.symbol_code || '';
+    const icon = /thunder/.test(sym) ? '⛈️' : /snow/.test(sym) ? '🌨️' : /rain/.test(sym) ? '🌧️' : /fog/.test(sym) ? '🌫️'
+      : /partlycloudy/.test(sym) ? '⛅' : /cloudy/.test(sym) ? '☁️' : /clearsky/.test(sym) ? '☀️' : '🌡️';
+    const label = /thunder/.test(sym) ? 'Gewitter' : /snow/.test(sym) ? 'Schnee' : /rain/.test(sym) ? 'Regen'
+      : /fog/.test(sym) ? 'Nebel' : /partlycloudy/.test(sym) ? 'Teils wolkig' : /cloudy/.test(sym) ? 'Bewölkt'
+      : /clearsky/.test(sym) ? 'Klar' : 'Wetter';
+    const temps = ts.slice(0, 24).map((t) => t.data.instant.details.air_temperature).filter((t) => t != null);
+    return { temp: now.data.instant.details.air_temperature, min: Math.min(...temps), max: Math.max(...temps), icon, label };
+  }
+  async function wxWttr(lat, lon) {
+    const j = await getJson('https://wttr.in/' + lat + ',' + lon + '?format=j1');
+    const c = j.current_condition[0], d = j.weather[0];
+    const desc = c.weatherDesc?.[0]?.value || 'Wetter';
+    const icon = /sun|clear/i.test(desc) ? '☀️' : /rain|drizzle/i.test(desc) ? '🌧️' : /snow/i.test(desc) ? '🌨️'
+      : /thunder/i.test(desc) ? '⛈️' : /fog|mist/i.test(desc) ? '🌫️' : /cloud|overcast/i.test(desc) ? '☁️' : '🌡️';
+    return { temp: +c.temp_C, min: +d.mintempC, max: +d.maxtempC, icon, label: desc };
+  }
+
+  async function loadWeather() {
+    const { lat, lon, city, provider } = CFG.wx;
+    $('wxCity').textContent = city;
+    $('wxProvider').textContent = WX_PROVIDERS[provider]?.name || provider;
+    try {
+      const w = provider === 'brightsky' ? await wxBrightSky(lat, lon)
+        : provider === 'metno' ? await wxMetno(lat, lon)
+        : provider === 'wttr' ? await wxWttr(lat, lon)
+        : await wxOpenMeteo(lat, lon);
+      $('wxIcon').textContent = w.icon;
+      $('wxTemp').textContent = Math.round(w.temp) + '°';
+      $('wxDesc').textContent = w.label + (w.min != null && w.max != null
+        ? ' · ' + Math.round(w.min) + '° bis ' + Math.round(w.max) + '°' : '');
+    } catch (_) {
+      $('wxDesc').textContent = 'Wetter im Moment nicht erreichbar';
+    }
+  }
+
+  const searchCities = async (term) => {
+    const j = await getJson('https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(term) +
+      '&count=6&language=de&format=json');
+    return j.results || [];
+  };
+
+  /* ---- News-Widget -----------------------------------------------------------
+     Viele deutsche Quellen, ausgewogen im Wechsel (Round-Robin pro Quelle).
+     Auswahl und Reihenfolge der Themen kommt vom jeweiligen Anbieter. */
+  const NEWS_SOURCES = [
+    { id: 'tagesschau', name: 'Tagesschau', note: 'ARD · öffentlich-rechtlich', load: async () => {
+        const j = await getJson('https://www.tagesschau.de/api2u/news/');
+        return (j.news || []).filter((n) => n.title && (n.detailsweb || n.shareURL)).slice(0, 40).map((n) => ({
+          title: n.title, url: n.detailsweb || n.shareURL, src: 'Tagesschau', label: n.topline || 'ARD',
+          img: n.teaserImage?.imageVariants?.['16x9-512'] || n.teaserImage?.imageVariants?.['1x1-144'] || '',
+        }));
+      } },
+    { id: 'deutschlandfunk', name: 'Deutschlandfunk', note: 'öffentlich-rechtlich', feed: 'https://www.deutschlandfunk.de/nachrichten-100.rss' },
+    { id: 'dw', name: 'Deutsche Welle', note: 'öffentlich-rechtlich', feed: 'https://rss.dw.com/rdf/rss-de-all' },
+    { id: 'spiegel', name: 'Spiegel', note: 'privat', feed: 'https://www.spiegel.de/schlagzeilen/index.rss' },
+    { id: 'zeit', name: 'Die Zeit', note: 'privat', feed: 'https://newsfeed.zeit.de/index' },
+    { id: 'faz', name: 'FAZ', note: 'privat', feed: 'https://www.faz.net/rss/aktuell/' },
+    { id: 'sueddeutsche', name: 'Süddeutsche', note: 'privat', feed: 'https://rss.sueddeutsche.de/rss/Topthemen' },
+    { id: 'taz', name: 'taz', note: 'privat', feed: 'https://taz.de/!p4608;rss/' },
+    { id: 'ntv', name: 'n-tv', note: 'privat', feed: 'https://www.n-tv.de/rss' },
+    { id: 'heise', name: 'heise', note: 'Tech', feed: 'https://www.heise.de/rss/heise-atom.xml' },
+    { id: 'netzpolitik', name: 'netzpolitik.org', note: 'Digital', feed: 'https://netzpolitik.org/feed/' },
+  ];
+
+  async function loadFeed(src) {
+    const r = await fetch(src.feed);
+    if (!r.ok) throw new Error(r.status);
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/xml');
+    const out = [];
+    for (const n of doc.querySelectorAll('item, entry')) {
+      const title = (n.querySelector('title')?.textContent || '').trim();
+      let link = (n.querySelector('link')?.textContent || '').trim();
+      if (!link) link = n.querySelector('link')?.getAttribute('href') || '';
+      if (!title || !link) continue;
+      const media = n.getElementsByTagName('media:content')[0] || n.getElementsByTagName('media:thumbnail')[0]
+        || n.getElementsByTagName('enclosure')[0];
+      out.push({ title, url: link, src: src.name, label: src.name, img: media?.getAttribute('url') || '' });
+    }
+    return out.slice(0, 30);
+  }
+
+  let newsPool = [], carTimer = null;
+  function renderCarousel() {
+    const track = $('newsTrack');
+    track.textContent = '';
+    const items = newsPool.slice(0, 30);
+    if (!items.length) {
+      const p = document.createElement('p'); p.className = 'newcempty';
+      p.textContent = 'Nachrichten im Moment nicht erreichbar';
+      track.append(p);
+      return;
+    }
+    for (const it of items) {
+      const a = document.createElement('a');
+      a.className = 'newscard'; a.href = it.url; a.dataset.f = '';
+      if (it.img) {
+        const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.src = it.img;
+        a.append(img);
+      } else {
+        const ph = document.createElement('span'); ph.className = 'ncimg-ph';
+        ph.style.setProperty('--h', hueOf(it.src));
+        ph.textContent = (it.src || '?').charAt(0).toUpperCase();
+        a.append(ph);
+      }
+      const body = document.createElement('span'); body.className = 'ncbody';
+      const src = document.createElement('span'); src.className = 'ncsrc'; src.textContent = it.src;
+      const t = document.createElement('span'); t.className = 'nctitle'; t.textContent = it.title;
+      body.append(src, t); a.append(body);
+      track.append(a);
+    }
+    startCar();
+  }
+  function carStep(dir) {
+    const track = $('newsTrack');
+    const card = track.querySelector('.newscard');
+    if (!card) return;
+    const w = card.getBoundingClientRect().width + 18;
+    const max = track.scrollWidth - track.clientWidth;
+    let next = track.scrollLeft + dir * w;
+    if (next > max + 4) next = 0;
+    else if (next < -4) next = max;
+    track.scrollTo({ left: next, behavior: reduce ? 'auto' : 'smooth' });
+  }
+  function stopCar() { if (carTimer) { clearInterval(carTimer); carTimer = null; } }
+  function startCar() { stopCar(); if (!reduce) carTimer = setInterval(() => carStep(1), 7000); }
+  $('newsTrack').addEventListener('mouseenter', stopCar);
+  $('newsTrack').addEventListener('mouseleave', startCar);
+  $('newsTrack').addEventListener('focusin', stopCar);
+  $('newsTrack').addEventListener('focusout', (e) => {
+    if (!e.relatedTarget || !$('newsTrack').contains(e.relatedTarget)) startCar();
+  });
+  $('newsPrev').addEventListener('click', () => carStep(-1));
+  $('newsNext').addEventListener('click', () => carStep(1));
+
+  async function loadNews() {
+    const chosen = NEWS_SOURCES.filter((s) => CFG.news.sources.includes(s.id));
+    $('newsSrc').textContent = chosen.length + (chosen.length === 1 ? ' Quelle' : ' Quellen');
+    if (!chosen.length) {
+      newsPool = [];
+      renderCarousel();
+      return;
+    }
+    const res = await Promise.allSettled(chosen.map((s) => (s.load ? s.load() : loadFeed(s))));
+    const bySrc = {};
+    res.forEach((r) => { if (r.status === 'fulfilled') for (const n of r.value) (bySrc[n.src] = bySrc[n.src] || []).push(n); });
+    const keys = Object.keys(bySrc);
+    newsPool = [];
+    for (let i = 0; newsPool.length < 60 && keys.length; i++) {
+      let added = false;
+      for (const k of keys) { const it = bySrc[k][i]; if (it) { newsPool.push(it); added = true; } }
+      if (!added) break;
+    }
+    renderCarousel();
+  }
+
+  /* ---- Einstellungen: Wetter-Anbieter/Ort, News-Quellen ---- */
+  const sheet = $('sheet');
+  let newsDirty = false;
+  function openSheet(kind, back) {
+    sheet.dataset.kind = kind;
+    sheet.dataset.back = back;
+    sheet.hidden = false;
+    $('sheetTitle').textContent = kind === 'wx' ? 'Wetter' : 'Nachrichten';
+    $('sheetSub').textContent = kind === 'wx'
+      ? 'Anbieter wählen und Ort suchen – alle Angaben werden gespeichert.'
+      : 'Quellen wählen – die Schlagzeilen wechseln ausgewogen zwischen ihnen.';
+    renderSheet();
+  }
+  function closeSheet() {
+    sheet.hidden = true;
+    if (newsDirty) { newsDirty = false; loadNews(); }
+    focusEl($(sheet.dataset.back || 'q'));
+  }
+  $('sheetDone').addEventListener('click', closeSheet);
+  sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+
+  function optBtn(label, note, on, onClick) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'opt' + (on ? ' on' : ''); b.dataset.f = '';
+    const t = document.createElement('b'); t.textContent = label;
+    const s = document.createElement('small'); s.textContent = note;
+    b.append(t, s);
+    b.addEventListener('click', () => onClick(b));
+    return b;
+  }
+  function heading(text) {
+    const h = document.createElement('h4'); h.textContent = text; return h;
+  }
+
+  function renderSheet() {
+    const body = $('sheetBody');
+    body.textContent = '';
+    if (sheet.dataset.kind === 'wx') {
+      body.append(heading('Anbieter'));
+      const prov = document.createElement('div'); prov.className = 'opts';
+      for (const [id, p] of Object.entries(WX_PROVIDERS)) {
+        const b = optBtn(p.name, p.note, CFG.wx.provider === id, () => {
+          CFG.wx.provider = id;
+          saveCfg();
+          prov.querySelectorAll('.opt').forEach((x) => x.classList.toggle('on', x === b));
+          $('sheetNow').textContent = 'Ort: ' + CFG.wx.city + ' · ' + p.name;
+          loadWeather();
+        });
+        prov.append(b);
+      }
+      body.append(prov);
+
+      body.append(heading('Ort'));
+      const input = document.createElement('input');
+      input.className = 'cfginput'; input.dataset.f = '';
+      input.placeholder = 'Stadt suchen…'; input.autocomplete = 'off';
+      input.setAttribute('aria-label', 'Stadt suchen');
+      const results = document.createElement('div'); results.className = 'results';
+      let seq = 0;
+      input.addEventListener('input', () => {
+        const term = input.value.trim();
+        results.textContent = '';
+        if (term.length < 2) return;
+        const mine = ++seq;
+        setTimeout(async () => {
+          if (mine !== seq || !document.contains(results)) return;
+          try {
+            const cities = await searchCities(term);
+            if (mine !== seq || !document.contains(results)) return;
+            results.textContent = '';
+            if (!cities.length) {
+              const p = document.createElement('p'); p.className = 'hint2'; p.textContent = 'Kein Ort gefunden'; results.append(p);
+              return;
+            }
+            for (const c of cities) {
+              const b = optBtn(c.name, [c.admin1, c.country].filter(Boolean).join(' · '), false, () => {
+                CFG.wx.city = c.name;
+                CFG.wx.lat = c.latitude;
+                CFG.wx.lon = c.longitude;
+                saveCfg();
+                loadWeather();
+                closeSheet();
+              });
+              b.classList.add('city');
+              results.append(b);
+            }
+          } catch (_) {
+            if (!document.contains(results)) return;
+            const p = document.createElement('p'); p.className = 'hint2'; p.textContent = 'Ortssuche nicht erreichbar'; results.append(p);
+          }
+        }, 300);
+      });
+      body.append(input, results);
+      $('sheetNow').textContent = 'Ort: ' + CFG.wx.city + ' · ' + (WX_PROVIDERS[CFG.wx.provider]?.name || CFG.wx.provider);
+    } else {
+      body.append(heading('Quellen'));
+      const opts = document.createElement('div'); opts.className = 'opts';
+      const count = document.createElement('span');
+      const paintCount = () => { count.textContent = CFG.news.sources.length + ' ausgewählt'; };
+      paintCount();
+      for (const s of NEWS_SOURCES) {
+        const b = optBtn(s.name, s.note, CFG.news.sources.includes(s.id), () => {
+          const set = new Set(CFG.news.sources);
+          if (set.has(s.id)) set.delete(s.id); else set.add(s.id);
+          CFG.news.sources = [...set];
+          b.classList.toggle('on', set.has(s.id));
+          paintCount();
+          newsDirty = true;
+          saveCfg();
+        });
+        opts.append(b);
+      }
+      body.append(opts);
+      const quick = document.createElement('div'); quick.className = 'opts'; quick.style.marginTop = '12px';
+      quick.append(
+        optBtn('Alle', 'jede Quelle', false, () => {
+          CFG.news.sources = NEWS_SOURCES.map((s) => s.id);
+          newsDirty = true; saveCfg(); renderSheet(); focusEl($('sheetBody').querySelector('[data-f]'));
+        }),
+        optBtn('Keine', 'nur selbst wählen', false, () => {
+          CFG.news.sources = [];
+          newsDirty = true; saveCfg(); renderSheet(); focusEl($('sheetBody').querySelector('[data-f]'));
+        }),
+      );
+      body.append(quick);
+      $('sheetNow').textContent = count.textContent;
+    }
+    focusEl(body.querySelector('[data-f]'));
+  }
+  $('wxCard').addEventListener('click', () => openSheet('wx', 'wxCard'));
+  $('newsCfg').addEventListener('click', () => openSheet('news', 'newsCfg'));
+
+  /* ---- Start ---- */
+  applyWidgetOrder();
+  document.querySelectorAll('[data-widget]').forEach(widgetDnd);
+  fillQuick();
+  fillSearches();
+  loadWeather();
+  loadNews();
+  setInterval(loadWeather, 15 * 60 * 1000);
+  setInterval(loadNews, 15 * 60 * 1000);
+  })();
+</script>
+</body>
+</html>
