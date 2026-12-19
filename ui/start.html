@@ -162,7 +162,8 @@
   .tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
     background: color-mix(in srgb, var(--accent) 8%, var(--surface)); transform: translateY(-1px); }
   .tile .ava { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px;
-    font-size: 20px; font-weight: 800; background: hsl(var(--h) 60% 45% / .35); border: 1px solid hsl(var(--h) 70% 70% / .25); }
+    font-size: 20px; font-weight: 800; background: hsl(var(--h) 60% 45% / .35); border: 1px solid hsl(var(--h) 70% 70% / .25); position: relative; }
+  .tile .ava img.fav { position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; object-fit: contain; }
   .tile .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
   .tile .ttl { font-size: clamp(14px, 1.15vw, 17px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tile .host { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

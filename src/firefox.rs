@@ -144,9 +144,17 @@ fn links(items: &[(String, String)], kind: &str, hot: &std::collections::HashSet
             let host = host.split('/').next().unwrap_or(host);
             let letter = title.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "?".into());
             let mark = if hot.contains(url) { " hot" } else { "" };
+            // Favicon raten; der Buchstabe bleibt als Fallback, bis das Bild geladen ist.
+            let fav = if url.starts_with("http") {
+                format!("<img class=\"fav\" alt=\"\" loading=\"lazy\" decoding=\"async\" referrerpolicy=\"no-referrer\" \
+                         src=\"https://{}/favicon.ico\" onload=\"this.parentElement.style.color='transparent'\" \
+                         onerror=\"this.remove()\">", esc(host))
+            } else {
+                String::new()
+            };
             format!(
                 "<a class=\"tile{mark}\" data-f href=\"{u}\" title=\"{u}\" style=\"--h:{h}\" data-k=\"{kind}\">\
-                 <span class=\"ava\">{l}</span><span class=\"meta\"><span class=\"ttl\">{t}</span>\
+                 <span class=\"ava\">{l}{fav}</span><span class=\"meta\"><span class=\"ttl\">{t}</span>\
                  <span class=\"host\">{host}</span></span></a>",
                 u = esc(url),
                 t = esc(title),
