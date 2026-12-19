@@ -25,7 +25,7 @@
   .hero { flex: none; width: 100%; max-width: 1000px; margin: 0 auto; }
   .searchwrap { position: relative; }
   #q { width: 100%; padding: clamp(12px, 1.7vh, 20px) clamp(20px, 2.2vw, 30px); font: inherit; font-size: clamp(16px, 1.6vw, 21px);
-    color: var(--text); background: color-mix(in srgb, var(--surface) 78%, transparent); border: 2px solid var(--stroke);
+    color: var(--text); background: color-mix(in srgb, var(--surface) 78%, transparent); border: 2px solid var(--control-border);
     border-radius: 999px; outline: none; backdrop-filter: blur(24px); box-shadow: 0 16px 48px rgba(0, 0, 0, .32);
     transition: border-color .15s, box-shadow .15s; }
   #q::placeholder { color: var(--faint); }
@@ -93,13 +93,20 @@
   .chip:hover { border-color: var(--accent); }
   .empty { color: var(--faint); font-size: 13px; margin: 8px 0 0; }
 
-  /* Widgets per Drag & Drop sortieren – gleiche Rückmeldung wie in der Tab-Leiste:
-     Einfüge-Linie an den Rändern, Outline in der Mitte (dort: tauschen). */
-  .widget[draggable="true"] { cursor: grab; }
-  .widget.dragging { opacity: .4; }
+  /* Standard-DnD (docs/UI-CONVENTIONS.md): Linie an den Rändern = einsetzen,
+     Outline in der Mitte = tauschen – überall gleich. */
+  .widget[draggable="true"], .tile[draggable="true"] { cursor: grab; }
+  .dragging { opacity: .4; }
   .dropline { position: absolute; top: 10px; bottom: 10px; width: 2px; border-radius: 2px;
     background: var(--accent); display: none; z-index: 6; }
-  .widget.droptarget { outline: 2px solid var(--accent); }
+  .dropline.h { top: auto; bottom: auto; left: 10px; right: 10px; width: auto; height: 2px; }
+  .droptarget { outline: 2px solid var(--accent); }
+  [data-section] { position: relative; }
+  .secgrip { position: absolute; top: 8px; right: 8px; z-index: 5; cursor: grab; color: var(--faint);
+    background: var(--surface); border: 1px solid var(--stroke); border-radius: 8px; padding: 2px 8px;
+    font: inherit; font-size: 14px; line-height: 1.2; opacity: 0; transition: opacity var(--dur) var(--ease); }
+  [data-section]:hover .secgrip, .secgrip:focus-visible { opacity: 1; }
+  .sr { position: absolute; left: -9999px; }
 
   /* Nachrichten-Karussell: breite Karten, horizontal scrollbar, umlaufend */
   .newscar { flex: none; display: flex; flex-direction: column; min-height: 0; }
@@ -142,6 +149,8 @@
   .tile { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 10px 16px; border-radius: 18px;
     text-decoration: none; color: var(--text); border: 1px solid var(--stroke); overflow: hidden; background: var(--surface);
     transition: transform .12s var(--ease), border-color .12s; }
+  .tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface)); transform: translateY(-1px); }
   .tile .ava { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px;
     font-size: 20px; font-weight: 800; background: hsl(var(--h) 60% 45% / .35); border: 1px solid hsl(var(--h) 70% 70% / .25); }
   .tile .meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -177,7 +186,7 @@
   .opt small { color: var(--muted); font-size: 12px; }
   .opt.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
   .cfginput { width: 100%; padding: 16px 20px; border-radius: 16px; background: var(--surface);
-    border: 1px solid var(--stroke); color: var(--text); font: inherit; outline: none; }
+    border: 1px solid var(--control-border); color: var(--text); font: inherit; outline: none; }
   .cfginput:focus { border-color: var(--accent); }
   .results { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
   .results .opt { flex-direction: row; align-items: baseline; gap: 10px; }
@@ -203,6 +212,12 @@
   @media (max-width: 640px) {
     .clock .time { font-size: 36px; }
   }
+  /* Kurzes Fenster: die Seite scrollt, statt dass das Lesezeichen-Raster auf 0 schrumpft. */
+  @media (max-height: 600px) {
+    body { overflow-y: auto; }
+    main { height: auto; min-height: 100vh; }
+    .marks .grid { overflow-y: visible; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -213,14 +228,15 @@
     <div class="clock"><span class="time" id="clock">--:--</span><span class="date" id="today"></span></div>
   </header>
 
-  <section class="hero">
+  <section class="hero" data-section="hero">
     <div class="searchwrap">
-      <input id="q" data-f placeholder="Suchen oder Adresse eingeben…" autofocus autocomplete="off" spellcheck="false">
-      <div id="sugg"></div>
+      <input id="q" data-f placeholder="Suchen oder Adresse eingeben…" autofocus autocomplete="off" spellcheck="false"
+        aria-label="Suchen oder Adresse eingeben" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list">
+      <div id="sugg" role="listbox" aria-label="Suchvorschläge"></div>
     </div>
   </section>
 
-  <section class="widgets" id="widgets" aria-label="Widgets">
+  <section class="widgets" id="widgets" data-section="widgets" aria-label="Widgets">
     <div class="widget wx" id="wxCard" data-widget="wx" data-f role="button" tabindex="0" aria-label="Wetter und Ort einstellen">
       <div class="lbl">Wetter <b id="wxCity">Berlin</b></div>
       <div class="wxrow"><div class="wxicon" id="wxIcon">🌡️</div><div class="wxtemp" id="wxTemp">…°</div></div>
@@ -236,10 +252,11 @@
     </div>
   </section>
 
-  <section class="newscar" aria-label="Nachrichten">
+  <section class="newscar" data-section="news" aria-label="Nachrichten">
     <div class="carhead">
       <h2>Nachrichten <span class="count" id="newsSrc">Quellen</span></h2>
       <div class="carctl">
+        <button class="gear" type="button" data-f id="newsAuto" aria-label="Nachrichten automatisch wechseln pausieren">⏸</button>
         <button class="gear" type="button" data-f id="newsPrev" aria-label="Vorherige Nachrichten">‹</button>
         <button class="gear" type="button" data-f id="newsNext" aria-label="Nächste Nachrichten">›</button>
         <button class="gear" type="button" data-f id="newsCfg" aria-label="Nachrichtenquellen wählen">⚙</button>
@@ -248,7 +265,7 @@
     <div class="track" id="newsTrack"></div>
   </section>
 
-  <section class="marks" aria-label="Lesezeichen">
+  <section class="marks" data-section="marks" aria-label="Lesezeichen">
     <h2>Lesezeichen <span class="count">{{APP_COUNT}}</span></h2>
     <div class="grid">
 {{APPS}}
@@ -284,6 +301,8 @@
     news: { sources: ['tagesschau', 'deutschlandfunk', 'dw', 'spiegel', 'zeit', 'heise'] },
     searches: [],
     widgets: ['wx', 'popular', 'searches'],
+    sections: ['hero', 'widgets', 'news', 'marks'],
+    tiles: [],
   };
   const saved = window.START_CFG || {};
   const CFG = {
@@ -291,6 +310,8 @@
     news: Object.assign({}, DEFAULTS.news, saved.news),
     searches: Array.isArray(saved.searches) ? saved.searches.filter((s) => typeof s === 'string').slice(0, 8) : [],
     widgets: Array.isArray(saved.widgets) ? saved.widgets.filter((s) => typeof s === 'string') : DEFAULTS.widgets.slice(),
+    sections: Array.isArray(saved.sections) ? saved.sections.filter((s) => typeof s === 'string') : DEFAULTS.sections.slice(),
+    tiles: Array.isArray(saved.tiles) ? saved.tiles.filter((s) => typeof s === 'string') : [],
   };
   if (!Array.isArray(CFG.news.sources)) CFG.news.sources = DEFAULTS.news.sources.slice();
   CFG.searches = CFG.searches.slice();
@@ -364,38 +385,66 @@
     }
   }
 
-  /* Widgets sortieren: dasselbe Drag & Drop wie in der Tab-Leiste –
-     Linie an den Rändern = einsetzen, Outline in der Mitte = tauschen. */
-  function applyWidgetOrder() {
-    const row = $('widgets');
-    const ids = [...row.querySelectorAll('[data-widget]')].map((el) => el.dataset.widget);
-    for (const id of ids) if (!CFG.widgets.includes(id)) CFG.widgets.push(id);
-    CFG.widgets = CFG.widgets.filter((id) => ids.includes(id));
-    for (const id of CFG.widgets) row.append(row.querySelector('[data-widget="' + id + '"]'));
+  /* Reihenfolge anwenden: unbekannte Elemente hinten anhängen, dann die
+     gespeicherte Reihenfolge der vorhandenen Elemente übernehmen. */
+  function applyOrder(row, key, sel, idOf) {
+    const els = [...row.querySelectorAll(sel)];
+    const ids = els.map(idOf);
+    for (const id of ids) if (!CFG[key].includes(id)) CFG[key].push(id);
+    CFG[key] = CFG[key].filter((id) => ids.includes(id));
+    for (const id of CFG[key]) row.append(els.find((el) => idOf(el) === id));
   }
-  function widgetDnd(el) {
+  const applyWidgetOrder = () => applyOrder($('widgets'), 'widgets', '[data-widget]', (el) => el.dataset.widget);
+  const applySectionOrder = () => applyOrder(document.querySelector('main'), 'sections', '[data-section]', (el) => el.dataset.section);
+  const applyTileOrder = () => applyOrder(document.querySelector('.marks .grid'), 'tiles', '.tile', (el) => el.getAttribute('href'));
+  /* Standard-DnD für alle sortierbaren Flächen (docs/UI-CONVENTIONS.md):
+     Linie an den Rändern = einsetzen, Outline in der Mitte = tauschen.
+     opt = { type, id, get, set, apply, axis: 'x'|'y', handle?, keys? } */
+  function stdDnd(el, opt) {
     const line = document.createElement('div');
-    line.className = 'dropline';
+    line.className = 'dropline' + (opt.axis === 'y' ? ' h' : '');
     el.append(line);
+    const src = opt.handle || el;
+    const keys = opt.keys || el;
     let pos = null;
-    el.draggable = true;
-    el.addEventListener('dragstart', (ev) => {
-      ev.dataTransfer.setData('text/plain', 'widget:' + el.dataset.widget);
+    src.draggable = true;
+    if (!opt.keys && !el.hasAttribute('tabindex') && !/^(A|BUTTON)$/.test(el.tagName)) el.tabIndex = 0;
+    keys.setAttribute('aria-keyshortcuts', opt.axis === 'y' ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
+    keys.addEventListener('keydown', (ev) => {
+      if (!ev.altKey) return;
+      const back = opt.axis === 'y' ? ev.key === 'ArrowUp' : ev.key === 'ArrowLeft';
+      const fwd = opt.axis === 'y' ? ev.key === 'ArrowDown' : ev.key === 'ArrowRight';
+      if (!back && !fwd) return;
+      const order = opt.get().slice();
+      const i = order.indexOf(opt.id());
+      const j = i + (fwd ? 1 : -1);
+      if (i < 0 || j < 0 || j >= order.length) return;
+      ev.preventDefault(); ev.stopPropagation();
+      order.splice(i, 1); order.splice(j, 0, opt.id());
+      opt.set(order); saveCfg(); opt.apply(); keys.focus();
+    });
+    src.addEventListener('dragstart', (ev) => {
+      ev.dataTransfer.setData('text/plain', opt.type + ':' + opt.id());
       ev.dataTransfer.effectAllowed = 'move';
       el.classList.add('dragging');
     });
-    el.addEventListener('dragend', () => {
+    src.addEventListener('dragend', () => {
       el.classList.remove('dragging');
       line.style.display = 'none'; el.classList.remove('droptarget'); pos = null;
     });
     el.addEventListener('dragover', (ev) => {
       ev.preventDefault();
       const r = el.getBoundingClientRect();
-      const px = ev.clientX - r.left;
-      pos = px < r.width * 0.3 ? 'before' : px > r.width * 0.7 ? 'after' : 'swap';
+      const p = opt.axis === 'y' ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width;
+      pos = p < 0.3 ? 'before' : p > 0.7 ? 'after' : 'swap';
       line.style.display = pos === 'swap' ? 'none' : 'block';
-      line.style.left = pos === 'before' ? '-1px' : 'auto';
-      line.style.right = pos === 'after' ? '-1px' : 'auto';
+      if (opt.axis === 'y') {
+        line.style.top = pos === 'before' ? '-1px' : 'auto';
+        line.style.bottom = pos === 'after' ? '-1px' : 'auto';
+      } else {
+        line.style.left = pos === 'before' ? '-1px' : 'auto';
+        line.style.right = pos === 'after' ? '-1px' : 'auto';
+      }
       el.classList.toggle('droptarget', pos === 'swap');
     });
     el.addEventListener('dragleave', () => {
@@ -405,23 +454,23 @@
       ev.preventDefault(); ev.stopPropagation();
       line.style.display = 'none'; el.classList.remove('droptarget');
       const raw = ev.dataTransfer.getData('text/plain');
-      const src = raw.startsWith('widget:') ? raw.slice(7) : '';
-      const target = el.dataset.widget;
-      if (!src || src === target) return;
-      const order = CFG.widgets.slice();
-      const from = order.indexOf(src), to = order.indexOf(target);
+      const srcId = raw.startsWith(opt.type + ':') ? raw.slice(opt.type.length + 1) : '';
+      const target = opt.id();
+      if (!srcId || srcId === target) return;
+      const order = opt.get().slice();
+      const from = order.indexOf(srcId), to = order.indexOf(target);
       if (from < 0 || to < 0) return;
       if (pos === 'swap') {
-        order[from] = target; order[to] = src;
+        order[from] = target; order[to] = srcId;
       } else {
         order.splice(from, 1);
-        order.splice(order.indexOf(target) + (pos === 'after' ? 1 : 0), 0, src);
+        order.splice(order.indexOf(target) + (pos === 'after' ? 1 : 0), 0, srcId);
       }
-      CFG.widgets = order;
-      saveCfg();
-      applyWidgetOrder();
+      opt.set(order); saveCfg(); opt.apply();
     });
   }
+  const widgetDnd = (el) => stdDnd(el, { type: 'widget', id: () => el.dataset.widget,
+    get: () => CFG.widgets, set: (v) => { CFG.widgets = v; }, apply: applyWidgetOrder, axis: 'x' });
 
   function iconBox(kind, title, url) {
     const box = document.createElement('span');
@@ -445,6 +494,8 @@
     const a = document.createElement('a');
     a.className = 'sg';
     a.href = item.url || '#';
+    a.setAttribute('role', 'option');
+    a.setAttribute('aria-selected', 'false');
     a.append(iconBox(item.kind, item.title, item.url));
     const meta = document.createElement('span');
     meta.className = 'sgmeta';
@@ -472,29 +523,44 @@
     const raw = q.value.trim(), v = raw.toLowerCase();
     sugg.textContent = '';
     sel = -1;
+    q.removeAttribute('aria-activedescendant');
     const recents = CFG.searches.filter((s) => !v || s.toLowerCase().includes(v)).slice(0, v ? 3 : 6);
     if (recents.length) {
       const head = document.createElement('div'); head.className = 'sghead'; head.textContent = 'Zuletzt gesucht';
+      head.setAttribute('role', 'presentation');
       sugg.append(head);
       for (const s of recents) sugg.append(suggRow({ title: s, kind: 'Zuletzt', fill: s }));
     }
-    if (!v) { sugg.classList.toggle('show', recents.length > 0); return; }
+    if (!v) {
+      const open = recents.length > 0;
+      sugg.classList.toggle('show', open);
+      q.setAttribute('aria-expanded', String(open));
+      return;
+    }
     const seen = new Set();
     const hits = entries.filter((e) => (e.title + ' ' + e.url).toLowerCase().includes(v))
       .filter((e) => !seen.has(e.url) && (seen.add(e.url), true)).slice(0, 6);
     if (hits.length) {
       const head = document.createElement('div'); head.className = 'sghead'; head.textContent = 'Seiten'; sugg.append(head);
+      head.setAttribute('role', 'presentation');
       for (const e of hits) sugg.append(suggRow(e));
     }
     const head = document.createElement('div'); head.className = 'sghead'; head.textContent = 'Suche'; sugg.append(head);
+    head.setAttribute('role', 'presentation');
     sugg.append(suggRow({ title: 'Suche nach „' + raw + '“', url: searchUrl(raw), kind: 'Suche', sub: 'Google', search: true }));
     sugg.classList.add('show');
+    q.setAttribute('aria-expanded', 'true');
   }
   function move(d) {
     const items = [...sugg.querySelectorAll('a.sg')];
     if (!items.length) return;
     sel = (sel + d + items.length) % items.length;
-    items.forEach((a, i) => a.classList.toggle('sel', i === sel));
+    items.forEach((a, i) => {
+      a.classList.toggle('sel', i === sel);
+      a.setAttribute('aria-selected', String(i === sel));
+    });
+    if (!items[sel].id) items[sel].id = 'sg-' + sel;
+    q.setAttribute('aria-activedescendant', items[sel].id);
     reveal(items[sel]);
   }
   q.addEventListener('input', renderSugg);
@@ -502,7 +568,7 @@
     if (e.key === 'ArrowDown' && sugg.classList.contains('show')) { e.preventDefault(); move(1); }
     else if (e.key === 'ArrowUp' && sugg.classList.contains('show')) { e.preventDefault(); move(-1); }
     else if (e.key === 'Escape') {
-      if (sugg.classList.contains('show')) sugg.classList.remove('show'); else q.blur();
+      if (sugg.classList.contains('show')) { sugg.classList.remove('show'); q.setAttribute('aria-expanded', 'false'); } else q.blur();
     } else if (e.key === 'Enter') {
       const items = [...sugg.querySelectorAll('a.sg')];
       const it = sel >= 0 ? items[sel] : null;
@@ -519,7 +585,7 @@
     }
   });
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('.searchwrap')) sugg.classList.remove('show');
+    if (!e.target.closest('.searchwrap')) { sugg.classList.remove('show'); q.setAttribute('aria-expanded', 'false'); }
   });
 
   /* ---- TV-Navigation: räumliche Pfeiltasten über alle fokussierbaren Karten ---- */
@@ -686,7 +752,7 @@
     return out.slice(0, 30);
   }
 
-  let newsPool = [], carTimer = null;
+  let newsPool = [], carTimer = null, carPaused = false;
   function renderCarousel() {
     const track = $('newsTrack');
     track.textContent = '';
@@ -729,7 +795,7 @@
     track.scrollTo({ left: next, behavior: reduce ? 'auto' : 'smooth' });
   }
   function stopCar() { if (carTimer) { clearInterval(carTimer); carTimer = null; } }
-  function startCar() { stopCar(); if (!reduce) carTimer = setInterval(() => carStep(1), 7000); }
+  function startCar() { stopCar(); if (!reduce && !carPaused) carTimer = setInterval(() => carStep(1), 7000); }
   $('newsTrack').addEventListener('mouseenter', stopCar);
   $('newsTrack').addEventListener('mouseleave', startCar);
   $('newsTrack').addEventListener('focusin', stopCar);
@@ -738,6 +804,15 @@
   });
   $('newsPrev').addEventListener('click', () => carStep(-1));
   $('newsNext').addEventListener('click', () => carStep(1));
+  /* Automatischen Wechsel ausdrücklich pausieren/fortsetzen (nicht nur bei Hover/Fokus). */
+  function setCarPaused(p) {
+    carPaused = p;
+    const b = $('newsAuto');
+    b.textContent = p ? '▶' : '⏸';
+    b.setAttribute('aria-label', p ? 'Nachrichten automatisch wechseln fortsetzen' : 'Nachrichten automatisch wechseln pausieren');
+    if (p) stopCar(); else startCar();
+  }
+  $('newsAuto').addEventListener('click', () => setCarPaused(!carPaused));
 
   async function loadNews() {
     const chosen = NEWS_SOURCES.filter((s) => CFG.news.sources.includes(s.id));
@@ -767,6 +842,7 @@
     sheet.dataset.kind = kind;
     sheet.dataset.back = back;
     sheet.hidden = false;
+    document.querySelector('main').inert = true;
     $('sheetTitle').textContent = kind === 'wx' ? 'Wetter' : 'Nachrichten';
     $('sheetSub').textContent = kind === 'wx'
       ? 'Anbieter wählen und Ort suchen – alle Angaben werden gespeichert.'
@@ -775,11 +851,22 @@
   }
   function closeSheet() {
     sheet.hidden = true;
+    document.querySelector('main').inert = false;
     if (newsDirty) { newsDirty = false; loadNews(); }
     focusEl($(sheet.dataset.back || 'q'));
   }
   $('sheetDone').addEventListener('click', closeSheet);
   sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+  /* Fokus-Falle: Tab bleibt im Dialog. */
+  sheet.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const f = [...sheet.querySelectorAll('button, input, a[href], [tabindex]:not([tabindex="-1"])')]
+      .filter((el) => el.offsetParent !== null && !el.disabled);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  });
 
   function optBtn(label, note, on, onClick) {
     const b = document.createElement('button');
@@ -895,6 +982,19 @@
   /* ---- Start ---- */
   applyWidgetOrder();
   document.querySelectorAll('[data-widget]').forEach(widgetDnd);
+  applySectionOrder();
+  document.querySelectorAll('[data-section]').forEach((el) => {
+    const grip = document.createElement('button');
+    grip.type = 'button'; grip.className = 'secgrip'; grip.textContent = '⠿';
+    grip.setAttribute('aria-label', 'Sektion verschieben: ' + (el.getAttribute('aria-label') || el.dataset.section));
+    el.append(grip);
+    stdDnd(el, { type: 'section', id: () => el.dataset.section, get: () => CFG.sections,
+      set: (v) => { CFG.sections = v; }, apply: applySectionOrder, axis: 'y', handle: grip, keys: grip });
+  });
+  applyTileOrder();
+  document.querySelectorAll('.marks .tile').forEach((el) => stdDnd(el, { type: 'tile',
+    id: () => el.getAttribute('href'), get: () => CFG.tiles, set: (v) => { CFG.tiles = v; },
+    apply: applyTileOrder, axis: 'x' }));
   fillQuick();
   fillSearches();
   loadWeather();
