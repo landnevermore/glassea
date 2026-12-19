@@ -107,6 +107,12 @@
     font: inherit; font-size: 14px; line-height: 1.2; opacity: 0; transition: opacity var(--dur) var(--ease); }
   [data-section]:hover .secgrip, .secgrip:focus-visible { opacity: 1; }
   .sr { position: absolute; left: -9999px; }
+  .minimenu { position: fixed; z-index: 50; display: flex; flex-direction: column; min-width: 160px;
+    padding: 6px; border-radius: 12px; background: var(--bg); border: 1px solid var(--stroke);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
+  .minimenu button { text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none;
+    color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+  .minimenu button:hover { background: var(--hover); }
 
   /* Nachrichten-Karussell: breite Karten, horizontal scrollbar, umlaufend */
   .newscar { flex: none; display: flex; flex-direction: column; min-height: 0; }
@@ -225,7 +231,7 @@
 <main>
   <header class="top">
     <h1 id="greet">Willkommen</h1>
-    <div class="clock"><span class="time" id="clock">--:--</span><span class="date" id="today"></span></div>
+    <div class="clock"><span class="time" id="clock">--:--</span><span class="date" id="today"></span><button class="gear" type="button" id="layoutCfg" aria-label="Layout anpassen">⠿</button></div>
   </header>
 
   <section class="hero" data-section="hero">
@@ -303,6 +309,7 @@
     widgets: ['wx', 'popular', 'searches'],
     sections: ['hero', 'widgets', 'news', 'marks'],
     tiles: [],
+    hidden: [],
   };
   const saved = window.START_CFG || {};
   const CFG = {
@@ -312,6 +319,7 @@
     widgets: Array.isArray(saved.widgets) ? saved.widgets.filter((s) => typeof s === 'string') : DEFAULTS.widgets.slice(),
     sections: Array.isArray(saved.sections) ? saved.sections.filter((s) => typeof s === 'string') : DEFAULTS.sections.slice(),
     tiles: Array.isArray(saved.tiles) ? saved.tiles.filter((s) => typeof s === 'string') : [],
+    hidden: Array.isArray(saved.hidden) ? saved.hidden.filter((s) => typeof s === 'string') : [],
   };
   if (!Array.isArray(CFG.news.sources)) CFG.news.sources = DEFAULTS.news.sources.slice();
   CFG.searches = CFG.searches.slice();
@@ -389,10 +397,12 @@
      gespeicherte Reihenfolge der vorhandenen Elemente übernehmen. */
   function applyOrder(row, key, sel, idOf) {
     const els = [...row.querySelectorAll(sel)];
-    const ids = els.map(idOf);
+    for (const el of els) el.style.display = CFG.hidden.includes(key + ':' + idOf(el)) ? 'none' : '';
+    const vis = els.filter((el) => el.style.display !== 'none');
+    const ids = vis.map(idOf);
     for (const id of ids) if (!CFG[key].includes(id)) CFG[key].push(id);
     CFG[key] = CFG[key].filter((id) => ids.includes(id));
-    for (const id of CFG[key]) row.append(els.find((el) => idOf(el) === id));
+    for (const id of CFG[key]) row.append(vis.find((el) => idOf(el) === id));
   }
   const applyWidgetOrder = () => applyOrder($('widgets'), 'widgets', '[data-widget]', (el) => el.dataset.widget);
   const applySectionOrder = () => applyOrder(document.querySelector('main'), 'sections', '[data-section]', (el) => el.dataset.section);
@@ -410,18 +420,22 @@
     src.draggable = true;
     if (!opt.keys && !el.hasAttribute('tabindex') && !/^(A|BUTTON)$/.test(el.tagName)) el.tabIndex = 0;
     keys.setAttribute('aria-keyshortcuts', opt.axis === 'y' ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
+    const move = (dir) => {
+      const order = opt.get().slice();
+      const i = order.indexOf(opt.id());
+      const j = i + dir;
+      if (i < 0 || j < 0 || j >= order.length) return false;
+      order.splice(i, 1); order.splice(j, 0, opt.id());
+      opt.set(order); saveCfg(); opt.apply(); keys.focus();
+      return true;
+    };
     keys.addEventListener('keydown', (ev) => {
       if (!ev.altKey) return;
       const back = opt.axis === 'y' ? ev.key === 'ArrowUp' : ev.key === 'ArrowLeft';
       const fwd = opt.axis === 'y' ? ev.key === 'ArrowDown' : ev.key === 'ArrowRight';
       if (!back && !fwd) return;
-      const order = opt.get().slice();
-      const i = order.indexOf(opt.id());
-      const j = i + (fwd ? 1 : -1);
-      if (i < 0 || j < 0 || j >= order.length) return;
       ev.preventDefault(); ev.stopPropagation();
-      order.splice(i, 1); order.splice(j, 0, opt.id());
-      opt.set(order); saveCfg(); opt.apply(); keys.focus();
+      move(fwd ? 1 : -1);
     });
     src.addEventListener('dragstart', (ev) => {
       ev.dataTransfer.setData('text/plain', opt.type + ':' + opt.id());
@@ -468,9 +482,64 @@
       }
       opt.set(order); saveCfg(); opt.apply();
     });
+    return move;
   }
-  const widgetDnd = (el) => stdDnd(el, { type: 'widget', id: () => el.dataset.widget,
-    get: () => CFG.widgets, set: (v) => { CFG.widgets = v; }, apply: applyWidgetOrder, axis: 'x' });
+  /* Griff ⠿ an einer Fläche: ziehen zum Sortieren, Rechtsklick für Optionen. */
+  function gripFor(el, name, key, idOf, axis, get, set, apply) {
+    const grip = document.createElement('button');
+    grip.type = 'button'; grip.className = 'secgrip'; grip.textContent = '⠿'; grip.dataset.f = '';
+    grip.setAttribute('aria-label', 'Verschieben oder Optionen: ' + name);
+    grip.addEventListener('click', (ev) => ev.stopPropagation());
+    el.append(grip);
+    const move = stdDnd(el, { type: key.slice(0, -1), id: idOf, get, set, apply, axis, handle: grip, keys: grip });
+    const up = axis === 'y' ? 'Nach oben' : 'Nach links';
+    const down = axis === 'y' ? 'Nach unten' : 'Nach rechts';
+    grip.addEventListener('contextmenu', (ev) => {
+      ev.preventDefault(); ev.stopPropagation();
+      miniMenu(ev.clientX, ev.clientY, [
+        { label: up, run: () => move(-1) },
+        { label: down, run: () => move(1) },
+        { label: 'Entfernen', run: () => { hideItem(key, idOf()); apply(); } },
+      ]);
+    });
+    return grip;
+  }
+  function miniMenu(x, y, items) {
+    document.querySelector('.minimenu')?.remove();
+    const m = document.createElement('div');
+    m.className = 'minimenu';
+    for (const it of items) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.f = ''; b.textContent = it.label;
+      b.addEventListener('click', () => { m.remove(); it.run(); });
+      m.append(b);
+    }
+    document.body.append(m);
+    m.style.left = x + 'px'; m.style.top = y + 'px';
+    const r = m.getBoundingClientRect();
+    if (r.right > innerWidth - 8) m.style.left = Math.max(8, innerWidth - r.width - 8) + 'px';
+    if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - r.height - 8) + 'px';
+    const close = (e) => {
+      if (e.type === 'keydown' && e.key !== 'Escape') return;
+      if (e.type === 'mousedown' && m.contains(e.target)) return;
+      m.remove();
+      document.removeEventListener('mousedown', close, true);
+      document.removeEventListener('keydown', close, true);
+    };
+    document.addEventListener('mousedown', close, true);
+    document.addEventListener('keydown', close, true);
+    focusEl(m.querySelector('button'));
+  }
+  function hideItem(key, id) {
+    const k = key + ':' + id;
+    if (!CFG.hidden.includes(k)) CFG.hidden.push(k);
+    CFG[key] = CFG[key].filter((x) => x !== id);
+    saveCfg();
+  }
+  function showItem(key, id) {
+    CFG.hidden = CFG.hidden.filter((x) => x !== key + ':' + id);
+    saveCfg();
+  }
 
   function iconBox(kind, title, url) {
     const box = document.createElement('span');
@@ -843,10 +912,12 @@
     sheet.dataset.back = back;
     sheet.hidden = false;
     document.querySelector('main').inert = true;
-    $('sheetTitle').textContent = kind === 'wx' ? 'Wetter' : 'Nachrichten';
+    $('sheetTitle').textContent = kind === 'wx' ? 'Wetter' : kind === 'news' ? 'Nachrichten' : 'Layout';
     $('sheetSub').textContent = kind === 'wx'
       ? 'Anbieter wählen und Ort suchen – alle Angaben werden gespeichert.'
-      : 'Quellen wählen – die Schlagzeilen wechseln ausgewogen zwischen ihnen.';
+      : kind === 'news'
+        ? 'Quellen wählen – die Schlagzeilen wechseln ausgewogen zwischen ihnen.'
+        : 'Sektionen und Widgets ein- oder ausblenden – Reihenfolge per Ziehen am Griff oder Alt+Pfeil.';
     renderSheet();
   }
   function closeSheet() {
@@ -941,7 +1012,7 @@
       });
       body.append(input, results);
       $('sheetNow').textContent = 'Ort: ' + CFG.wx.city + ' · ' + (WX_PROVIDERS[CFG.wx.provider]?.name || CFG.wx.provider);
-    } else {
+    } else if (sheet.dataset.kind === 'news') {
       body.append(heading('Quellen'));
       const opts = document.createElement('div'); opts.className = 'opts';
       const count = document.createElement('span');
@@ -973,24 +1044,46 @@
       );
       body.append(quick);
       $('sheetNow').textContent = count.textContent;
+    } else {
+      const groups = [
+        ['sections', '[data-section]', 'Sektionen'],
+        ['widgets', '#widgets [data-widget]', 'Widgets'],
+      ];
+      for (const [key, sel, label] of groups) {
+        body.append(heading(label));
+        const opts = document.createElement('div'); opts.className = 'opts';
+        for (const e of document.querySelectorAll(sel)) {
+          const id = key === 'sections' ? e.dataset.section : e.dataset.widget;
+          const name = key === 'sections' ? (e.getAttribute('aria-label') || id)
+            : (e.querySelector('.lbl')?.textContent || id).trim().split(/\s+/).slice(0, 2).join(' ');
+          const visible = !CFG.hidden.includes(key + ':' + id);
+          opts.append(optBtn(name, visible ? 'sichtbar' : 'ausgeblendet', visible, () => {
+            if (visible) hideItem(key, id); else showItem(key, id);
+            if (key === 'sections') applySectionOrder(); else applyWidgetOrder();
+            renderSheet();
+          }));
+        }
+        body.append(opts);
+      }
+      $('sheetNow').textContent = 'Reihenfolge: ziehen oder Alt+Pfeil';
     }
     focusEl(body.querySelector('[data-f]'));
   }
   $('wxCard').addEventListener('click', () => openSheet('wx', 'wxCard'));
   $('newsCfg').addEventListener('click', () => openSheet('news', 'newsCfg'));
+  $('layoutCfg').addEventListener('click', () => openSheet('widgets', 'layoutCfg'));
 
   /* ---- Start ---- */
   applyWidgetOrder();
-  document.querySelectorAll('[data-widget]').forEach(widgetDnd);
+  document.querySelectorAll('[data-widget]').forEach((el) => gripFor(el,
+    (el.querySelector('.lbl')?.textContent || el.dataset.widget).trim().split(/\s+/).slice(0, 2).join(' '),
+    'widgets', () => el.dataset.widget, 'x',
+    () => CFG.widgets, (v) => { CFG.widgets = v; }, applyWidgetOrder));
   applySectionOrder();
-  document.querySelectorAll('[data-section]').forEach((el) => {
-    const grip = document.createElement('button');
-    grip.type = 'button'; grip.className = 'secgrip'; grip.textContent = '⠿';
-    grip.setAttribute('aria-label', 'Sektion verschieben: ' + (el.getAttribute('aria-label') || el.dataset.section));
-    el.append(grip);
-    stdDnd(el, { type: 'section', id: () => el.dataset.section, get: () => CFG.sections,
-      set: (v) => { CFG.sections = v; }, apply: applySectionOrder, axis: 'y', handle: grip, keys: grip });
-  });
+  document.querySelectorAll('[data-section]').forEach((el) => gripFor(el,
+    el.getAttribute('aria-label') || el.dataset.section,
+    'sections', () => el.dataset.section, 'y',
+    () => CFG.sections, (v) => { CFG.sections = v; }, applySectionOrder));
   applyTileOrder();
   document.querySelectorAll('.marks .tile').forEach((el) => stdDnd(el, { type: 'tile',
     id: () => el.getAttribute('href'), get: () => CFG.tiles, set: (v) => { CFG.tiles = v; },
