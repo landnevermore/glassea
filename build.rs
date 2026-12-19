@@ -6,6 +6,14 @@ fn main() {
     {
         let mut res = winres::WindowsResource::new();
         res.set_icon("assets/glassea.ico");
+        let v = env!("CARGO_PKG_VERSION");
+        let parts: Vec<u64> = v.split('.').map(|p| p.parse().unwrap_or(0)).collect();
+        let num = |i: usize| parts.get(i).copied().unwrap_or(0);
+        let ver = (num(0) << 48) | (num(1) << 32) | (num(2) << 16);
+        res.set_version_info(winres::VersionInfo::FILEVERSION, ver);
+        res.set_version_info(winres::VersionInfo::PRODUCTVERSION, ver);
+        res.set("FileVersion", v);
+        res.set("ProductVersion", v);
         res.compile().expect("Icon-Ressource kompilieren");
     }
     js_syntax_check();
