@@ -1,5 +1,7 @@
 # PWA-Plan
 
+**Status: zurückgestellt.** Erst weiterdenken, dann bauen – offene Fragen stehen unten.
+
 Ziel: PWAs getrennt behandeln, an die Taskleiste heften, Favicon zuverlässig speichern und ein Devkit anbieten.
 
 ## Status heute
@@ -46,6 +48,29 @@ Eigene View im User Space („PWA-Devkit“):
 
 ## Reihenfolge
 
-1. Icon-Speicherung + Verknüpfung (Anheften).
-2. Getrennte Fenster/AppUserModelID.
-3. Devkit-View + `window.glassea`-Erweiterung.
+1. Fragen unten klären.
+2. Icon-Speicherung + Verknüpfung (Anheften).
+3. Getrennte Fenster/AppUserModelID.
+4. Devkit-View + `window.glassea`-Erweiterung.
+
+## Offene Fragen (erst klären, dann bauen)
+
+### Was braucht eine PWA wirklich?
+
+- Eigenes Fenster/Profil oder Tab im Hauptfenster?
+- Welche Web-APIs müssen funktionieren: Notifications, Badge, File-Handler, Protocol-Handler,
+  Share, Clipboard, Offline/Service-Worker?
+- Icon: Quelle (Manifest oder Favicon), Formate (PNG/ICO), wann wird es aktualisiert?
+- Wie aktualisiert sich die PWA selbst – Service Worker + Cache, oder lädt Glassea neu?
+- Taskleiste: nur Verknüpfung oder auch Sprunglisten (Jump Lists)?
+- Berechtigungen pro App?
+- Deinstallation: Daten löschen oder behalten?
+
+### Was braucht das Update-System noch?
+
+- Integrität: exe-Hash/Signatur aus dem Release prüfen (heute nur MZ-Check) – wichtig gegen
+  manipulierte Downloads.
+- Update-Kanäle (stable/beta) und Rollback auf die Vorversion?
+- Changelog in der UI-Sprache, „Später“-Option, Rückmeldung bei manuellem Check?
+- Delta-Updates (nur Diff laden) oder reichen ~8 MB exe-Download?
+- Update im laufenden Betrieb vs. beim Beenden – beides anbieten?
