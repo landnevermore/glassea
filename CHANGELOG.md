@@ -5,6 +5,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-20
+
+### Fixed
+- URLs and search terms passed by the Windows shell/search are now opened instead of being ignored.
+- The update changelog is collapsed by default and rendered as formatted markdown.
+
 ## [0.4.0] - 2026-12-20
 
 ### Added
@@ -68,7 +74,8 @@ First tagged release of Glassea.
 - PWA support and BitTorrent downloads (librqbit).
 - Shared toast notification system (`ui/toast.js`) and unified design tokens (`ui/theme.css`).
 
-[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.4.0...main
+[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.4.1...main
+[0.4.1]: https://github.com/landnevermore/glassea/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/landnevermore/glassea/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/landnevermore/glassea/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/landnevermore/glassea/compare/v0.1.0...v0.2.0
