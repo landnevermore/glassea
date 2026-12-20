@@ -1017,7 +1017,14 @@
         row('Startseite öffnen', 'Im aktuellen Tab', [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]),
         row('Startseiten-Editor', 'Layout, Widgets, Kopfzeile', [soon()]),
       ]);
-      section('window', 'Fenster', [row('Vollbild', 'F11', [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })])]);
+      section('window', 'Fenster', [
+        row('Vollbild', 'F11', [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]),
+        row('Standardbrowser', 'Windows-Einstellungen', [vBtn('Einrichten', () => post('cc:setdefault'))]),
+      ]);
+      section('import', 'Import', [
+        row('Firefox', 'Lesezeichen, Verlauf, Passwörter', [vBtn('Importieren', () => post('cc:ffimport'))]),
+        row('Passwörter aus Chrome/Edge', 'Im Passwörter-Bereich', [vBtn('Öffnen', openCredentials)]),
+      ]);
       section('torrent', 'Torrents', [pBox]);
       section('privacy', 'Datenschutz & Daten', [
         row('Verlauf löschen', 'Gespeicherten Verlauf entfernen', [soon()]),

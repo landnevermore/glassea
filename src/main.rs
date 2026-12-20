@@ -1587,6 +1587,8 @@ impl Browser {
                     }
                 }
             }
+            "cc:ffimport" => self.spawn_firefox_import(),
+            "cc:setdefault" => self.register_as_browser(),
             _ if cmd.starts_with("cc:tor") => {
                 self.run_torrent_cmd(&msg[3..]);
                 // Offene View mit frischem Stand neu rendern.
@@ -2159,6 +2161,87 @@ impl Browser {
             data_dir().join("profile.json"),
             serde_json::to_string_pretty(&self.profile).unwrap_or_default(),
         );
+    }
+
+    /// Importiert Firefox-Daten (Lesezeichen, Verlauf, Passwörter) im Hintergrund – nur auf Wunsch.
+    fn spawn_firefox_import(&self) {
+        let proxy = self.proxy.clone();
+        let bm_path = self.bm_path.clone();
+        let cred_path = self.cred_path.clone();
+        let bm_needs_import = !bm_path.exists();
+        std::thread::spawn(move || {
+            let profile = firefox::profile_dir();
+            let ff = profile.as_deref().and_then(firefox::import);
+            let bm = if bm_needs_import {
+                profile.as_deref().map(|p| {
+                    let mut s = bookmarks::Store::default();
+                    s.from_firefox(firefox::import_tree(p));
+                    s.save(&bm_path);
+                    s
+                })
+            } else {
+                None
+            };
+            let mut note = String::new();
+            let mut store_ok = true;
+            let mut creds = match credentials::load_store(&cred_path) {
+                Ok(c) => c,
+                Err(e) => {
+                    // Nie mit leerem Store weiterarbeiten: der nächste Save würde alles überschreiben.
+                    store_ok = false;
+                    note = format!("Passwort-Store nicht lesbar ({e}) - Import und Speichern übersprungen.");
+                    vec![]
+                }
+            };
+            if store_ok {
+                if let Some(p) = profile.as_deref() {
+                    match credentials::import_firefox(p) {
+                        Ok(imported) => {
+                            let n = imported.len();
+                            credentials::merge(&mut creds, imported);
+                            credentials::save_store(&cred_path, &creds);
+                            note = format!(
+                                "{n} Passwörter aus Firefox übernommen - User Space (Ctrl+K) oder Ctrl+Shift+P zum Ausfüllen."
+                            );
+                        }
+                        Err(e) => note = format!("Passwort-Import: {e}"),
+                    }
+                }
+            }
+            let _ = proxy.send_event(UserEvent::FirefoxImport(ff, creds, note, bm));
+        });
+    }
+
+    /// Trägt Glassea als Browser in der Registry ein und öffnet die Windows-Standardapps.
+    /// Windows erlaubt das Setzen des Standards seit Win10 nur noch über die Einstellungen-App.
+    fn register_as_browser(&mut self) {
+        let Ok(exe) = std::env::current_exe() else { return };
+        let exe = exe.display().to_string();
+        let cmd = format!("\"{exe}\" \"%1\"");
+        let add = |key: &str, name: Option<&str>, value: &str| {
+            let mut args: Vec<String> = vec!["add".into(), key.into()];
+            match name {
+                Some(n) => args.extend(["/v".into(), n.into()]),
+                None => args.push("/ve".into()),
+            }
+            args.extend(["/t".into(), "REG_SZ".into(), "/d".into(), value.into(), "/f".into()]);
+            let _ = std::process::Command::new("reg").args(&args).output();
+        };
+        add(r"HKCU\Software\Classes\Glassea", None, "Glassea HTML");
+        add(r"HKCU\Software\Classes\Glassea\shell\open\command", None, &cmd);
+        add(r"HKCU\Software\Classes\Glassea\DefaultIcon", None, &format!("{exe},0"));
+        add(r"HKCU\Software\Classes\Glassea\Application", Some("ApplicationName"), "Glassea");
+        add(r"HKCU\Software\Classes\Glassea\Application", Some("ApplicationIcon"), &format!("{exe},0"));
+        let cap = r"HKCU\Software\Glassea\Capabilities";
+        add(cap, Some("ApplicationName"), "Glassea");
+        add(cap, Some("ApplicationIcon"), &format!("{exe},0"));
+        add(&format!(r"{cap}\URLAssociations"), Some("http"), "Glassea");
+        add(&format!(r"{cap}\URLAssociations"), Some("https"), "Glassea");
+        add(r"HKCU\Software\RegisteredApplications", Some("Glassea"), r"Software\Glassea\Capabilities");
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "ms-settings:defaultapps"])
+            .spawn();
+        self.toast("info", "Standardbrowser", "In den Windows-Einstellungen Glassea auswählen");
     }
 
     fn update_result(&mut self, res: Result<(String, String), String>) {
@@ -2936,52 +3019,7 @@ fn main() -> wry::Result<()> {
     browser.push_tabs();
     browser.push_bookmarks();
 
-    // Firefox-Import (Lesezeichen, Verlauf, Passwörter) nach dem ersten Bild, ohne UI-Blockade.
-    {
-        let proxy = browser.proxy.clone();
-        let bm_needs_import = !bm_path.exists();
-        std::thread::spawn(move || {
-            let profile = firefox::profile_dir();
-            let ff = profile.as_deref().and_then(firefox::import);
-            let bm = if bm_needs_import {
-                profile.as_deref().map(|p| {
-                    let mut s = bookmarks::Store::default();
-                    s.from_firefox(firefox::import_tree(p));
-                    s.save(&bm_path);
-                    s
-                })
-            } else {
-                None
-            };
-            let mut note = String::new();
-            let mut store_ok = true;
-            let mut creds = match credentials::load_store(&cred_path) {
-                Ok(c) => c,
-                Err(e) => {
-                    // Nie mit leerem Store weiterarbeiten: der nächste Save würde alles überschreiben.
-                    store_ok = false;
-                    note = format!("Passwort-Store nicht lesbar ({e}) - Import und Speichern übersprungen.");
-                    vec![]
-                }
-            };
-            if store_ok {
-                if let Some(p) = profile.as_deref() {
-                    match credentials::import_firefox(p) {
-                        Ok(imported) => {
-                            let n = imported.len();
-                            credentials::merge(&mut creds, imported);
-                            credentials::save_store(&cred_path, &creds);
-                            note = format!(
-                                "{n} Passwörter aus Firefox übernommen - User Space (Ctrl+K) oder Ctrl+Shift+P zum Ausfüllen."
-                            );
-                        }
-                        Err(e) => note = format!("Passwort-Import: {e}"),
-                    }
-                }
-            }
-            let _ = proxy.send_event(UserEvent::FirefoxImport(ff, creds, note, bm));
-        });
-    }
+    // Importe laufen nur auf Wunsch (Einstellungen -> Import), nicht automatisch beim Start.
 
     // Update-Prüfung im Hintergrund (GitHub Releases): lädt die neue exe nach profox-data\update.
     if updater::take_old() {
