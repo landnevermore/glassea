@@ -95,6 +95,14 @@ Die Leisten-Optik ist in `ui/chrome.html` definiert und wandert als gemeinsame K
 
 Reihenfolge: 1 vor 2, weil der Editor die Design-Komponenten direkt mitbenutzt.
 
+## Kopfzeile anpassbar
+
+- `CFG.header = { greet, showGreet, showClock, showDate, font }`, gespeichert wie der restliche Startseiten-State.
+- `greet`: eigener Begrüßungstext (leer = automatisch nach Tageszeit).
+- `showGreet` / `showClock` / `showDate`: einzeln ein-/ausblendbar.
+- `font`: Montserrat (gebündelt), Segoe UI Variable (System), Consolas (Mono), Georgia (Serif) – alles offline verfügbar, kein Download.
+- Konfiguration im Editor über eine „Kopfzeile“-Gruppe in der Palette; Änderungen gelten nach „Übernehmen“.
+
 ## Widget-Katalog (Brainstorm, priorisiert)
 Erste Ausbaustufe (Katalog + Konfiguration):
 - `note` Notizzettel · `links` eigene Link-Liste · `rss` Feed · `clock` Uhr/Datum · `weather` Wetter
