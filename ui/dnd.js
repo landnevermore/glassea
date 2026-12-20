@@ -29,6 +29,8 @@ function stdDnd(el, opt) {
   if (!opt.keys && !el.hasAttribute('tabindex') && !/^(A|BUTTON)$/.test(el.tagName)) el.tabIndex = 0;
   keys.setAttribute('aria-keyshortcuts', opt.axis === 'y' ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
   el.__dnd = { type: opt.type, id: opt.id, get: opt.get, set: opt.set, apply: opt.apply, onSwap: opt.onSwap };
+  if (!dndByType.has(opt.type)) dndByType.set(opt.type, new Set());
+  dndByType.get(opt.type).add(el);
   src.draggable = false;
   src.style.touchAction = 'none';
   src.addEventListener('dragstart', (ev) => ev.preventDefault());
@@ -61,6 +63,7 @@ function stdDnd(el, opt) {
     const { ghost, src: from, rect, target } = dnd;
     const final = to || rect;
     if (dndRaf) cancelAnimationFrame(dndRaf);
+    if (hitRaf) { cancelAnimationFrame(hitRaf); hitRaf = 0; }
     dndSpring = null; dndRaf = 0;
     ghost.style.transition = 'transform .2s cubic-bezier(.2,0,0,1), opacity .2s';
     ghost.style.transform = 'translate(' + (final.left - rect.left) + 'px,' + (final.top - rect.top) + 'px)';
@@ -88,7 +91,13 @@ function stdDnd(el, opt) {
     document.body.style.userSelect = 'none';
     el.classList.add('dragging');
     dnd = { type: opt.type, src: el, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, rect: r,
-      target: null, pos: null };
+      target: null, pos: null, scroller: (() => {
+        for (let p = el.parentElement; p; p = p.parentElement) {
+          const st = getComputedStyle(p);
+          if (/(auto|scroll)/.test(st.overflowY) && p.scrollHeight > p.clientHeight + 4) return p;
+        }
+        return document.scrollingElement || document.documentElement;
+      })() };
     if (!DND_REDUCE) {
       if (dndRaf) cancelAnimationFrame(dndRaf);
       dndSpring = { el: ghost, x: 0, y: 0, xv: 0, yv: 0, tx: 0, ty: 0, k: 1000, d: 60 };
@@ -96,11 +105,19 @@ function stdDnd(el, opt) {
     }
     document.addEventListener('keydown', onEsc, true);
   };
+  const dndByType = new Map(); // type -> registrierte Elemente (für FLIP ohne Voll-DOM-Scan)
+  let hitRaf = 0, hitLast = null;
   const follow = (e) => {
     const tx = e.clientX - dnd.dx - dnd.rect.left;
     const ty = e.clientY - dnd.dy - dnd.rect.top;
     if (dndSpring) { dndSpring.tx = tx; dndSpring.ty = ty; }
     else dnd.ghost.style.transform = 'translate(' + tx + 'px,' + ty + 'px) scale(1.03)';
+    // Zielsuche höchstens einmal pro Frame: elementsFromPoint + Layout sind teuer.
+    hitLast = e;
+    if (hitRaf) return;
+    hitRaf = requestAnimationFrame(() => { hitRaf = 0; if (dnd && hitLast) hitTest(hitLast); });
+  };
+  const hitTest = (e) => {
     const stack = document.elementsFromPoint(e.clientX, e.clientY);
     let hit = null;
     outer: for (const n of stack) {
@@ -114,16 +131,9 @@ function stdDnd(el, opt) {
       dndLine.style.display = 'none';
       if (hit) hit.append(dndLine);
     }
-    // Auto-Scroll nahe dem Rand: innerer Scroller unter dem Cursor, sonst die Seite.
+    // Auto-Scroll nahe dem Rand: Scroller wird einmal beim Drag-Start bestimmt.
     const edge = 60, max = 14;
-    const sc = (() => {
-      for (const n of stack) {
-        if (n.nodeType !== 1) continue;
-        const st = getComputedStyle(n);
-        if (/(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 4) return n;
-      }
-      return document.scrollingElement || document.documentElement;
-    })();
+    const sc = dnd.scroller;
     if (e.clientY < edge) sc.scrollTop -= (edge - e.clientY) / edge * max;
     else if (e.clientY > innerHeight - edge) sc.scrollTop += (e.clientY - (innerHeight - edge)) / edge * max;
     if (!hit) return;
@@ -154,7 +164,7 @@ function stdDnd(el, opt) {
         else { order.splice(i, 1); order.splice(order.indexOf(targetId) + (pos === 'after' ? 1 : 0), 0, srcId); }
         if (!(pos === 'swap' && to.onSwap)) {
         // FLIP: Positionen vor dem Umsortieren merken, danach weich nachziehen.
-        const els = DND_REDUCE ? [] : [...document.querySelectorAll('*')].filter((n) => n.__dnd && n.__dnd.type === dnd.type);
+        const els = DND_REDUCE ? [] : [...(dndByType.get(dnd.type) || [])].filter((n) => n.isConnected);
         const before = new Map(els.map((n) => [n, n.getBoundingClientRect()]));
         to.set(order); to.commit?.(); to.apply(order, srcId);
         for (const n of els) {
