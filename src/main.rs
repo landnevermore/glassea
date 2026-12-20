@@ -98,9 +98,18 @@ const probe = () => {
   const p = m[1].split(',').map(Number);
   // Nichts Deckendes gefunden (alpha 0) -> weißer Seitenhintergrund, nicht schwarz.
   const rgb = p.length > 3 && p[3] === 0 ? [255, 255, 255] : p;
+  const key = rgb.join(',');
+  if (key === probe.last) return; // nur bei echter Änderung melden
+  probe.last = key;
   const light = 0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2] > 140;
   if (window.ipc) window.ipc.postMessage('pagebg ' + (light ? 1 : 0) + ' rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')');
 };
+// Späte Farbwechsel (SPA-Routen, Theme-Umschalter, nachgeladene Header) nachziehen.
+let probeTimer = 0;
+const reprobe = () => { clearTimeout(probeTimer); probeTimer = setTimeout(probe, 120); };
+new MutationObserver(reprobe).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) reprobe(); });
+window.addEventListener('pageshow', reprobe);
 if (document.readyState === 'complete') probe();
 else window.addEventListener('load', probe, { once: true });
 
