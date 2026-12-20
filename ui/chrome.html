@@ -613,7 +613,7 @@
     back.onclick = (e) => { if (e.target === back) closeUspace(); };
 
     const card = mk('div', { width: 'min(1300px, 96vw)', height: 'min(840px, calc(100vh - 120px))',
-      display: 'flex', gap: '10px', padding: '12px', borderRadius: '16px', position: 'relative',
+      display: 'flex', flexDirection: 'column', borderRadius: '16px', position: 'relative',
       background: C.bg, color: C.fg, border: '1px solid ' + C.stroke,
       boxShadow: '0 32px 80px rgba(0,0,0,.55)', overflow: 'hidden',
       transform: REDUCE ? 'none' : 'scale(.96)', transition: REDUCE ? 'none' : 'transform .18s ' + EASE });
@@ -1906,7 +1906,23 @@
       content.prepend(banner);
     }
 
-    card.append(rail, content, viewPane);
+    // Aufbau wie im Startseiten-Editor: Kopfleiste, Hauptbereich, Fußleiste.
+    const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '10px 20px',
+      borderBottom: '1px solid ' + C.stroke });
+    bar.append(mk('strong', { fontSize: '15px', letterSpacing: '.3px' }, 'User Space'),
+      mk('span', { color: C.sub, fontSize: '12px' }, 'Strg+K · Esc schließt · Pfeile navigieren'));
+    const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '10px',
+      padding: '12px', position: 'relative' });
+    mainRow.append(rail, content, viewPane);
+    const foot = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 20px',
+      borderTop: '1px solid ' + C.stroke });
+    const closeBtn = mk('button', { marginLeft: 'auto', padding: '8px 18px', borderRadius: '999px',
+      border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '13px',
+      cursor: 'pointer' }, 'Schließen');
+    closeBtn.onclick = () => closeUspace();
+    focusables.push(closeBtn);
+    foot.append(mk('span', { color: C.sub, fontSize: '12px' }, 'Klick außerhalb oder Esc zum Schließen'), closeBtn);
+    card.append(bar, mainRow, foot);
     back.append(card);
     document.body.append(back);
     uspaceEl = back;
