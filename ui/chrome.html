@@ -71,6 +71,12 @@
     transition: background .1s, transform .15s ease; }
   .tab .x svg.icon { width: 11px; height: 11px; }
   .tab .x:hover { background: var(--layer); color: var(--text); }
+  /* Gemeinsame DnD-Engine (ui/dnd.js) */
+  .dropline { position: absolute; top: 10px; bottom: 10px; width: 2px; border-radius: 2px;
+    background: var(--accent); display: none; z-index: 6; pointer-events: none; }
+  .dropline.h { top: auto; bottom: auto; left: 10px; right: 10px; width: auto; height: 2px; }
+  .droptarget { outline: 2px solid var(--accent); }
+  .dragging { opacity: .4; }
 
   #newtab { border: 0; background: none; color: var(--text); width: 28px; height: 28px;
     border-radius: 8px; cursor: pointer; display: grid; place-items: center; flex: none;
@@ -354,34 +360,15 @@
       // Mittelklick schließt den Tab (und unterdrückt das Autoscroll-Cursor).
       el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
       el.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); send('close ' + t.id); } });
-      // Drag & Drop: sortieren (Linie) oder auf Tab-Mitte gruppieren.
-      const line = document.createElement('div');
-      line.style.cssText = 'position:absolute;top:2px;bottom:2px;width:2px;border-radius:2px;' +
-        'background:var(--accent);display:none;z-index:6';
-      el.append(line);
-      let dropPos = null;
-      el.draggable = true;
-      el.ondragstart = (ev) => { ev.dataTransfer.setData('text/plain', String(t.id)); el.style.opacity = '.4'; };
-      el.ondragend = () => el.style.opacity = '';
-      el.ondragover = (ev) => {
-        ev.preventDefault();
-        const r = el.getBoundingClientRect();
-        const px = ev.clientX - r.left;
-        dropPos = px < r.width * 0.3 ? 'before' : px > r.width * 0.7 ? 'after' : 'group';
-        line.style.display = dropPos === 'group' ? 'none' : 'block';
-        line.style.left = dropPos === 'before' ? '-1px' : 'auto';
-        line.style.right = dropPos === 'after' ? '-1px' : 'auto';
-        el.style.outline = dropPos === 'group' ? '2px solid var(--accent)' : 'none';
-      };
-      el.ondragleave = () => { line.style.display = 'none'; el.style.outline = 'none'; dropPos = null; };
-      el.ondrop = (ev) => {
-        ev.preventDefault(); ev.stopPropagation();
-        line.style.display = 'none'; el.style.outline = 'none';
-        const src = Number(ev.dataTransfer.getData('text/plain'));
-        if (!src || src === t.id) return;
-        if (dropPos === 'group') { send('tabgroup ' + src + ' ' + t.id); return; }
-        send('tabmove ' + src + ' ' + (tabs.indexOf(t) + (dropPos === 'after' ? 1 : 0)));
-      };
+      // Drag & Drop über die gemeinsame Engine: sortieren (Linie) oder Tab gruppieren (Mitte).
+      stdDnd(el, {
+        type: 'tab', id: () => String(t.id),
+        get: () => tabs.map((x) => String(x.id)),
+        set: () => {},
+        apply: (o, moved) => { const idx = o.indexOf(moved); if (idx >= 0) send('tabmove ' + moved + ' ' + idx); },
+        onSwap: (src, target) => send('tabgroup ' + src + ' ' + target),
+        axis: 'x',
+      });
       if (holder) holder.append(el); else nodes.push(el);
     }
     for (const n of nodes) strip.append(n);

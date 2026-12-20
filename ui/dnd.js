@@ -28,7 +28,7 @@ function stdDnd(el, opt) {
   const keys = opt.keys || el;
   if (!opt.keys && !el.hasAttribute('tabindex') && !/^(A|BUTTON)$/.test(el.tagName)) el.tabIndex = 0;
   keys.setAttribute('aria-keyshortcuts', opt.axis === 'y' ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
-  el.__dnd = { type: opt.type, id: opt.id, get: opt.get, set: opt.set, apply: opt.apply };
+  el.__dnd = { type: opt.type, id: opt.id, get: opt.get, set: opt.set, apply: opt.apply, onSwap: opt.onSwap };
   src.draggable = false;
   src.style.touchAction = 'none';
   src.addEventListener('dragstart', (ev) => ev.preventDefault());
@@ -148,12 +148,14 @@ function stdDnd(el, opt) {
       const srcId = from.__dnd.id(), targetId = to.id();
       const i = order.indexOf(srcId), j = order.indexOf(targetId);
       if (i >= 0 && j >= 0 && srcId !== targetId) {
-        if (pos === 'swap') { order[i] = targetId; order[j] = srcId; }
+        if (pos === 'swap' && to.onSwap) { to.onSwap(srcId, targetId); }
+        else if (pos === 'swap') { order[i] = targetId; order[j] = srcId; }
         else { order.splice(i, 1); order.splice(order.indexOf(targetId) + (pos === 'after' ? 1 : 0), 0, srcId); }
+        if (!(pos === 'swap' && to.onSwap)) {
         // FLIP: Positionen vor dem Umsortieren merken, danach weich nachziehen.
         const els = DND_REDUCE ? [] : [...document.querySelectorAll('*')].filter((n) => n.__dnd && n.__dnd.type === dnd.type);
         const before = new Map(els.map((n) => [n, n.getBoundingClientRect()]));
-        to.set(order); to.commit?.(); to.apply();
+        to.set(order); to.commit?.(); to.apply(order, srcId);
         for (const n of els) {
           const a = before.get(n), b = n.getBoundingClientRect();
           const dx = a.left - b.left, dy = a.top - b.top;
@@ -166,6 +168,7 @@ function stdDnd(el, opt) {
             setTimeout(() => { n.style.transition = ''; }, 240);
           });
         }
+        }
       }
     }
     settle(from.getBoundingClientRect());
@@ -173,6 +176,7 @@ function stdDnd(el, opt) {
 
   src.addEventListener('pointerdown', (ev) => {
     if (ev.button !== 0 || ev.altKey) return;
+    if (ev.target !== src && ev.target.closest && ev.target.closest('button')) return;
     const sx = ev.clientX, sy = ev.clientY, pid = ev.pointerId;
     const onMove = (e) => {
       if (e.pointerId !== pid) return;
@@ -185,7 +189,12 @@ function stdDnd(el, opt) {
       src.removeEventListener('pointermove', onMove);
       src.removeEventListener('pointerup', onUp);
       src.removeEventListener('pointercancel', onUp);
-      if (dnd) finish();
+      if (!dnd) return;
+      finish();
+      // Nach einem Drag den folgenden Klick schlucken (sonst aktiviert/öffnet das Element).
+      const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
+      document.addEventListener('click', swallow, { capture: true, once: true });
+      setTimeout(() => document.removeEventListener('click', swallow, true), 300);
     };
     src.setPointerCapture?.(pid);
     src.addEventListener('pointermove', onMove);

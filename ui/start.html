@@ -10,9 +10,13 @@
   html, body { height: 100%; }
   body { margin: 0; overflow: hidden; background: color-mix(in srgb, var(--bg) 74%, transparent); color: var(--text);
     font-family: "Montserrat", "Segoe UI", system-ui, sans-serif; font-size: 18px; line-height: 1.45; }
-  /* Eine Bildschirmseite, kein Seiten-Scroll: nur das Lesezeichen-Raster scrollt intern. */
-  main { position: relative; display: flex; flex-direction: column; gap: clamp(10px, 1.6vh, 20px);
-    height: 100vh; max-width: 1500px; margin: 0 auto; padding: clamp(14px, 2.2vh, 28px) var(--pad); }
+  /* 12-Spalten-Grid (docs/START-EDITOR.md): jedes Layout-Item wird per CFG.layout platziert.
+     Das Lesezeichen-Raster scrollt weiterhin intern, die Seite nur bei Überlauf. */
+  main { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr));
+    grid-template-rows: auto; grid-auto-rows: 88px; gap: 16px; align-content: start;
+    height: 100vh; overflow-y: auto; max-width: 1500px; margin: 0 auto;
+    padding: clamp(14px, 2.2vh, 28px) var(--pad); }
+  main > .top { grid-column: 1 / -1; grid-row: 1; }
 
   /* Kopf: Gruß + Uhr */
   .top { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
@@ -56,8 +60,8 @@
   #sugg .k { flex: none; margin-left: auto; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
     color: var(--sub); border: 1px solid var(--stroke); border-radius: 6px; padding: 2px 8px; }
 
-  /* Widgets: groß, eigene Karten */
-  .widgets { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+  /* Widgets: eigene Karten – die Sektion selbst ist nur eine Hülle, ihre Kinder sind Grid-Items. */
+  .widgets { display: contents; }
   .widget { position: relative; display: flex; flex-direction: column; justify-content: space-between; min-height: 118px;
     padding: clamp(14px, 1.6vw, 22px) clamp(16px, 1.8vw, 26px);
     border-radius: 24px; border: 1px solid var(--control-border); color: var(--text);
@@ -210,6 +214,78 @@
   .btn { padding: 12px 28px; border-radius: 999px; border: none; background: var(--accent); color: var(--accent-text);
     font: inherit; font-weight: 700; cursor: pointer; }
   .btn.ghost { background: var(--surface-2); color: var(--text); border: 1px solid var(--stroke); }
+  .btn:disabled { opacity: .4; cursor: default; }
+
+  /* ---- Startseiten-Editor (docs/START-EDITOR.md) ---- */
+  .editbtn { position: fixed; right: 20px; bottom: 20px; z-index: 30; width: 44px; height: 44px; border-radius: 50%;
+    display: grid; place-items: center; font-size: 18px; cursor: pointer; color: var(--muted);
+    background: var(--surface-2); border: 1px solid var(--stroke); backdrop-filter: blur(14px);
+    box-shadow: var(--shadow); transition: background .12s, color .12s, transform .12s; }
+  .editbtn:hover { background: var(--surface-3); color: var(--text); transform: translateY(-1px); }
+  .ed { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column;
+    background: color-mix(in srgb, var(--bg) 95%, transparent); backdrop-filter: blur(10px); }
+  .ed[hidden] { display: none; }
+  .ed-bar, .ed-foot { display: flex; align-items: center; gap: 14px; padding: 10px 20px; border-bottom: 1px solid var(--stroke); }
+  .ed-bar strong { font-size: 15px; letter-spacing: .3px; }
+  .ed-tip { color: var(--faint); font-size: 12px; }
+  .ed-tools { margin-left: auto; display: flex; gap: 8px; }
+  .ed-tools .btn, .ed-foot .btn { padding: 8px 18px; font-size: 13px; }
+  .ed-foot { border-bottom: 0; border-top: 1px solid var(--stroke); justify-content: flex-end; }
+  .ed-state { margin-right: auto; color: var(--faint); font-size: 12px; letter-spacing: .4px; }
+  .ed-main { flex: 1; min-height: 0; display: flex; }
+  .ed-stage { flex: 1; min-width: 0; overflow: auto; padding: 16px; }
+  .ed-stage main { height: auto; min-height: 100%; overflow: visible; padding: 16px var(--pad);
+    border: 1px dashed var(--stroke); border-radius: 16px; }
+  .ed-stage main::before { content: ''; position: absolute; top: 0; bottom: 0; left: var(--pad); right: var(--pad);
+    pointer-events: none; z-index: 0;
+    background-image: repeating-linear-gradient(90deg, color-mix(in srgb, var(--accent) 14%, transparent) 0 1px,
+      transparent 1px calc((100% - 176px) / 12 + 16px)); }
+  .ed-stage main::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; z-index: 0;
+    background: color-mix(in srgb, var(--accent) 45%, transparent); pointer-events: none; }
+  .ed-palette { width: 310px; flex: none; overflow: auto; border-left: 1px solid var(--stroke);
+    padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .ed-palette h4 { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--faint); }
+  .ed-pal { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ed-pal-item { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 10px 12px;
+    border-radius: 10px; border: 1px solid var(--stroke); background: var(--surface); color: var(--text);
+    font: inherit; font-size: 13px; cursor: grab; }
+  .ed-pal-item:hover { background: var(--surface-2); border-color: var(--accent); }
+  .ed-pal-item small { color: var(--faint); font-size: 11px; }
+  .ed-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px;
+    background: var(--surface-3); border: 1px solid var(--stroke); }
+  .ed-form[hidden] { display: none; }
+  .ed-form h4 { color: var(--text); }
+  .ed-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  .ed-field .cfginput { padding: 9px 12px; border-radius: 8px; font-size: 13px; }
+  textarea.cfginput { resize: vertical; font-family: inherit; }
+  .ed-formrow { display: flex; justify-content: flex-end; gap: 8px; }
+  .ed-formrow .btn { padding: 8px 16px; font-size: 13px; }
+  .ed-frame { position: relative; z-index: 1; min-width: 0; min-height: 0; overflow: visible;
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 12px;
+    background: color-mix(in srgb, var(--accent) 4%, transparent); }
+  .ed-frame.unbalanced { border-color: color-mix(in srgb, #e0a23c 80%, transparent); border-style: dashed; }
+  .ed-frame.sel, .ed-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ed-fhead { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: grab; user-select: none;
+    border-radius: 10px 10px 0 0; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+    color: var(--muted); background: color-mix(in srgb, var(--accent) 20%, var(--bg)); }
+  .ed-fhead:active { cursor: grabbing; }
+  .ed-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ed-size { margin-left: auto; color: var(--faint); letter-spacing: .5px; }
+  .ed-fbtns { display: flex; gap: 2px; }
+  .ed-fbtns button { width: 22px; height: 22px; border-radius: 6px; border: 1px solid var(--stroke);
+    background: var(--surface-2); color: var(--text); cursor: pointer; font-size: 12px; line-height: 1; }
+  .ed-fbtns button:hover { background: var(--accent); color: var(--accent-text); }
+  .ed-fbody { height: calc(100% - 31px); min-height: 0; overflow: auto; border-radius: 0 0 10px 10px; }
+  .ed-fbody > * { width: 100%; height: 100%; }
+  .ed-h { position: absolute; z-index: 3; background: var(--accent); border-radius: 4px; opacity: .7; }
+  .ed-h:hover { opacity: 1; }
+  .ed-h.e { right: -5px; top: 50%; transform: translateY(-50%); width: 10px; height: 26px; cursor: ew-resize; }
+  .ed-h.s { bottom: -5px; left: 50%; transform: translateX(-50%); height: 10px; width: 26px; cursor: ns-resize; }
+  .ed-h.se { right: -5px; bottom: -5px; width: 14px; height: 14px; cursor: nwse-resize; }
+  .clockw { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+  .clockw-t { font-size: clamp(24px, 2.6vw, 36px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
+  .clockw-d { color: var(--muted); font-size: 12px; text-transform: capitalize; }
+  .notew { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); font-size: 14px; }
 
   /* minimalistischer Scrollbar: erscheint erst bei Hover */
   ::-webkit-scrollbar { width: 12px; height: 12px; }
@@ -298,6 +374,27 @@
   </div>
 </div>
 
+<button class="editbtn" type="button" id="editBtn" data-f aria-label="Startseite bearbeiten">✎</button>
+<div class="ed" id="ed" hidden role="dialog" aria-modal="true" aria-label="Startseiten-Editor">
+  <div class="ed-bar">
+    <strong>Startseite bearbeiten</strong>
+    <span class="ed-tip">Ziehen am Griff · Ecken zum Größe ändern · Pfeile bewegen · Shift+Pfeile skalieren · Entf löschen</span>
+    <span class="ed-tools">
+      <button class="btn ghost" type="button" id="edUndo" disabled>↶ Zurück</button>
+      <button class="btn ghost" type="button" id="edRedo" disabled>↷ Vor</button>
+    </span>
+  </div>
+  <div class="ed-main">
+    <div class="ed-stage" aria-label="Startseiten-Vorschau"></div>
+    <aside class="ed-palette" aria-label="Widget-Katalog"></aside>
+  </div>
+  <div class="ed-foot">
+    <span class="ed-state" id="edState">Keine Änderungen</span>
+    <button class="btn ghost" type="button" id="edCancel">Abbrechen</button>
+    <button class="btn" type="button" id="edApply">Übernehmen</button>
+  </div>
+</div>
+
 <script>__DND__</script>
 <script>window.START_CFG = {{START_CFG}};</script>
 <script>
@@ -349,6 +446,8 @@
     sections: Array.isArray(saved.sections) ? saved.sections.filter((s) => typeof s === 'string') : DEFAULTS.sections.slice(),
     tiles: Array.isArray(saved.tiles) ? saved.tiles.filter((s) => typeof s === 'string') : [],
     hidden: Array.isArray(saved.hidden) ? saved.hidden.filter((s) => typeof s === 'string') : [],
+    layout: Array.isArray(saved.layout) ? saved.layout : null,
+    layoutVersion: Number.isFinite(saved.layoutVersion) ? saved.layoutVersion : 0,
   };
   if (!Array.isArray(CFG.news.sources)) CFG.news.sources = DEFAULTS.news.sources.slice();
   CFG.searches = CFG.searches.slice();
@@ -647,6 +746,7 @@
     reveal(el);
   }
   document.addEventListener('keydown', (e) => {
+    if (edState) return; /* Editor hat eigene Tastenbelegung */
     const a = document.activeElement;
     if (e.key === 'Escape' && !$('sheet').hidden) { e.preventDefault(); closeSheet(); return; }
     if (!$('sheet').hidden) return;
@@ -1034,7 +1134,724 @@
   $('newsCfg').addEventListener('click', () => openSheet('news', 'newsCfg'));
   $('layoutCfg').addEventListener('click', () => openSheet('widgets', 'layoutCfg'));
 
+  /* ---- Startseiten-Layout: Registry, Migration, 12-Spalten-Grid (docs/START-EDITOR.md) ---- */
+  const GRID = { cols: 12, row: 88, gap: 16 };
+  const LAYOUT_VERSION = 1;
+  const layoutNodes = new Map();
+  let layoutSeq = 0;
+  let edState = null;
+
+  const clampInt = (n, lo, hi, fallback) => {
+    const v = Number.isFinite(n) ? Math.round(n) : fallback;
+    return Math.max(lo, Math.min(hi, v));
+  };
+  const evenW = (w) => Math.max(2, Math.min(GRID.cols, (Math.round(w) || 4) & ~1));
+  const overlaps = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  const mk = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+
+  function island(title, body) {
+    const w = mk('div', 'widget small');
+    w.append(mk('div', 'lbl', title), body);
+    return w;
+  }
+  function parseLinks(v) {
+    if (Array.isArray(v)) return v.filter((l) => l && l.url);
+    return String(v || '').split('\n').map((s) => s.trim()).filter(Boolean).map((s) => {
+      const [a, b] = s.split('|').map((p) => p.trim());
+      return b ? { title: a, url: b } : { title: s, url: s };
+    }).filter((l) => l.url);
+  }
+  function linkRow(title, url) {
+    const a = mk('a', 'qrow');
+    a.href = url;
+    a.dataset.f = '';
+    a.append(mk('span', 'qtitle', title || url));
+    return a;
+  }
+  function renderClock(item) {
+    const box = mk('div', 'clockw');
+    const t = mk('div', 'clockw-t'), d = mk('div', 'clockw-d');
+    box.append(t, d);
+    const paint = () => {
+      const now = new Date();
+      t.textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      d.textContent = now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    };
+    paint();
+    const iv = setInterval(() => { if (!document.contains(box)) { clearInterval(iv); return; } paint(); }, 30000);
+    return island((item.config && item.config.title) || 'Uhr', box);
+  }
+  function renderNote(item) {
+    const p = mk('p', 'notew', (item.config && item.config.text) || 'Notiz…');
+    return island((item.config && item.config.title) || 'Notiz', p);
+  }
+  function renderLinks(item) {
+    const list = mk('div', 'qlist');
+    const links = parseLinks(item.config && item.config.links);
+    if (!links.length) list.append(mk('p', 'empty', 'Noch keine Links'));
+    for (const l of links.slice(0, 8)) list.append(linkRow(l.title, l.url));
+    return island((item.config && item.config.title) || 'Links', list);
+  }
+  function renderRss(item) {
+    const list = mk('div', 'qlist');
+    const url = item.config && item.config.url;
+    const show = (items) => {
+      if (!document.contains(list)) return;
+      list.textContent = '';
+      if (!items.length) { list.append(mk('p', 'empty', 'Keine Einträge')); return; }
+      for (const it of items) list.append(linkRow(it.title, it.url));
+    };
+    if (!url) list.append(mk('p', 'empty', 'Feed-Adresse fehlt'));
+    else loadFeed({ name: (item.config && item.config.title) || 'RSS', feed: url })
+      .then((items) => show(items.slice(0, 6))).catch(() => show([]));
+    return island((item.config && item.config.title) || 'RSS', list);
+  }
+
+  const WIDGETS = {
+    weather: { label: 'Wetter', defaultSize: { w: 4, h: 2 }, configFields: () => [], render: () => $('wxCard') },
+    popular: { label: 'Meistbesucht', defaultSize: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('[data-widget="popular"]') },
+    searches: { label: 'Zuletzt gesucht', defaultSize: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('[data-widget="searches"]') },
+    news: { label: 'Nachrichten', defaultSize: { w: 12, h: 3 }, configFields: () => [], render: () => document.querySelector('.newscar') },
+    bookmarks: { label: 'Lesezeichen', defaultSize: { w: 12, h: 3 }, configFields: () => [], render: () => document.querySelector('.marks') },
+    clock: { label: 'Uhr', defaultSize: { w: 4, h: 1 }, configFields: () => [], custom: true, render: renderClock },
+    note: { label: 'Notiz', defaultSize: { w: 4, h: 2 }, configFields: () => ['text'], custom: true, render: renderNote },
+    links: { label: 'Links', defaultSize: { w: 4, h: 2 }, configFields: () => ['links'], custom: true, render: renderLinks },
+    rss: { label: 'RSS', defaultSize: { w: 6, h: 2 }, configFields: () => ['url'], custom: true, render: renderRss },
+  };
+  const PAGE_NODES = { hero: '.hero' };
+  const LEGACY_NODE = { hero: ['sections', 'hero'], news: ['sections', 'news'], bookmarks: ['sections', 'marks'],
+    weather: ['widgets', 'wx'], popular: ['widgets', 'popular'], searches: ['widgets', 'searches'] };
+
+  function cleanLayout(list) {
+    if (!Array.isArray(list)) return [];
+    const seen = new Set();
+    const out = [];
+    for (const raw of list) {
+      if (!raw || typeof raw !== 'object') continue;
+      const type = typeof raw.type === 'string' && (raw.type === 'hero' || WIDGETS[raw.type]) ? raw.type : null;
+      if (!type) continue;
+      let id = typeof raw.id === 'string' && raw.id ? raw.id : type + '-' + (++layoutSeq);
+      while (seen.has(id)) id = type + '-' + (++layoutSeq);
+      seen.add(id);
+      const def = type === 'hero' ? { w: 12, h: 1 } : WIDGETS[type].defaultSize;
+      const c = raw.cell || {};
+      const w = evenW(Number.isFinite(c.w) ? c.w : def.w);
+      const h = Math.max(1, Number.isFinite(c.h) ? Math.round(c.h) : def.h);
+      out.push({ id, type,
+        cell: { x: clampInt(c.x, 0, GRID.cols - w, 0), y: Math.max(0, Number.isFinite(c.y) ? Math.round(c.y) : 0), w, h },
+        config: raw.config && typeof raw.config === 'object' ? raw.config : {} });
+    }
+    return out;
+  }
+  /* Symmetrie-Regel 5: Kollisionen weichen nach unten aus, nie Überlappung. */
+  function resolveLayout(list) {
+    const placed = [];
+    for (const it of list.slice().sort((a, b) => a.cell.y - b.cell.y || a.cell.x - b.cell.x)) {
+      const c = it.cell;
+      while (placed.some((p) => overlaps(c, p))) c.y++;
+      placed.push(c);
+    }
+    return list;
+  }
+  /* Symmetrie-Regel 1: jede Zeile horizontal zentrieren (gleicher Freiraum links/rechts). */
+  function centerRows(list) {
+    const rows = new Map();
+    for (const it of list) {
+      if (!rows.has(it.cell.y)) rows.set(it.cell.y, []);
+      rows.get(it.cell.y).push(it);
+    }
+    for (const group of rows.values()) {
+      let min = GRID.cols, max = 0;
+      for (const it of group) { min = Math.min(min, it.cell.x); max = Math.max(max, it.cell.x + it.cell.w); }
+      const off = Math.round((GRID.cols - (max - min)) / 2) - min;
+      if (!off) continue;
+      for (const it of group) it.cell.x = Math.max(0, Math.min(GRID.cols - it.cell.w, it.cell.x + off));
+    }
+    return list;
+  }
+  /* Migration: alte Sektionen/Widgets/Kacheln werden einmalig zu layout-Items. */
+  function migrateLayout() {
+    if (Array.isArray(CFG.layout)) return;
+    const domSections = [...document.querySelectorAll('main > [data-section]')].map((e) => e.dataset.section);
+    const domWidgets = [...document.querySelectorAll('#widgets [data-widget]')].map((e) => e.dataset.widget);
+    const merge = (saved, dom) => {
+      const out = saved.filter((id) => dom.includes(id));
+      for (const id of dom) if (!out.includes(id)) out.push(id);
+      return out;
+    };
+    const secs = merge(CFG.sections.length ? CFG.sections : DEFAULTS.sections, domSections.length ? domSections : DEFAULTS.sections);
+    const wids = merge(CFG.widgets.length ? CFG.widgets : DEFAULTS.widgets, domWidgets.length ? domWidgets : DEFAULTS.widgets);
+    const items = [];
+    let y = 0;
+    for (const sec of secs) {
+      if (sec === 'hero') {
+        items.push({ id: 'hero', type: 'hero', cell: { x: 0, y, w: 12, h: 1 }, config: {} });
+        y += 1;
+      } else if (sec === 'widgets') {
+        let x = 0;
+        for (const w of wids) {
+          const type = w === 'wx' ? 'weather' : w;
+          if (!WIDGETS[type]) continue;
+          const d = WIDGETS[type].defaultSize;
+          items.push({ id: w, type, cell: { x, y, w: d.w, h: d.h }, config: {} });
+          x += d.w;
+        }
+        if (x) y += 2;
+      } else if (sec === 'news') {
+        items.push({ id: 'news', type: 'news', cell: { x: 0, y, w: 12, h: 3 }, config: {} });
+        y += 3;
+      } else if (sec === 'marks') {
+        items.push({ id: 'marks', type: 'bookmarks', cell: { x: 0, y, w: 12, h: 3 }, config: {} });
+        y += 3;
+      }
+    }
+    CFG.layout = cleanLayout(items);
+    CFG.layoutVersion = LAYOUT_VERSION;
+    saveCfg();
+  }
+
+  function ensureNode(item, claimed) {
+    let node = layoutNodes.get(item.id);
+    if (node && document.contains(node)) return node;
+    const reg = WIDGETS[item.type];
+    if (PAGE_NODES[item.type]) node = document.querySelector(PAGE_NODES[item.type]);
+    else if (reg) { node = reg.render(item); if (reg.custom && node) node.dataset.owned = '1'; }
+    if (node && claimed.has(node)) {
+      node = node.cloneNode(true);
+      node.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+      node.dataset.owned = '1';
+    }
+    if (!node) {
+      node = mk('div', 'widget');
+      node.dataset.owned = '1';
+      node.append(mk('div', 'lbl', item.type));
+    }
+    layoutNodes.set(item.id, node);
+    if (!node.isConnected) document.querySelector('main').append(node);
+    return node;
+  }
+  function legacyHidden(item) {
+    if (['weather', 'popular', 'searches'].includes(item.type) && CFG.hidden.includes('sections:widgets')) return true;
+    const l = LEGACY_NODE[item.type];
+    return !!l && CFG.hidden.includes(l[0] + ':' + l[1]);
+  }
+  function applyLayout() {
+    const claimed = new Set();
+    for (const item of CFG.layout) {
+      const node = ensureNode(item, claimed);
+      if (!node) continue;
+      claimed.add(node);
+      node.style.display = legacyHidden(item) ? 'none' : '';
+      node.style.gridColumn = (item.cell.x + 1) + ' / span ' + item.cell.w;
+      node.style.gridRow = (item.cell.y + 2) + ' / span ' + item.cell.h;
+      node.style.minWidth = '0';
+      node.style.minHeight = '0';
+      node.dataset.layoutId = item.id;
+    }
+    for (const [id, node] of [...layoutNodes]) {
+      if (CFG.layout.some((i) => i.id === id)) continue;
+      if (claimed.has(node)) { layoutNodes.delete(id); continue; }
+      if (node.dataset.owned) { node.remove(); layoutNodes.delete(id); }
+      else node.style.display = 'none';
+    }
+  }
+
+  /* ---- Editor: WYSIWYG-Overlay mit Grid, Drag, Resize, Palette, Undo ---- */
+  const itemLabel = (item) => (item.config && item.config.title)
+    || (item.type === 'hero' ? 'Suche' : (WIDGETS[item.type] && WIDGETS[item.type].label) || item.type);
+  function rowBalanced(item, list) {
+    const group = list.filter((i) => i.cell.y === item.cell.y);
+    let min = GRID.cols, max = 0;
+    for (const i of group) { min = Math.min(min, i.cell.x); max = Math.max(max, i.cell.x + i.cell.w); }
+    return min === GRID.cols - max;
+  }
+  function previewFor(item) {
+    if (PAGE_NODES[item.type]) {
+      const n = document.querySelector(PAGE_NODES[item.type]);
+      return n ? prepClone(n.cloneNode(true)) : mk('div', 'widget', 'Suche');
+    }
+    const reg = WIDGETS[item.type];
+    if (!reg) return mk('div', 'widget', item.type);
+    const n = reg.render(item);
+    if (!n) return mk('div', 'widget', reg.label);
+    if (reg.custom) return n;
+    return prepClone(n.cloneNode(true));
+  }
+  /* Kopie für die Editor-Vorschau: IDs bleiben für die Optik, aber nichts darf doppelt wirken. */
+  function prepClone(n) {
+    n.querySelectorAll('[autofocus]').forEach((x) => x.removeAttribute('autofocus'));
+    n.querySelectorAll('[data-layout-id]').forEach((x) => x.removeAttribute('data-layout-id'));
+    n.querySelectorAll('.secgrip').forEach((x) => x.remove());
+    n.style.display = '';
+    n.style.gridColumn = '';
+    n.style.gridRow = '';
+    return n;
+  }
+
+  function openEditor() {
+    if (edState) return;
+    const overlay = $('ed');
+    const stage = overlay.querySelector('.ed-stage');
+    stage.textContent = '';
+    const clone = document.querySelector('main').cloneNode(true);
+    clone.querySelectorAll('[autofocus]').forEach((n) => n.removeAttribute('autofocus'));
+    clone.querySelectorAll('.secgrip, .minimenu, .dropline').forEach((n) => n.remove());
+    clone.removeAttribute('inert');
+    clone.inert = false;
+    stage.append(clone);
+    stage.ondragover = (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes('text/plain')) e.preventDefault(); };
+    stage.ondrop = (e) => {
+      const type = e.dataTransfer.getData('text/plain');
+      if (!WIDGETS[type]) return;
+      e.preventDefault();
+      addItem(type);
+    };
+    edState = { overlay, stage, clone, layout: JSON.parse(JSON.stringify(CFG.layout || [])),
+      original: JSON.stringify(CFG.layout || []), undo: [], redo: [], frames: new Map() };
+    overlay.hidden = false;
+    document.querySelector('main').inert = true;
+    placeFrames();
+    renderPalette();
+    paintTools();
+    document.addEventListener('keydown', edKeys, true);
+    (stage.querySelector('.ed-fhead') || overlay.querySelector('.ed-pal-item'))?.focus();
+  }
+  function closeEditor() {
+    const st = edState;
+    if (!st) return;
+    document.removeEventListener('keydown', edKeys, true);
+    st.overlay.hidden = true;
+    st.stage.textContent = '';
+    st.frames.clear();
+    edState = null;
+    document.querySelector('main').inert = false;
+    $('editBtn').focus();
+  }
+  function applyEditor() {
+    const st = edState;
+    if (!st) return;
+    const list = cleanLayout(st.layout);
+    resolveLayout(list);
+    centerRows(list);
+    resolveLayout(list);
+    CFG.layout = list;
+    CFG.layoutVersion = LAYOUT_VERSION;
+    saveCfg();
+    for (const item of CFG.layout) {
+      if (!(WIDGETS[item.type] && WIDGETS[item.type].custom)) continue;
+      const n = layoutNodes.get(item.id);
+      if (n) { n.remove(); layoutNodes.delete(item.id); }
+    }
+    closeEditor();
+    applyLayout();
+  }
+
+  function frameFor(item) {
+    const st = edState;
+    let f = st.frames.get(item.id);
+    if (f) return f;
+    f = mk('div', 'ed-frame');
+    f.dataset.id = item.id;
+    f.tabIndex = 0;
+    const head = mk('div', 'ed-fhead');
+    const btns = mk('span', 'ed-fbtns');
+    const bcfg = mk('button', '', '⚙'), bdup = mk('button', '', '⧉'), bdel = mk('button', '', '✕');
+    bcfg.type = bdup.type = bdel.type = 'button';
+    bcfg.title = 'Konfigurieren'; bcfg.setAttribute('aria-label', 'Widget konfigurieren');
+    bdup.title = 'Duplizieren'; bdup.setAttribute('aria-label', 'Widget duplizieren');
+    bdel.title = 'Entfernen'; bdel.setAttribute('aria-label', 'Widget entfernen');
+    for (const b of [bcfg, bdup, bdel]) b.addEventListener('pointerdown', (e) => e.stopPropagation());
+    bcfg.addEventListener('click', () => openConfig(st.layout.find((i) => i.id === f.dataset.id)));
+    bdup.addEventListener('click', () => duplicateItem(f.dataset.id));
+    bdel.addEventListener('click', () => removeItem(f.dataset.id));
+    btns.append(bcfg, bdup, bdel);
+    head.append(mk('span', 'ed-name'), mk('span', 'ed-size'), btns);
+    const body = mk('div', 'ed-fbody');
+    body.inert = true;
+    const node = st.clone.querySelector('[data-layout-id="' + f.dataset.id + '"]');
+    if (node) {
+      node.replaceWith(f);
+      node.style.gridColumn = ''; node.style.gridRow = ''; node.style.display = '';
+      node.removeAttribute('data-layout-id');
+      body.append(node);
+    } else {
+      body.append(previewFor(item));
+    }
+    f.append(head, body);
+    for (const [cls, dir] of [['e', 'r'], ['s', 'b'], ['se', 'rb']]) {
+      const h = mk('div', 'ed-h ' + cls);
+      h.addEventListener('pointerdown', (ev) => startResize(ev, f, dir));
+      f.append(h);
+    }
+    f.addEventListener('focus', () => {
+      st.overlay.querySelectorAll('.ed-frame.sel').forEach((x) => x.classList.remove('sel'));
+      f.classList.add('sel');
+    });
+    head.addEventListener('pointerdown', () => { st.dragId = f.dataset.id; st.drop = null; });
+    head.addEventListener('pointermove', (e) => {
+      if (dnd && st.dragId === f.dataset.id) st.drop = { x: e.clientX, y: e.clientY };
+    });
+    stdDnd(f, {
+      type: 'layout',
+      id: () => f.dataset.id,
+      get: () => st.layout.map((i) => i.id),
+      set: (order) => reorderLayout(order),
+      apply: placeFrames,
+      axis: 'y',
+      handle: head,
+      keys: head,
+      commit: () => { st.dragId = null; st.drop = null; paintTools(); },
+    });
+    st.frames.set(item.id, f);
+    return f;
+  }
+  /* Ziehen: an der Cursor-Zelle platzieren; Tastatur/Alt-Pfeile belegen Slots neu. */
+  function cellFromPoint(px, py, w, h) {
+    const main = edState.stage.querySelector('main');
+    const rect = main.getBoundingClientRect();
+    const cs = getComputedStyle(main);
+    const left = rect.left + parseFloat(cs.paddingLeft);
+    const inner = rect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const colW = (inner - (GRID.cols - 1) * GRID.gap) / GRID.cols;
+    const stepX = colW + GRID.gap, stepY = GRID.row + GRID.gap;
+    const header = main.querySelector('.top');
+    const top = header ? header.getBoundingClientRect().bottom + GRID.gap : rect.top + parseFloat(cs.paddingTop);
+    const x = Math.round((px - left - (w * stepX) / 2) / stepX);
+    const y = Math.round((py - top - (h * stepY) / 2) / stepY);
+    return { x: Math.max(0, Math.min(GRID.cols - w, x)), y: Math.max(0, y), w, h };
+  }
+  function reorderLayout(order) {
+    const st = edState;
+    const byId = (id) => st.layout.find((i) => i.id === id);
+    if (st.dragId && st.drop && byId(st.dragId)) {
+      pushUndo();
+      const it = byId(st.dragId);
+      it.cell = cellFromPoint(st.drop.x, st.drop.y, it.cell.w, it.cell.h);
+      resolveLayout(st.layout);
+      placeFrames();
+      return;
+    }
+    const before = st.layout.map((i) => i.id);
+    let lo = -1, hi = -1;
+    for (let i = 0; i < order.length; i++) {
+      if (order[i] !== before[i]) { if (lo < 0) lo = i; hi = i; }
+    }
+    if (lo < 0) return;
+    pushUndo();
+    const windowIds = order.slice(lo, hi + 1);
+    const slots = windowIds.map((id) => ({ x: byId(id).cell.x, y: byId(id).cell.y }))
+      .sort((a, b) => a.y - b.y || a.x - b.x);
+    windowIds.forEach((id, k) => { const c = byId(id).cell; c.x = slots[k].x; c.y = slots[k].y; });
+    resolveLayout(st.layout);
+    placeFrames();
+  }
+  function placeFrames() {
+    const st = edState;
+    if (!st) return;
+    for (const item of st.layout) {
+      const f = frameFor(item);
+      f.style.gridColumn = (item.cell.x + 1) + ' / span ' + item.cell.w;
+      f.style.gridRow = (item.cell.y + 2) + ' / span ' + item.cell.h;
+      f.querySelector('.ed-size').textContent = item.cell.w + '×' + item.cell.h;
+      f.querySelector('.ed-name').textContent = itemLabel(item);
+      f.classList.toggle('unbalanced', !rowBalanced(item, st.layout));
+    }
+    for (const [id, f] of [...st.frames]) {
+      if (st.layout.some((i) => i.id === id)) continue;
+      f.remove();
+      st.frames.delete(id);
+    }
+    paintTools();
+  }
+  function refreshFrame(item) {
+    const f = edState && edState.frames.get(item.id);
+    if (!f) return;
+    const body = f.querySelector('.ed-fbody');
+    body.textContent = '';
+    body.append(previewFor(item));
+  }
+  function pushUndo() {
+    const st = edState;
+    if (!st) return;
+    st.undo.push(JSON.stringify(st.layout));
+    if (st.undo.length > 60) st.undo.shift();
+    st.redo.length = 0;
+    paintTools();
+  }
+  function undo() {
+    const st = edState;
+    if (!st || !st.undo.length) return;
+    st.redo.push(JSON.stringify(st.layout));
+    st.layout = JSON.parse(st.undo.pop());
+    placeFrames();
+  }
+  function redo() {
+    const st = edState;
+    if (!st || !st.redo.length) return;
+    st.undo.push(JSON.stringify(st.layout));
+    st.layout = JSON.parse(st.redo.pop());
+    placeFrames();
+  }
+  function paintTools() {
+    const st = edState;
+    if (!st) return;
+    $('edUndo').disabled = !st.undo.length;
+    $('edRedo').disabled = !st.redo.length;
+    $('edState').textContent = JSON.stringify(st.layout) !== st.original ? 'Änderungen vorhanden' : 'Keine Änderungen';
+  }
+  function removeItem(id) {
+    const st = edState;
+    const i = st.layout.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    pushUndo();
+    st.layout.splice(i, 1);
+    placeFrames();
+  }
+  function nextFree(w, h) {
+    w = evenW(w); h = Math.max(1, h);
+    for (let y = 0; y < 400; y++) {
+      for (let x = 0; x + w <= GRID.cols; x++) {
+        const c = { x, y, w, h };
+        if (!edState.layout.some((i) => overlaps(c, i.cell))) return c;
+      }
+    }
+    return { x: 0, y: 0, w, h };
+  }
+  function duplicateItem(id) {
+    const st = edState;
+    const src = st.layout.find((x) => x.id === id);
+    if (!src) return;
+    pushUndo();
+    st.layout.push({ id: src.type + '-' + (++layoutSeq), type: src.type,
+      cell: nextFree(src.cell.w, src.cell.h), config: JSON.parse(JSON.stringify(src.config || {})) });
+    placeFrames();
+  }
+  function addItem(type) {
+    const st = edState, reg = WIDGETS[type];
+    if (!st || !reg) return;
+    pushUndo();
+    st.layout.push({ id: type + '-' + (++layoutSeq), type, cell: nextFree(reg.defaultSize.w, reg.defaultSize.h), config: {} });
+    placeFrames();
+  }
+  /* Resize: standardmäßig symmetrisch um die Mitte, Alt hält die Kante fest. */
+  function startResize(ev, frame, dir) {
+    ev.preventDefault();
+    ev.stopPropagation();
+    const st = edState;
+    const item = st.layout.find((i) => i.id === frame.dataset.id);
+    if (!item) return;
+    const main = st.stage.querySelector('main');
+    const rect = main.getBoundingClientRect();
+    const cs = getComputedStyle(main);
+    const inner = rect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const colW = (inner - (GRID.cols - 1) * GRID.gap) / GRID.cols;
+    const rowH = GRID.row + GRID.gap;
+    const start = { x: ev.clientX, y: ev.clientY, cell: { ...item.cell } };
+    let snapped = false;
+    const move = (e) => {
+      if (!snapped) { pushUndo(); snapped = true; }
+      const dx = Math.round((e.clientX - start.x) / colW);
+      const dy = Math.round((e.clientY - start.y) / rowH);
+      let { x, y, w, h } = start.cell;
+      if (dir.includes('r')) {
+        if (e.altKey) w = start.cell.w + dx;
+        else { w = start.cell.w + 2 * dx; x = start.cell.x - dx; }
+      }
+      if (dir.includes('b')) {
+        if (e.altKey) h = start.cell.h + dy;
+        else { h = start.cell.h + 2 * dy; y = start.cell.y - dy; }
+      }
+      w = evenW(w); h = Math.max(1, h);
+      x = Math.max(0, Math.min(GRID.cols - w, x));
+      y = Math.max(0, y);
+      item.cell = { x, y, w, h };
+      placeFrames();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (snapped) { resolveLayout(st.layout); placeFrames(); }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  function edKeys(e) {
+    const st = edState;
+    if (!st) return;
+    if (e.key === 'Escape') {
+      if (dnd) return; /* laufendes Ziehen wird von stdDnd abgebrochen */
+      e.preventDefault(); e.stopPropagation(); closeEditor(); return;
+    }
+    if (e.target.matches && e.target.matches('input, textarea, select')) return;
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.stopPropagation(); if (e.shiftKey) redo(); else undo(); return; }
+    if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); e.stopPropagation(); redo(); return; }
+    if (e.altKey || mod) return;
+    const frame = e.target.closest && e.target.closest('.ed-frame');
+    if (!frame) return;
+    const item = st.layout.find((i) => i.id === frame.dataset.id);
+    if (!item) return;
+    const dir = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (dir) {
+      e.preventDefault(); e.stopPropagation();
+      pushUndo();
+      const c = item.cell;
+      if (e.shiftKey) {
+        if (dir[0]) { c.w = evenW(c.w + dir[0] * 2); c.x = Math.max(0, Math.min(GRID.cols - c.w, c.x - dir[0])); }
+        if (dir[1]) { c.h = Math.max(1, c.h + dir[1] * 2); c.y = Math.max(0, c.y - dir[1]); }
+      } else {
+        c.x = Math.max(0, Math.min(GRID.cols - c.w, c.x + dir[0]));
+        c.y = Math.max(0, c.y + dir[1]);
+      }
+      placeFrames();
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); removeItem(item.id); }
+  }
+
+  function renderPalette() {
+    const box = edState.overlay.querySelector('.ed-palette');
+    box.textContent = '';
+    box.append(mk('h4', '', 'Widget-Katalog'));
+    const list = mk('div', 'ed-pal');
+    for (const [type, reg] of Object.entries(WIDGETS)) {
+      const b = mk('button', 'ed-pal-item');
+      b.type = 'button';
+      b.draggable = true;
+      b.dataset.type = type;
+      b.append(mk('b', '', reg.label), mk('small', '', reg.defaultSize.w + ' × ' + reg.defaultSize.h));
+      b.addEventListener('click', () => addItem(type));
+      b.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', type));
+      list.append(b);
+    }
+    box.append(list);
+    const create = mk('button', 'btn ghost', 'Neu erstellen');
+    create.type = 'button';
+    create.addEventListener('click', () => openConfig(null));
+    box.append(create);
+    const form = mk('div', 'ed-form');
+    form.hidden = true;
+    box.append(form);
+  }
+  function openConfig(item) {
+    const st = edState;
+    if (!st) return;
+    const box = st.overlay.querySelector('.ed-form');
+    if (!box) return;
+    box.hidden = false;
+    box.textContent = '';
+    const isNew = !item;
+    const draft = item ? JSON.parse(JSON.stringify(item)) : { id: '', type: 'note', cell: nextFree(4, 2), config: {} };
+    draft.config = draft.config || {};
+    box.append(mk('h4', '', isNew ? 'Neu erstellen' : 'Widget bearbeiten'));
+    const field = (label, control) => {
+      const l = mk('label', 'ed-field');
+      l.append(mk('span', '', label), control);
+      return l;
+    };
+    const typeSel = mk('select', 'cfginput');
+    for (const [t, reg] of Object.entries(WIDGETS)) {
+      const o = mk('option', '', reg.label);
+      o.value = t;
+      typeSel.append(o);
+    }
+    typeSel.value = draft.type;
+    if (!isNew) typeSel.disabled = true;
+    const titleIn = mk('input', 'cfginput');
+    titleIn.placeholder = 'Titel';
+    titleIn.value = (draft.config && draft.config.title) || '';
+    const sizeSel = mk('select', 'cfginput');
+    for (const [w, h] of [[2, 1], [2, 2], [4, 1], [4, 2], [6, 2], [12, 1], [12, 2], [12, 3]]) {
+      const o = mk('option', '', w + ' × ' + h);
+      o.value = w + 'x' + h;
+      sizeSel.append(o);
+    }
+    sizeSel.value = draft.cell.w + 'x' + draft.cell.h;
+    if (![...sizeSel.options].some((o) => o.value === sizeSel.value)) {
+      const o = mk('option', '', draft.cell.w + ' × ' + draft.cell.h);
+      o.value = sizeSel.value;
+      sizeSel.append(o);
+      sizeSel.value = o.value;
+    }
+    const cfgWrap = mk('div', 'ed-cfgfields');
+    const paintCfg = () => {
+      cfgWrap.textContent = '';
+      const reg = WIDGETS[typeSel.value];
+      if (!reg) return;
+      for (const f of reg.configFields()) {
+        if (f === 'text') {
+          const ta = mk('textarea', 'cfginput');
+          ta.rows = 3; ta.placeholder = 'Notiztext'; ta.dataset.cfg = 'text'; ta.value = draft.config.text || '';
+          cfgWrap.append(field('Notiztext', ta));
+        } else if (f === 'links') {
+          const ta = mk('textarea', 'cfginput');
+          ta.rows = 4; ta.placeholder = 'Titel | https://… (eine pro Zeile)'; ta.dataset.cfg = 'links'; ta.value = draft.config.links || '';
+          cfgWrap.append(field('Links', ta));
+        } else if (f === 'url') {
+          const inp = mk('input', 'cfginput');
+          inp.placeholder = 'https://…/feed.xml'; inp.dataset.cfg = 'url'; inp.value = draft.config.url || '';
+          cfgWrap.append(field('Feed-Adresse', inp));
+        }
+      }
+    };
+    typeSel.addEventListener('change', () => {
+      draft.type = typeSel.value;
+      const d = WIDGETS[draft.type].defaultSize;
+      draft.cell.w = d.w; draft.cell.h = d.h;
+      sizeSel.value = d.w + 'x' + d.h;
+      paintCfg();
+    });
+    box.append(field('Typ', typeSel), field('Titel', titleIn), field('Größe', sizeSel), cfgWrap);
+    paintCfg();
+    const row = mk('div', 'ed-formrow');
+    const cancel = mk('button', 'btn ghost', 'Zurück');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => { box.hidden = true; });
+    const ok = mk('button', 'btn', isNew ? 'Hinzufügen' : 'Speichern');
+    ok.type = 'button';
+    ok.addEventListener('click', () => {
+      pushUndo();
+      const [w, h] = sizeSel.value.split('x').map(Number);
+      draft.config.title = titleIn.value.trim();
+      cfgWrap.querySelectorAll('[data-cfg]').forEach((el) => { draft.config[el.dataset.cfg] = el.value; });
+      draft.cell.w = evenW(w);
+      draft.cell.h = Math.max(1, h);
+      draft.cell.x = clampInt(draft.cell.x, 0, GRID.cols - draft.cell.w, 0);
+      if (isNew) {
+        draft.id = draft.type + '-' + (++layoutSeq);
+        st.layout.push(draft);
+      } else {
+        const cur = st.layout.find((i) => i.id === draft.id);
+        if (cur) { cur.config = draft.config; cur.cell = draft.cell; refreshFrame(cur); }
+      }
+      placeFrames();
+      box.hidden = true;
+    });
+    row.append(cancel, ok);
+    box.append(row);
+    box.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+  }
+
+  $('editBtn').addEventListener('click', openEditor);
+  $('edCancel').addEventListener('click', closeEditor);
+  $('edApply').addEventListener('click', applyEditor);
+  $('edUndo').addEventListener('click', undo);
+  $('edRedo').addEventListener('click', redo);
+
   /* ---- Start ---- */
+  migrateLayout();
+  CFG.layout = cleanLayout(CFG.layout);
+  resolveLayout(CFG.layout);
+  centerRows(CFG.layout);
+  resolveLayout(CFG.layout);
   applyWidgetOrder();
   document.querySelectorAll('[data-widget]').forEach((el) => gripFor(el,
     (el.querySelector('.lbl')?.textContent || el.dataset.widget).trim().split(/\s+/).slice(0, 2).join(' '),
@@ -1055,6 +1872,7 @@
   document.querySelectorAll('.marks .tile').forEach((el) => stdDnd(el, { type: 'tile',
     id: () => el.dataset.key, get: () => CFG.tiles, set: (v) => { CFG.tiles = v; },
     apply: applyTileOrder, axis: 'x', commit: saveCfg }));
+  applyLayout();
   fillQuick();
   fillSearches();
   loadWeather();
