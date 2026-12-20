@@ -45,14 +45,14 @@ __TOAST_JS__
     const v = document.createElement('div');
     Object.assign(v.style, {
       position: 'fixed', inset: '0', zIndex: '2147483647', pointerEvents: 'none',
-      background: '__BG__', opacity: '1', transition: 'opacity .3s ease',
+      background: '__BG__', opacity: '1', transition: 'opacity .12s ease',
     });
     document.documentElement.appendChild(v);
-    const hide = () => { v.style.opacity = '0'; setTimeout(() => v.remove(), 320); };
-    const paint = () => requestAnimationFrame(() => setTimeout(hide, 60));
+    const hide = () => { v.style.opacity = '0'; setTimeout(() => v.remove(), 140); };
+    const paint = () => requestAnimationFrame(hide);
     if (document.readyState === 'interactive' || document.readyState === 'complete') paint();
     else document.addEventListener('DOMContentLoaded', paint, { once: true });
-    setTimeout(hide, 2000); // Fallback, falls die Seite nie fertig lädt
+    setTimeout(hide, 700); // Fallback, falls die Seite nie fertig lädt
   };
   apply();
 })();
