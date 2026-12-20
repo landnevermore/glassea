@@ -2318,17 +2318,12 @@
     // Schnellzugriff: alle Karten sichtbar – umbrechen statt seitlich verstecken.
     qRow.style.flexWrap = 'wrap';
     qRow.style.overflowX = 'visible';
+    // Schnellzugriff: eine Quelle mit der Shell – alles aus der MODULES-Registry plus die zwei Aktionen.
     const quick = [
       ['plus', 'Neuer Tab', 'cc:newtab'],
       ['home', 'Startseite', 'cc:home'],
-      ['bookmark', 'Lesezeichen', openBookmarks, 'bookmarks'],
-      ['download', 'Downloads', openDownloads, 'downloads'],
-      ['key', 'Passwörter', () => post('cc:credopen'), 'passwords'],
-      ['layout', 'Widgets', openWidgets, 'widgets'],
-      ['grid', 'Module', openModules],
-      ['gear', 'Einstellungen', openSettings, 'settings'],
-      ['puzzle', 'Extensions', openExtensions, 'extensions'],
     ];
+    for (const m of MODULES.filter((m) => m.tile)) quick.push([m.icon, m.label, m.open, m.id]);
     for (const [icon, label, run, mod] of quick) if (!mod || on(mod)) qRow.append(tile(icon, label, '', run));
 
     // Widgets als Karussell-Reihe (anpassbar über die Widgets-View).
