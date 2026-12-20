@@ -24,6 +24,13 @@ jobs:
             exit 1
           fi
       - run: cargo build --release
+      - name: Release notes from CHANGELOG
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          awk -v v="## [$tag]" 'index($0,v)==1{f=1;next} f&&/^## \[/{exit} f' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then echo "Release $GITHUB_REF_NAME" > notes.md; fi
       - name: Attach exe to release
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -31,5 +38,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ github.ref_name }}"
-          gh release create "$tag" target/release/glassea.exe --title "$tag" --generate-notes \
+          gh release create "$tag" target/release/glassea.exe --title "$tag" --notes-file notes.md \
             || gh release upload "$tag" target/release/glassea.exe --clobber

@@ -1910,6 +1910,12 @@
         focusables.push(b);
         banner.append(b);
       }
+      if (up.ready && up.notes) {
+        banner.style.flexWrap = 'wrap';
+        banner.append(mk('div', { flexBasis: '100%', maxHeight: '150px', overflowY: 'auto', fontSize: '12px',
+          color: C.sub, whiteSpace: 'pre-wrap', marginTop: '6px', paddingTop: '8px', borderTop: '1px solid ' + C.stroke },
+          up.notes.slice(0, 2000)));
+      }
       content.prepend(banner);
     }
 

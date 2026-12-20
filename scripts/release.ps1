@@ -5,7 +5,8 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-if (git status --porcelain) { throw 'Working tree is not clean. Commit or stash first.' }
+$dirty = git status --porcelain | Where-Object { $_ -notmatch 'CHANGELOG\.md$' }
+if ($dirty) { throw 'Working tree is not clean. Commit or stash first (CHANGELOG.md may stay uncommitted).' }
 
 $cargo = Get-Content Cargo.toml -Raw
 if ($cargo -notmatch '(?m)^version = "([^"]+)"') { throw 'package version not found in Cargo.toml' }

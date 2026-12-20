@@ -5,6 +5,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+### Added
+- Free arrangement of the start page: sections, widgets and tiles reorderable by drag & drop or Alt+Arrow, persisted in `profox-data/start.json`.
+- Grip menu on sections and widgets (move, remove) and a layout gallery (header gear) to restore hidden items.
+- Bookmark favicons on start-page tiles, with the letter avatar as fallback.
+- Self-update via GitHub Releases: background check and download, User Space banner, install on exit or on demand.
+- The update banner shows the release notes, and after a restart the installed changelog is announced.
+- `docs/UI-CONVENTIONS.md` documenting the standard drag & drop interaction.
+- `scripts/make-icons.ps1` regenerating PNG/ICO/RGBA from the logo SVG.
+
+### Changed
+- New brand: wave-only glassy silhouette logo; the start-page favicon is tinted with the Windows accent color.
+- One drag & drop system everywhere (edge = insert, middle = swap): tabs, widgets, sections, tiles.
+
+### Fixed
+- UI audit P1/P2: keyboard access to tabs, screen-reader announcements for toasts, ARIA roles and labels, dialog focus traps, context-menu keyboard navigation, Escape handling, paste fallback.
+- Contrast: control borders (`--control-border`), light-theme faint text, focus rings.
+- Layout overflow issues and the wrong ArrowUp entry in the login popover.
+- The new-tab button stays next to the last tab.
+
 ## [0.1.0] - 2026-12-19
 
 First tagged release of Glassea.
@@ -17,5 +38,6 @@ First tagged release of Glassea.
 - PWA support and BitTorrent downloads (librqbit).
 - Shared toast notification system (`ui/toast.js`) and unified design tokens (`ui/theme.css`).
 
-[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.1.0...main
+[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.2.0...main
+[0.2.0]: https://github.com/landnevermore/glassea/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/landnevermore/glassea/releases/tag/v0.1.0

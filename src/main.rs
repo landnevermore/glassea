@@ -407,8 +407,8 @@ enum UserEvent {
     /// Fertiger/fehlgeschlagener Download für den Toast: (Name, "done" | "failed").
     DownloadDone(String, &'static str),
     CredBreach(usize, u32),
-    /// Update-Prüfung: Ok(version) = heruntergeladen, Err("") = aktuell, Err(text) = Fehler.
-    Update(Result<String, String>),
+    /// Update-Prüfung: Ok((version, notes)) = heruntergeladen, Err("") = aktuell, Err(text) = Fehler.
+    Update(Result<(String, String), String>),
 }
 
 /// Passwort-Aktion, die erst nach der PIN-Eingabe laufen darf.
@@ -460,6 +460,7 @@ struct Browser {
     start_html: String,
     start_cfg: serde_json::Value, // Einstellungen der Startseite (profox-data/start.json)
     update: updater::State,      // Hintergrund-Update: gefundene Version, Fehler
+    pending_notes: Option<String>, // Changelog nach einem Update, einmal als Toast
     ff: Option<firefox::FirefoxData>, // zuletzt importierte Firefox-Daten (Verlauf/beliebt)
     ff_note: String,             // Hinweis des letzten Imports (Startseite zeigt ihn)
     downloads: Arc<Mutex<downloads::Downloads>>,
@@ -1774,6 +1775,7 @@ impl Browser {
                 "latest": self.update.latest,
                 "ready": self.update.ready,
                 "error": self.update.error,
+                "notes": self.update.notes,
                 "dev": cfg!(debug_assertions),
             },
             "extensions": extensions_list(),
@@ -1950,11 +1952,11 @@ impl Browser {
     }
 
     /// Ergebnis der Hintergrund-Update-Prüfung: Toast + User-Space-Karte aktualisieren.
-    fn update_result(&mut self, res: Result<String, String>) {
+    fn update_result(&mut self, res: Result<(String, String), String>) {
         match res {
-            Ok(v) => {
+            Ok((v, notes)) => {
                 let dev = cfg!(debug_assertions);
-                self.update = updater::State { latest: v.clone(), ready: true, error: String::new() };
+                self.update = updater::State { latest: v.clone(), ready: true, error: String::new(), notes };
                 self.toast(
                     "download",
                     if dev { "Update verfügbar" } else { "Update bereit" },
@@ -1965,7 +1967,7 @@ impl Browser {
                 }
             }
             Err(e) if !e.is_empty() => {
-                self.update = updater::State { latest: String::new(), ready: false, error: e };
+                self.update = updater::State { latest: String::new(), ready: false, error: e, notes: String::new() };
                 if self.uspace {
                     self.show_user_space();
                 }
@@ -2665,6 +2667,7 @@ fn main() -> wry::Result<()> {
         start_html: std::mem::take(&mut start_html),
         start_cfg,
         update: updater::State::default(),
+        pending_notes: None,
         ff: None,
         ff_note: String::new(),
         downloads,
@@ -2743,7 +2746,9 @@ fn main() -> wry::Result<()> {
     }
 
     // Update-Prüfung im Hintergrund (GitHub Releases): lädt die neue exe nach profox-data\update.
-    updater::cleanup_old();
+    if updater::take_old() {
+        browser.pending_notes = Some(updater::summary_for_current());
+    }
     {
         let proxy = browser.proxy.clone();
         let dir = data_dir();
@@ -2794,6 +2799,12 @@ fn main() -> wry::Result<()> {
                         }
                         tab.url = u;
                         app_reload = tab.app.is_some() && tab.id == active;
+                    }
+                    // Nach einem installierten Update einmalig zeigen, was neu ist.
+                    if let Some(notes) = browser.pending_notes.take() {
+                        if !notes.is_empty() {
+                            browser.toast("download", &format!("Update auf v{} installiert", env!("CARGO_PKG_VERSION")), &notes);
+                        }
                     }
                     browser.push_tabs();
                     // Init-Script der App (Titelleisten-Bridge) läuft bei jeder Navigation neu.

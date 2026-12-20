@@ -12,6 +12,36 @@ pub struct State {
     pub latest: String,
     pub ready: bool,
     pub error: String,
+    pub notes: String,
+}
+
+/// Eingebettete Release-Notes aller Versionen (eine Quelle mit dem Repo).
+pub const CHANGELOG: &str = include_str!("../CHANGELOG.md");
+
+/// Abschnitt für eine Version aus der CHANGELOG.md, z. B. "## [0.2.0] - …".
+pub fn changelog_for(version: &str) -> String {
+    let head = format!("## [{version}]");
+    let Some(start) = CHANGELOG.find(&head) else { return String::new() };
+    let rest = &CHANGELOG[start..];
+    let end = rest[1..].find("\n## [").map(|i| i + 1).unwrap_or(rest.len());
+    rest[..end].trim().to_string()
+}
+
+/// Kurzfassung der Notes der laufenden Version (eine Toast-Zeile).
+pub fn summary_for_current() -> String {
+    let mut parts = Vec::new();
+    for line in changelog_for(env!("CARGO_PKG_VERSION")).lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with("## ") || line.starts_with("### ") {
+            continue;
+        }
+        parts.push(line.trim_start_matches("- ").to_string());
+    }
+    let mut s = parts.join(" · ");
+    if s.chars().count() > 220 {
+        s = s.chars().take(217).collect::<String>() + "…";
+    }
+    s
 }
 
 /// "1.2.10" > "1.2.9"; Vorab-Suffixe (-rc.1) zählen als kleiner.
@@ -46,14 +76,15 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
 }
 
 /// Prüft GitHub auf eine neuere Version und lädt die exe nach `<data>/update`.
-/// `Ok(version)` = Update bereit · `Err("")` = alles aktuell · `Err(text)` = Fehler.
-pub fn check_and_stage(data: &Path) -> Result<String, String> {
+/// `Ok((version, notes))` = Update bereit · `Err("")` = alles aktuell · `Err(text)` = Fehler.
+pub fn check_and_stage(data: &Path) -> Result<(String, String), String> {
     let body = http_get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?;
     let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
     let tag = v["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
     if tag.is_empty() || !is_newer(&tag, env!("CARGO_PKG_VERSION")) {
         return Err(String::new());
     }
+    let notes = v["body"].as_str().unwrap_or("").to_string();
     let url = v["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(ASSET)))
@@ -69,7 +100,7 @@ pub fn check_and_stage(data: &Path) -> Result<String, String> {
     std::fs::write(&tmp, &exe).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, dir.join(ASSET)).map_err(|e| e.to_string())?;
     let _ = std::fs::write(dir.join("version.txt"), &tag);
-    Ok(tag)
+    Ok((tag, notes))
 }
 
 fn staged(data: &Path) -> Option<PathBuf> {
@@ -115,10 +146,13 @@ pub fn apply_now(data: &Path) -> Result<(), String> {
 }
 
 /// Alte exe vom letzten Update entfernen (läuft beim nächsten Start).
-pub fn cleanup_old() {
-    if let Ok(exe) = std::env::current_exe() {
-        let _ = std::fs::remove_file(exe.with_file_name("glassea.old.exe"));
-    }
+/// `true`, wenn tatsächlich gerade ein Update installiert wurde.
+pub fn take_old() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let old = exe.with_file_name("glassea.old.exe");
+    let had = old.exists();
+    let _ = std::fs::remove_file(&old);
+    had
 }
 
 #[cfg(test)]
@@ -134,5 +168,12 @@ mod tests {
         assert!(!is_newer("0.1.0", "0.2.0"));
         assert!(!is_newer("1.0.0-rc.1", "1.0.0"));
         assert!(is_newer("1.0.0", "1.0.0-rc.1"));
+    }
+
+    #[test]
+    fn changelog_section_parsed() {
+        let sec = super::changelog_for("0.2.0");
+        assert!(sec.contains("Self-update"), "Abschnitt 0.2.0: {sec}");
+        assert!(!sec.contains("## [0.1.0]"), "endet vor der nächsten Version");
     }
 }
