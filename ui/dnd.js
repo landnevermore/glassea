@@ -204,18 +204,37 @@ function stdDnd(el, opt) {
       if (e.pointerId !== pid) return;
       src.removeEventListener('pointermove', onMove);
       src.removeEventListener('pointerup', onUp);
-      src.removeEventListener('pointercancel', onUp);
+      src.removeEventListener('pointercancel', onCancel);
       if (!dnd) return;
-      finish();
+      // Außerhalb der Leisten-Webview losgelassen: Tab in ein anderes Fenster ziehen.
+      // Rust entscheidet per WindowFromPoint zwischen Merge (über Glassea-Fenster)
+      // und Tear-off (neues Fenster). Webviews lassen sich nicht umhängen.
+      const outside = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight;
+      if (dnd.type === 'tab' && outside) {
+        const id = dnd.src.__dnd && dnd.src.__dnd.id();
+        // screenX/Y sind CSS-px; Rust rechnet auf physische Pixel um.
+        if (id != null && window.ipc) window.ipc.postMessage('tabtear ' + id + ' ' + Math.round(e.screenX) + ' ' + Math.round(e.screenY));
+        settle(dnd.src.getBoundingClientRect());
+      } else {
+        finish();
+      }
       // Nach einem Drag den folgenden Klick schlucken (sonst aktiviert/öffnet das Element).
       const swallow = (c) => { c.stopPropagation(); c.preventDefault(); };
       document.addEventListener('click', swallow, { capture: true, once: true });
       setTimeout(() => document.removeEventListener('click', swallow, true), 300);
     };
+    // Abbruch (Fokusverlust, App-Wechsel): kein Tear-off, nur aufräumen.
+    const onCancel = (e) => {
+      if (e.pointerId !== pid) return;
+      src.removeEventListener('pointermove', onMove);
+      src.removeEventListener('pointerup', onUp);
+      src.removeEventListener('pointercancel', onCancel);
+      if (dnd) settle(dnd.src.getBoundingClientRect());
+    };
     src.setPointerCapture?.(pid);
     src.addEventListener('pointermove', onMove);
     src.addEventListener('pointerup', onUp);
-    src.addEventListener('pointercancel', onUp);
+    src.addEventListener('pointercancel', onCancel);
   });
   return move;
 }

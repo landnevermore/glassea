@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use tao::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use tao::event::{Event, WindowEvent};
-use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
+use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Window, WindowBuilder};
 use wry::{
     NewWindowResponse, PageLoadEvent, Rect, WebContext, WebView, WebViewBuilder,
@@ -426,6 +426,8 @@ Hinweise:
 
 enum UserEvent {
     Chrome(String),
+    /// IPC der Chrome-Leiste eines Nebenfensters: (Fenster-ID, Nachricht).
+    ChromeAt(u64, String),
     Content(u64, String),
     Title(u64, String),
     Favicon(u64, String),
@@ -489,12 +491,159 @@ struct Tab {
     tb: pwa::Titlebar,      // von der App gesetzte Titelleisten-Optionen
 }
 
+/// Ein Nebenfenster (Tab-Tear-off): eigene Chrome-Leiste und Tab-Leiste, aber
+/// derselbe WebContext – ein WebView2-Environment für den ganzen Prozess.
+/// Feldreihenfolge = Drop-Reihenfolge: Webviews müssen vor dem Window-HWND sterben.
+struct SubWindow {
+    id: u64, // stabile Fenster-ID für tabmerge
+    chrome: WebView,
+    tabs: Vec<Tab>,
+    active: u64,
+    tabs_dirty: bool,
+    uspace: bool, // Chrome deckt das ganze Fenster (Kontextmenü der Leiste braucht Platz)
+    bar_menu: bool,
+    last_layout: (u32, u32, f64),
+    window: Window,
+}
+
+impl SubWindow {
+    fn size(&self) -> (u32, u32, f64) {
+        let s = self.window.inner_size();
+        (s.width, s.height, self.window.scale_factor())
+    }
+
+    /// Gleiche Geometrie wie Browser::layout – ohne App-Modus/User-Space-Daten des Hauptfensters.
+    fn layout(&self) {
+        let (w, h, scale) = self.size();
+        let bar = (CHROME_H * scale) as u32;
+        let fullscreen = self.window.fullscreen().is_some();
+        let ch = if self.uspace || self.bar_menu { h } else { bar + (SHADOW_PAD * scale) as u32 };
+        let _ = self.chrome.set_bounds(Rect {
+            position: Position::Physical(PhysicalPosition::new(0, 0)),
+            size: Size::Physical(PhysicalSize::new(w, ch)),
+        });
+        let _ = self.chrome.set_visible(true);
+        // Fullscreen: Seite full-bleed, Leiste liegt darüber.
+        let top = if fullscreen { 0 } else { bar };
+        let content_h = h.saturating_sub(top);
+        for t in &self.tabs {
+            if t.id == self.active {
+                let _ = t.webview.set_bounds(Rect {
+                    position: Position::Physical(PhysicalPosition::new(0, top as i32)),
+                    size: Size::Physical(PhysicalSize::new(w, content_h)),
+                });
+            }
+            let _ = t.webview.set_visible(t.id == self.active);
+        }
+        self.raise_chrome();
+    }
+
+    fn raise_chrome(&self) {
+        raise_chrome_webview(&self.chrome);
+    }
+
+    fn push_tabs(&mut self) {
+        self.tabs_dirty = true;
+    }
+
+    fn flush_tabs(&mut self, groups: &str) {
+        if !self.tabs_dirty {
+            return;
+        }
+        self.tabs_dirty = false;
+        let list = self.tabs.iter().map(tab_json).collect::<Vec<_>>().join(",");
+        let _ = self.chrome.evaluate_script(&format!(
+            "window.profox && profox.setTabs([{list}], {}, {}, [{groups}]);",
+            self.active, CHROME_H
+        ));
+    }
+}
+
+/// Tab als JSON für die Tab-Leiste (chrome.html: setTabs).
+fn tab_json(t: &Tab) -> String {
+    format!(
+        "{{\"id\":{},\"title\":{},\"url\":{},\"icon\":{},\"light\":{},\"bg\":{},\"gid\":{}}}",
+        t.id,
+        js_str(&t.title),
+        js_str(&t.url),
+        js_str(&t.favicon),
+        t.light,
+        js_str(&t.bg),
+        t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into())
+    )
+}
+
+/// Chrome-Leiste über die Seiten-Webviews legen (Content-Webviews entstehen später im Z-Order).
+fn raise_chrome_webview(chrome: &WebView) {
+    #[cfg(windows)]
+    {
+        use wry::WebViewExtWindows;
+        let controller = chrome.controller();
+        let mut hwnd = Default::default();
+        if unsafe { controller.ParentWindow(&mut hwnd) }.is_ok() {
+            win_raise(hwnd.0 as isize);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = chrome;
+}
+
+/// Mausposition in physischen Bildschirm-Pixeln (Basis für WindowFromPoint).
+#[cfg(windows)]
+fn cursor_pos() -> Option<(i32, i32)> {
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn GetCursorPos(p: *mut Point) -> i32;
+    }
+    let mut p = Point { x: 0, y: 0 };
+    (unsafe { GetCursorPos(&mut p) } != 0).then_some((p.x, p.y))
+}
+#[cfg(not(windows))]
+fn cursor_pos() -> Option<(i32, i32)> {
+    None
+}
+
+/// Top-Level-HWND unter einem Bildschirmpunkt: Webview-Kinder bis zum Wurzelfenster hochlaufen.
+#[cfg(windows)]
+fn root_window_at(x: i32, y: i32) -> Option<isize> {
+    #[repr(C)]
+    struct Point {
+        x: i32,
+        y: i32,
+    }
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn WindowFromPoint(p: Point) -> isize;
+        fn GetAncestor(hwnd: isize, flags: u32) -> isize;
+    }
+    const GA_ROOT: u32 = 2;
+    let hwnd = unsafe { WindowFromPoint(Point { x, y }) };
+    if hwnd == 0 {
+        return None;
+    }
+    let root = unsafe { GetAncestor(hwnd, GA_ROOT) };
+    Some(if root == 0 { hwnd } else { root })
+}
+#[cfg(not(windows))]
+fn root_window_at(_x: i32, _y: i32) -> Option<isize> {
+    None
+}
+
 struct Browser {
     window: Window,
     chrome: WebView,
     ctx: WebContext,
     proxy: EventLoopProxy<UserEvent>,
     tabs: Vec<Tab>,
+    /// Zusätzliche Fenster (Tab-Tear-off). Das Hauptfenster bleibt oben; jedes
+    /// Nebenfenster hat eigene Chrome-Leiste + Tabs, aber dieselbe WebContext.
+    windows: Vec<SubWindow>,
+    next_window: u64,
     groups: Vec<TabGroup>,
     next_group: u64,
     active: u64,
@@ -736,6 +885,15 @@ fn js_str(s: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// Chrome-Leisten-HTML mit eingesetzten Assets (Theme, Toast, DnD, Widgets).
+fn chrome_html() -> String {
+    CHROME_HTML
+        .replace("__THEME__", THEME_CSS)
+        .replace("__TOAST_JS__", TOAST_JS)
+        .replace("__DND__", DND_JS)
+        .replace("__WIDGETS__", WIDGETS_JS)
 }
 
 /// Origin (Scheme + Host + Port) einer URL, kleingeschrieben und normalisiert.
@@ -997,32 +1155,15 @@ impl Browser {
     /// der Event-Loop schiebt die gesammelten Änderungen einmal pro Runde (flush_tabs).
     fn push_tabs(&mut self) {
         self.tabs_dirty = true;
+        // Jede Änderung kann einen Tab eines Nebenfensters betreffen: dessen Leiste mitziehen
+        // (flush ist billig, solange nichts dirty ist).
+        for w in &mut self.windows {
+            w.tabs_dirty = true;
+        }
     }
 
-    fn flush_tabs(&mut self) {
-        if !self.tabs_dirty {
-            return;
-        }
-        self.tabs_dirty = false;
-        let list = self
-            .tabs
-            .iter()
-            .map(|t| {
-                format!(
-                    "{{\"id\":{},\"title\":{},\"url\":{},\"icon\":{},\"light\":{},\"bg\":{},\"gid\":{}}}",
-                    t.id,
-                    js_str(&t.title),
-                    js_str(&t.url),
-                    js_str(&t.favicon),
-                    t.light,
-                    js_str(&t.bg),
-                    t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into())
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(",");
-        let groups = self
-            .groups
+    fn groups_json(&self) -> String {
+        self.groups
             .iter()
             .map(|g| {
                 format!(
@@ -1034,13 +1175,33 @@ impl Browser {
                 )
             })
             .collect::<Vec<_>>()
-            .join(",");
+            .join(",")
+    }
+
+    fn flush_tabs(&mut self) {
+        if !self.tabs_dirty {
+            return;
+        }
+        self.tabs_dirty = false;
+        let list = self.tabs.iter().map(tab_json).collect::<Vec<_>>().join(",");
+        let groups = self.groups_json();
         let _ = self.chrome.evaluate_script(&format!(
             "window.profox && profox.setTabs([{list}], {}, {}, [{groups}]);",
             self.active,
             CHROME_H
         ));
         self.push_star();
+    }
+
+    /// Tab-Leisten der Nebenfenster aktualisieren (einmal pro Event-Loop-Runde).
+    fn flush_windows(&mut self) {
+        if self.windows.is_empty() {
+            return;
+        }
+        let groups = self.groups_json();
+        for w in &mut self.windows {
+            w.flush_tabs(&groups);
+        }
     }
 
     fn focus_active(&self) {
@@ -1225,15 +1386,7 @@ impl Browser {
     }
 
     fn raise_chrome(&self) {
-        #[cfg(windows)]
-        {
-            use wry::WebViewExtWindows;
-            let controller = self.chrome.controller();
-            let mut hwnd = Default::default();
-            if unsafe { controller.ParentWindow(&mut hwnd) }.is_ok() {
-                win_raise(hwnd.0 as isize);
-            }
-        }
+        raise_chrome_webview(&self.chrome);
     }
 
     fn push_bookmarks(&mut self) {
@@ -1660,20 +1813,664 @@ impl Browser {
     }
 
     fn close_tab(&mut self, id: u64, cf: &mut ControlFlow) {
-        let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
-        self.tabs.remove(idx);
-        if self.tabs.is_empty() {
-            *cf = ControlFlow::Exit;
+        match self.tab_owner(id) {
+            Some(0) => {
+                let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+                self.tabs.remove(idx);
+                if self.tabs.is_empty() {
+                    // Mit offenen Nebenfenstern bleibt die App am Leben -> Hauptfenster neu starten.
+                    if self.windows.is_empty() {
+                        *cf = ControlFlow::Exit;
+                    } else {
+                        self.new_tab();
+                    }
+                    return;
+                }
+                if self.active == id {
+                    self.active = self.tabs[idx.saturating_sub(1).min(self.tabs.len() - 1)].id;
+                }
+                // Gruppen ohne Tabs aufräumen.
+                self.groups.retain(|g| self.tabs.iter().any(|t| t.group == Some(g.id)));
+                self.layout();
+                self.push_tabs();
+                self.focus_active();
+            }
+            Some(w) => {
+                let i = w - 1;
+                let empty;
+                {
+                    let win = &mut self.windows[i];
+                    let Some(idx) = win.tabs.iter().position(|t| t.id == id) else { return };
+                    win.tabs.remove(idx);
+                    if win.active == id && !win.tabs.is_empty() {
+                        win.active = win.tabs[idx.saturating_sub(1).min(win.tabs.len() - 1)].id;
+                    }
+                    empty = win.tabs.is_empty();
+                }
+                if empty {
+                    self.close_window(i);
+                } else {
+                    self.windows[i].layout();
+                    self.windows[i].push_tabs();
+                    self.focus_active_in(w);
+                }
+            }
+            None => {}
+        }
+    }
+
+    // ---------- Multi-Window: Fenster, Routing, Tear-off/Merge ----------
+
+    /// Besitzendes Fenster eines Tabs: 0 = Hauptfenster, sonst Index+1 in windows.
+    fn tab_owner(&self, id: u64) -> Option<usize> {
+        if self.tabs.iter().any(|t| t.id == id) {
+            return Some(0);
+        }
+        self.windows.iter().position(|w| w.tabs.iter().any(|t| t.id == id)).map(|i| i + 1)
+    }
+
+    fn tab_ref(&self, id: u64) -> Option<&Tab> {
+        self.tabs
+            .iter()
+            .find(|t| t.id == id)
+            .or_else(|| self.windows.iter().flat_map(|w| w.tabs.iter()).find(|t| t.id == id))
+    }
+
+    /// Tab per Webview-/Tab-ID in irgendeinem Fenster finden (Content-IPC trägt die Tab-ID).
+    fn find_tab_mut(&mut self, id: u64) -> Option<&mut Tab> {
+        if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+            return Some(t);
+        }
+        for w in self.windows.iter_mut() {
+            if let Some(t) = w.tabs.iter_mut().find(|t| t.id == id) {
+                return Some(t);
+            }
+        }
+        None
+    }
+
+    fn active_of(&self, w: usize) -> u64 {
+        if w == 0 { self.active } else { self.windows.get(w - 1).map(|x| x.active).unwrap_or(0) }
+    }
+
+    fn window_of(&self, w: usize) -> Option<&Window> {
+        if w == 0 { Some(&self.window) } else { self.windows.get(w - 1).map(|x| &x.window) }
+    }
+
+    fn window_by_id(&self, id: u64) -> Option<usize> {
+        self.windows.iter().position(|w| w.id == id).map(|i| i + 1)
+    }
+
+    #[cfg(windows)]
+    fn window_by_handle(&self, hwnd: isize) -> Option<usize> {
+        use tao::platform::windows::WindowExtWindows;
+        if self.window.hwnd() == hwnd {
+            return Some(0);
+        }
+        self.windows.iter().position(|w| w.window.hwnd() == hwnd).map(|i| i + 1)
+    }
+
+    /// Welches eigene Fenster liegt unter dem Bildschirmpunkt? (0 = Hauptfenster)
+    fn window_index_at(&self, x: i32, y: i32) -> Option<usize> {
+        self.window_by_handle(root_window_at(x, y)?)
+    }
+
+    #[cfg(not(windows))]
+    fn window_by_handle(&self, _hwnd: isize) -> Option<usize> {
+        None
+    }
+
+    fn focus_active_in(&self, w: usize) {
+        let id = self.active_of(w);
+        let tab = if w == 0 {
+            self.tabs.iter().find(|t| t.id == id)
+        } else {
+            self.windows.get(w - 1).and_then(|x| x.tabs.iter().find(|t| t.id == id))
+        };
+        if let Some(t) = tab {
+            let _ = t.webview.focus();
+        }
+    }
+
+    fn focus_chrome_in(&self, w: usize) {
+        let chrome = if w == 0 {
+            &self.chrome
+        } else {
+            match self.windows.get(w - 1) {
+                Some(x) => &x.chrome,
+                None => return,
+            }
+        };
+        let _ = chrome.focus();
+        let _ = chrome.evaluate_script(
+            "const u=document.getElementById('url'); if(u){u.focus();u.select();}",
+        );
+    }
+
+    fn toggle_fullscreen_in(&mut self, w: usize) {
+        if w == 0 {
+            self.toggle_fullscreen();
             return;
         }
-        if self.active == id {
-            self.active = self.tabs[idx.saturating_sub(1).min(self.tabs.len() - 1)].id;
+        if let Some(win) = self.windows.get_mut(w - 1) {
+            if win.window.fullscreen().is_some() {
+                win.window.set_fullscreen(None);
+            } else {
+                win.window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+            }
+            win.layout();
         }
-        // Gruppen ohne Tabs aufräumen.
-        self.groups.retain(|g| self.tabs.iter().any(|t| t.group == Some(g.id)));
-        self.layout();
-        self.push_tabs();
-        self.focus_active();
+    }
+
+    fn activate_in(&mut self, w: usize, id: u64) {
+        if w == 0 {
+            self.activate(id);
+            return;
+        }
+        let Some(win) = self.windows.get_mut(w - 1) else { return };
+        if win.tabs.iter().any(|t| t.id == id) {
+            win.active = id;
+            win.uspace = false;
+            win.bar_menu = false;
+            win.layout();
+            win.push_tabs();
+            if let Some(t) = win.tabs.iter().find(|t| t.id == id) {
+                let _ = t.webview.focus();
+            }
+        }
+    }
+
+    fn move_tab_in(&mut self, w: usize, id: u64, idx: usize) {
+        if w == 0 {
+            if let Some(pos) = self.tabs.iter().position(|t| t.id == id) {
+                let tab = self.tabs.remove(pos);
+                let i = idx.min(self.tabs.len());
+                self.tabs.insert(i, tab);
+                self.push_tabs();
+            }
+            return;
+        }
+        let Some(win) = self.windows.get_mut(w - 1) else { return };
+        if let Some(pos) = win.tabs.iter().position(|t| t.id == id) {
+            let tab = win.tabs.remove(pos);
+            let i = idx.min(win.tabs.len());
+            win.tabs.insert(i, tab);
+            win.push_tabs();
+        }
+    }
+
+    fn load_in(&mut self, w: usize, url: &str) {
+        if w == 0 {
+            self.close_suggest();
+            self.active_load(url);
+            return;
+        }
+        // Torrents/Aktionen hängen am Hauptfenster (User Space, Downloads-View).
+        if url.starts_with("magnet:") {
+            self.active_load(url);
+            return;
+        }
+        let Some(win) = self.windows.get_mut(w - 1) else { return };
+        if let Some(t) = win.tabs.iter_mut().find(|t| t.id == win.active) {
+            if t.is_start || t.internal.is_some() {
+                let _ = t.webview.set_background_color(page_bg().0);
+            }
+            let _ = t.webview.load_url(url);
+        }
+    }
+
+    /// Adressleisten-Eingabe eines Nebenfensters normalisieren und laden.
+    fn nav_text_in(&mut self, w: usize, raw: &str) {
+        let v = raw.trim();
+        if v.is_empty() {
+            return;
+        }
+        let target = if v.starts_with("magnet:") {
+            v.to_string()
+        } else if v.contains("://") || v.starts_with("file:") {
+            v.to_string()
+        } else if v.contains('.') && !v.contains(' ') {
+            format!("https://{v}")
+        } else {
+            format!("https://www.google.com/search?q={}", url_encode(v))
+        };
+        self.load_in(w, &target);
+    }
+
+    fn eval_in(&mut self, w: usize, js: &str) {
+        if w == 0 {
+            self.active_eval(js);
+            return;
+        }
+        if let Some(win) = self.windows.get(w - 1) {
+            if let Some(t) = win.tabs.iter().find(|t| t.id == win.active) {
+                let _ = t.webview.evaluate_script(js);
+            }
+        }
+    }
+
+    fn reload_in(&mut self, w: usize) {
+        if w == 0 {
+            self.reload_active();
+            return;
+        }
+        let html = self.start_html.clone();
+        let (is_start, internal) = match self
+            .windows
+            .get(w - 1)
+            .and_then(|x| x.tabs.iter().find(|t| t.id == x.active))
+        {
+            Some(t) => (t.is_start, t.internal),
+            None => return,
+        };
+        if is_start {
+            if let Some(t) = self.windows[w - 1].tabs.iter().find(|t| t.id == self.windows[w - 1].active) {
+                let _ = t.webview.load_html(&html);
+            }
+        } else if internal.is_some() {
+            let page = self.creds_page_html();
+            if let Some(t) = self.windows[w - 1].tabs.iter().find(|t| t.id == self.windows[w - 1].active) {
+                let _ = t.webview.load_html(&page);
+            }
+        } else {
+            self.eval_in(w, "location.reload()");
+        }
+    }
+
+    fn home_in(&mut self, w: usize) {
+        if w == 0 {
+            self.show_start();
+            return;
+        }
+        let html = self.start_html.clone();
+        let active = self.windows[w - 1].active;
+        if let Some(t) = self.windows[w - 1].tabs.iter_mut().find(|t| t.id == active) {
+            let _ = t.webview.set_background_color((0, 0, 0, 0));
+            let _ = t.webview.load_html(&html);
+            t.url = String::new();
+            t.is_start = true;
+            t.internal = None;
+        }
+        self.windows[w - 1].push_tabs();
+    }
+
+    fn toggle_bookmark_in(&mut self, w: usize) {
+        if w == 0 {
+            self.toggle_bookmark();
+            return;
+        }
+        let hit = self.windows.get(w - 1).and_then(|x| {
+            x.tabs.iter().find(|t| t.id == x.active).map(|t| (t.url.clone(), t.title.clone()))
+        });
+        let Some((url, title)) = hit else { return };
+        if url.is_empty() || url == "about:blank" {
+            return;
+        }
+        self.bm.toggle_url(title, url);
+        self.bm.save(&self.bm_path);
+        self.push_bookmarks();
+    }
+
+    fn close_window(&mut self, idx: usize) {
+        if idx < self.windows.len() {
+            self.windows.remove(idx);
+        }
+    }
+
+    /// Neues Fenster am Bildschirmpunkt erzeugen. Größe wird vom Quellfenster geerbt.
+    fn spawn_window(
+        &mut self,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+        pos: (i32, i32),
+        size: Option<(u32, u32)>,
+    ) -> Option<usize> {
+        let inner = match size {
+            Some((w, h)) => Size::Physical(PhysicalSize::new(w.max(320), h.max(240))),
+            None => Size::Logical(tao::dpi::LogicalSize::new(900.0, 700.0)),
+        };
+        let mut builder = WindowBuilder::new()
+            .with_title("Glassea")
+            .with_inner_size(inner)
+            .with_decorations(false)
+            .with_transparent(true);
+        #[cfg(windows)]
+        {
+            use tao::platform::windows::WindowBuilderExtWindows;
+            builder = builder.with_undecorated_shadow(true);
+        }
+        let icon =
+            tao::window::Icon::from_rgba(tint_icon(include_bytes!("../assets/glassea-64.rgba"), &self.accent), 64, 64).ok();
+        builder = builder.with_window_icon(icon);
+        let window = builder.build(elwt).ok()?;
+        window.set_outer_position(Position::Physical(PhysicalPosition::new(pos.0.max(0), pos.1.max(0))));
+        apply_backdrop(&window, &self.accent);
+        #[cfg(windows)]
+        strip_caption_styles(&window);
+        let id = self.next_window;
+        self.next_window += 1;
+        let proxy = self.proxy.clone();
+        let accent = self.accent.clone();
+        let chrome = WebViewBuilder::new_with_web_context(&mut self.ctx)
+            .with_html(&chrome_html())
+            .with_focused(true)
+            .with_transparent(true)
+            .with_default_context_menus(false)
+            .with_additional_browser_args(BROWSER_ARGS)
+            .with_initialization_script(format!(
+                "(() => {{ const a = {}; const apply = () => {{ if (document.documentElement) {{ document.documentElement.style.setProperty('--accent', a); }} else {{ setTimeout(apply, 0); }} }}; apply(); }})()",
+                js_str(&accent)
+            ))
+            .with_ipc_handler(move |req| {
+                let _ = proxy.send_event(UserEvent::ChromeAt(id, req.body().clone()));
+            })
+            .build_as_child(&window)
+            .ok()?;
+        let s = window.inner_size();
+        let scale = window.scale_factor();
+        self.windows.push(SubWindow {
+            id,
+            chrome,
+            tabs: vec![],
+            active: 0,
+            tabs_dirty: true,
+            uspace: false,
+            bar_menu: false,
+            last_layout: (s.width, s.height, scale),
+            window,
+        });
+        Some(self.windows.len() - 1)
+    }
+
+    /// Neuen Tab in Fenster `w` öffnen: Startseite, interne Seite oder URL.
+    fn open_tab_in(&mut self, w: usize, url: &str, is_start: bool, internal: Option<Internal>) -> Option<u64> {
+        if w == 0 {
+            if is_start {
+                self.new_tab();
+            } else if internal.is_some() {
+                let html = self.creds_page_html();
+                self.new_tab_html_ext(html, false, false);
+            } else {
+                self.new_tab();
+                self.active_load(url);
+            }
+            return Some(self.active);
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let start = is_start || (url.is_empty() && internal.is_none());
+        let html = if start {
+            self.start_html.clone()
+        } else if internal.is_some() {
+            self.creds_page_html()
+        } else {
+            String::new()
+        };
+        let built = {
+            let Self { windows, ctx, proxy, downloads, .. } = self;
+            let win = windows.get_mut(w - 1)?;
+            build_tab(&win.window, ctx, id, proxy, downloads, &html, "", false).ok()
+        };
+        let mut tab = built?;
+        if start {
+            tab.is_start = true;
+            let _ = tab.webview.set_background_color((0, 0, 0, 0));
+        } else if internal.is_some() {
+            tab.internal = internal;
+        } else {
+            let _ = tab.webview.load_url(url);
+            tab.url = url.to_string();
+        }
+        let win = self.windows.get_mut(w - 1)?;
+        win.tabs.push(tab);
+        win.active = id;
+        win.layout();
+        win.push_tabs();
+        self.focus_active_in(w);
+        Some(id)
+    }
+
+    fn new_tab_in(&mut self, w: usize) {
+        if w == 0 {
+            self.new_tab();
+            return;
+        }
+        self.open_tab_in(w, "", true, None);
+    }
+
+    fn tab_info(&self, id: u64) -> Option<(String, bool, Option<Internal>)> {
+        self.tab_ref(id).map(|t| (t.url.clone(), t.is_start, t.internal))
+    }
+
+    /// Tab entfernen, ohne die App zu beenden: leeres Hauptfenster bekommt eine
+    /// neue Startseite, ein leeres Nebenfenster wird geschlossen.
+    fn remove_tab_keep_alive(&mut self, id: u64) {
+        match self.tab_owner(id) {
+            Some(0) => {
+                if let Some(p) = self.tabs.iter().position(|t| t.id == id) {
+                    self.tabs.remove(p);
+                    if self.active == id {
+                        self.active = self
+                            .tabs
+                            .get(p.saturating_sub(1))
+                            .or_else(|| self.tabs.last())
+                            .map(|t| t.id)
+                            .unwrap_or(0);
+                    }
+                }
+                self.groups.retain(|g| self.tabs.iter().any(|t| t.group == Some(g.id)));
+                if self.tabs.is_empty() {
+                    self.new_tab();
+                } else {
+                    self.layout();
+                    self.push_tabs();
+                    self.focus_active();
+                }
+            }
+            Some(w) => {
+                let i = w - 1;
+                let empty;
+                {
+                    let win = &mut self.windows[i];
+                    if let Some(p) = win.tabs.iter().position(|t| t.id == id) {
+                        win.tabs.remove(p);
+                        if win.active == id && !win.tabs.is_empty() {
+                            win.active = win.tabs[p.saturating_sub(1).min(win.tabs.len() - 1)].id;
+                        }
+                    }
+                    empty = win.tabs.is_empty();
+                }
+                if empty {
+                    self.close_window(i);
+                } else {
+                    self.windows[i].layout();
+                    self.windows[i].push_tabs();
+                    self.focus_active_in(w);
+                }
+            }
+            None => {}
+        }
+    }
+
+    /// Tab aus dem Fenster ziehen: neues Fenster an der Drop-Position mit derselben URL.
+    /// Webviews lassen sich nicht umhängen -> neue Webview im selben Profil.
+    fn tear_off(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, tab_id: u64, pos: (i32, i32)) {
+        let Some(src) = self.tab_owner(tab_id) else { return };
+        let Some((url, is_start, internal)) = self.tab_info(tab_id) else { return };
+        let size = self.window_of(src).map(|w| {
+            let s = w.inner_size();
+            (s.width, s.height)
+        });
+        let Some(dst) = self.spawn_window(elwt, pos, size) else { return };
+        let dst_id = self.windows[dst].id;
+        if self.open_tab_in(dst, &url, is_start, internal).is_none() {
+            // Anlegen fehlgeschlagen: Fenster wieder schließen, Quell-Tab bleibt.
+            self.close_window(dst);
+            return;
+        }
+        self.remove_tab_keep_alive(tab_id);
+        // Nach dem Entfernen neu suchen: Indizes verschieben sich.
+        if let Some(d) = self.window_by_id(dst_id) {
+            if let Some(win) = self.windows.get(d - 1) {
+                let _ = win.window.set_focus();
+            }
+            self.focus_active_in(d);
+        }
+    }
+
+    /// Tab in ein anderes Glassea-Fenster schieben (gleiche URL, neue Webview, Quell-Tab schließt).
+    fn merge_tab(&mut self, tab_id: u64, target: usize) {
+        let Some(src) = self.tab_owner(tab_id) else { return };
+        if src == target {
+            return;
+        }
+        let Some((url, is_start, internal)) = self.tab_info(tab_id) else { return };
+        #[cfg(windows)]
+        let target_hwnd = self.window_of(target).map(|w| {
+            use tao::platform::windows::WindowExtWindows;
+            w.hwnd()
+        });
+        let Some(new_id) = self.open_tab_in(target, &url, is_start, internal) else { return };
+        self.remove_tab_keep_alive(tab_id);
+        #[cfg(windows)]
+        let target = target_hwnd.and_then(|h| self.window_by_handle(h)).unwrap_or(target);
+        if target > 0 {
+            if let Some(win) = self.windows.get(target - 1) {
+                let _ = win.window.set_focus();
+            }
+        }
+        self.activate_in(target, new_id);
+        self.focus_active_in(target);
+    }
+
+    /// Drop aus der Tab-Leiste: über einem anderen Glassea-Fenster mergen, sonst Tear-off.
+    fn tab_drop(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, tab_id: u64, sx: i32, sy: i32) {
+        let Some(src) = self.tab_owner(tab_id) else { return };
+        let scale = self.window_of(src).map(|w| w.scale_factor()).unwrap_or(1.0);
+        // dnd.js liefert CSS-px; GetCursorPos ist physikalisch und exakt.
+        let pt = cursor_pos().unwrap_or(((sx as f64 * scale) as i32, (sy as f64 * scale) as i32));
+        match self.window_index_at(pt.0, pt.1) {
+            Some(t) if t == src => {} // im eigenen Fenster losgelassen
+            Some(t) => self.merge_tab(tab_id, t),
+            None => self.tear_off(elwt, tab_id, (pt.0 - 80, pt.1 - 12)),
+        }
+    }
+
+    /// `tabdrop|tabtear|tabmerge` aus der Chrome-Leiste parsen.
+    fn handle_tab_drop_cmd(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, cmd: &str, arg: &str) {
+        let mut it = arg.split_whitespace();
+        let Some(id) = it.next().and_then(|v| v.parse::<u64>().ok()) else { return };
+        match cmd {
+            "tabdrop" => {
+                let sx = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                let sy = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+                self.tab_drop(elwt, id, sx, sy);
+            }
+            "tabtear" => {
+                // Koordinaten aus dnd.js: gleiche Auflösung wie tabdrop (Merge über anderem Fenster).
+                let sx = it.next().and_then(|v| v.parse().ok());
+                let sy = it.next().and_then(|v| v.parse().ok());
+                match (sx, sy) {
+                    (Some(sx), Some(sy)) => self.tab_drop(elwt, id, sx, sy),
+                    _ => {
+                        let pt = cursor_pos().unwrap_or((200, 120));
+                        self.tear_off(elwt, id, (pt.0 - 80, pt.1 - 12));
+                    }
+                }
+            }
+            "tabmerge" => {
+                if let Some(wid) = it.next().and_then(|v| v.parse::<u64>().ok()) {
+                    if let Some(t) = self.window_by_id(wid) {
+                        self.merge_tab(id, t);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// IPC der Chrome-Leiste eines Nebenfensters (Teilmenge der Haupt-Befehle).
+    fn handle_chrome_at(
+        &mut self,
+        w: usize,
+        msg: &str,
+        cf: &mut ControlFlow,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+    ) {
+        if w == 0 || w > self.windows.len() {
+            return;
+        }
+        let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
+        // Fenster-Befehle zuerst: sie brauchen nur das Window, keine Browser-Methoden.
+        match cmd {
+            "drag" | "min" | "maxtoggle" | "closewin" => {
+                let win = &mut self.windows[w - 1];
+                match cmd {
+                    "drag" => {
+                        let _ = win.window.drag_window();
+                    }
+                    "min" => win.window.set_minimized(true),
+                    "maxtoggle" => win.window.set_maximized(!win.window.is_maximized()),
+                    _ => {}
+                }
+                if cmd == "closewin" {
+                    self.close_window(w - 1);
+                }
+                return;
+            }
+            _ => {}
+        }
+        match cmd {
+            "nav" => self.load_in(w, arg),
+            "back" => self.eval_in(w, "history.back()"),
+            "forward" => self.eval_in(w, "history.forward()"),
+            "reload" => self.reload_in(w),
+            "home" => self.home_in(w),
+            "newtab" => self.new_tab_in(w),
+            "suggestenter" => self.nav_text_in(w, arg),
+            "activate" => {
+                if let Ok(id) = arg.parse() {
+                    self.activate_in(w, id);
+                }
+            }
+            "close" => {
+                if let Ok(id) = arg.parse() {
+                    self.close_tab(id, cf);
+                }
+            }
+            "closetab" => {
+                let id = self.active_of(w);
+                self.close_tab(id, cf);
+            }
+            "tabmove" => {
+                let mut it = arg.split_whitespace();
+                if let (Some(a), Some(i)) = (it.next(), it.next()) {
+                    if let (Ok(a), Ok(i)) = (a.parse::<u64>(), i.parse::<usize>()) {
+                        self.move_tab_in(w, a, i);
+                    }
+                }
+            }
+            "tabdrop" | "tabtear" | "tabmerge" => self.handle_tab_drop_cmd(elwt, cmd, arg),
+            "focusurl" => self.focus_chrome_in(w),
+            "fullscreen" => self.toggle_fullscreen_in(w),
+            "bookmarktoggle" => self.toggle_bookmark_in(w),
+            "barmenu" => {
+                let win = &mut self.windows[w - 1];
+                if !win.bar_menu {
+                    win.bar_menu = true;
+                    win.layout();
+                }
+            }
+            "uspaceclose" => {
+                let win = &mut self.windows[w - 1];
+                if win.bar_menu || win.uspace {
+                    win.bar_menu = false;
+                    win.uspace = false;
+                    win.layout();
+                }
+            }
+            // commandcenter/peek/apps/Passwörter bleiben dem Hauptfenster vorbehalten.
+            _ => {}
+        }
     }
 
     fn activate(&mut self, id: u64) {
@@ -2535,7 +3332,12 @@ impl Browser {
         let _ = tab.webview.evaluate_script(&js);
     }
 
-    fn handle_chrome(&mut self, msg: &str, cf: &mut ControlFlow) {
+    fn handle_chrome(
+        &mut self,
+        msg: &str,
+        cf: &mut ControlFlow,
+        elwt: &EventLoopWindowTarget<UserEvent>,
+    ) {
         let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
         match cmd {
             "drag" => {
@@ -2636,6 +3438,7 @@ impl Browser {
                     }
                 }
             }
+            "tabdrop" | "tabtear" | "tabmerge" => self.handle_tab_drop_cmd(elwt, cmd, arg),
             "tabgroup" => {
                 let mut it = arg.split_whitespace();
                 if let (Some(a), Some(b)) = (it.next(), it.next()) {
@@ -2780,8 +3583,10 @@ impl Browser {
     }
 
     fn handle_content(&mut self, id: u64, msg: &str, cf: &mut ControlFlow) {
+        // Besitzendes Fenster des auslösenden Tabs (0 = Hauptfenster).
+        let w = self.tab_owner(id).unwrap_or(0);
         match msg {
-            "focusurl" => self.focus_url(),
+            "focusurl" => self.focus_chrome_in(w),
             _ if msg.starts_with("startcfg ") => {
                 // Einstellungen der Startseite (Wetter-Anbieter, Ort, News-Quellen, Suchverlauf).
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg["startcfg ".len()..]) else { return };
@@ -2807,9 +3612,12 @@ impl Browser {
                 self.show_user_space();
             }
             "uspacepeekend" => self.end_peek(),
-            "bookmarktoggle" => self.toggle_bookmark(),
-            "fullscreen" => self.toggle_fullscreen(),
+            "bookmarktoggle" => self.toggle_bookmark_in(w),
+            "fullscreen" => self.toggle_fullscreen_in(w),
             "topmouse" => {
+                if w > 0 {
+                    return;
+                }
                 if self.window.fullscreen().is_some() && !self.chrome_shown {
                     self.chrome_shown = true;
                     self.layout();
@@ -2817,12 +3625,15 @@ impl Browser {
                 }
             }
             "leavetop" => {
+                if w > 0 {
+                    return;
+                }
                 if self.window.fullscreen().is_some() && self.chrome_shown {
                     self.chrome_shown = false;
                     self.layout();
                 }
             }
-            "newtab" => self.new_tab(),
+            "newtab" => self.new_tab_in(w),
             "closetab" => self.close_tab(id, cf),
             "credpanel" => self.show_creds(),
             "loginform" => self.render_login_menu(),
@@ -2839,7 +3650,7 @@ impl Browser {
                 let Some(url) = v["url"].as_str() else { return };
                 let Some(m) = v.get("manifest") else { return };
                 if let Some(m) = pwa::Manifest::parse(url, &m.to_string()) {
-                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    if let Some(t) = self.find_tab_mut(id) {
                         t.manifest = Some(m);
                     }
                 }
@@ -2856,7 +3667,7 @@ impl Browser {
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg["apptitlebar ".len()..]) else {
                     return;
                 };
-                let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) else { return };
+                let Some(t) = self.find_tab_mut(id) else { return };
                 let before = (t.tb.height, t.tb.overlay, t.tb.background.clone(), t.tb.color.clone());
                 if let Some(h) = v["height"].as_f64() {
                     t.tb.height = h.clamp(24.0, 96.0);
@@ -2872,14 +3683,26 @@ impl Browser {
                 }
             }
             _ if msg.starts_with("appwin ") => match &msg["appwin ".len()..] {
-                "minimize" => self.window.set_minimized(true),
-                "maximize" => self.window.set_maximized(!self.window.is_maximized()),
+                "minimize" => {
+                    if w == 0 {
+                        self.window.set_minimized(true);
+                    } else if let Some(x) = self.windows.get(w - 1) {
+                        x.window.set_minimized(true);
+                    }
+                }
+                "maximize" => {
+                    if w == 0 {
+                        self.window.set_maximized(!self.window.is_maximized());
+                    } else if let Some(x) = self.windows.get(w - 1) {
+                        x.window.set_maximized(!x.window.is_maximized());
+                    }
+                }
                 "close" => self.close_tab(id, cf),
                 _ => {}
             },
             _ if msg.starts_with("apptitle ") => {
                 let title = msg["apptitle ".len()..].to_string();
-                if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                if let Some(t) = self.find_tab_mut(id) {
                     t.title = title;
                 }
                 self.push_tabs();
@@ -2902,7 +3725,7 @@ impl Browser {
                 // "pagebg <0|1> rgb(r,g,b)": oberste Seitenfarbe + Helligkeit übernehmen.
                 let mut it = msg["pagebg ".len()..].splitn(2, ' ');
                 if let (Some(l), Some(bg)) = (it.next(), it.next()) {
-                    if let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) {
+                    if let Some(t) = self.find_tab_mut(id) {
                         t.light = l == "1";
                         t.bg = bg.to_string();
                     }
@@ -3003,7 +3826,7 @@ fn main() -> wry::Result<()> {
 
     // Chrome-Leiste (Tabs + Toolbar). Extensions werden nur hier einmal geladen (Profil-weit).
     let chrome_ipc = proxy.clone();
-    let chrome_html = CHROME_HTML.replace("__THEME__", THEME_CSS).replace("__TOAST_JS__", TOAST_JS).replace("__DND__", DND_JS).replace("__WIDGETS__", WIDGETS_JS);
+    let chrome_html = chrome_html();
     let chrome = WebViewBuilder::new_with_web_context(&mut ctx)
         .with_html(&chrome_html)
         .with_focused(true)
@@ -3051,6 +3874,8 @@ fn main() -> wry::Result<()> {
         ctx,
         proxy,
         tabs: vec![first],
+        windows: vec![],
+        next_window: 1,
         groups: vec![],
         next_group: 1,
         active: 1,
@@ -3138,47 +3963,67 @@ fn main() -> wry::Result<()> {
         });
     }
 
-    event_loop.run(move |event, _, cf| {
+    event_loop.run(move |event, elwt, cf| {
         *cf = ControlFlow::Wait;
         match event {
-            Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *cf = ControlFlow::Exit,
-            Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
-                // Windows feuert Resized während des Ziehens im Rudel: nur echte
-                // Größenänderungen layouten (set_bounds/raise je Tab sind COM-Aufrufe).
-                // Skalierung mit prüfen: Monitorwechsel kann die DPI ändern.
-                let key = (size.width, size.height, browser.window.scale_factor());
-                if key != browser.last_layout {
-                    browser.last_layout = key;
-                    browser.layout();
+            // Schließen: Hauptfenster beendet die App (wie bisher), Nebenfenster nur sich selbst.
+            Event::WindowEvent { window_id, event: WindowEvent::CloseRequested, .. } => {
+                if window_id == browser.window.id() {
+                    *cf = ControlFlow::Exit;
+                } else if let Some(i) = browser.windows.iter().position(|w| w.window.id() == window_id) {
+                    browser.close_window(i);
                 }
-                // Caption-Stile hängen nicht an der Größe – nur beim Maximieren-Wechsel neu setzen.
-                let max = browser.window.is_maximized();
-                if max != browser.last_maximized {
-                    browser.last_maximized = max;
-                    #[cfg(windows)]
-                    strip_caption_styles(&browser.window);
+            }
+            Event::WindowEvent { window_id, event: WindowEvent::Resized(size), .. } => {
+                if window_id == browser.window.id() {
+                    // Windows feuert Resized während des Ziehens im Rudel: nur echte
+                    // Größenänderungen layouten (set_bounds/raise je Tab sind COM-Aufrufe).
+                    // Skalierung mit prüfen: Monitorwechsel kann die DPI ändern.
+                    let key = (size.width, size.height, browser.window.scale_factor());
+                    if key != browser.last_layout {
+                        browser.last_layout = key;
+                        browser.layout();
+                    }
+                    // Caption-Stile hängen nicht an der Größe – nur beim Maximieren-Wechsel neu setzen.
+                    let max = browser.window.is_maximized();
+                    if max != browser.last_maximized {
+                        browser.last_maximized = max;
+                        #[cfg(windows)]
+                        strip_caption_styles(&browser.window);
+                    }
+                } else if let Some(w) = browser.windows.iter_mut().find(|w| w.window.id() == window_id) {
+                    let key = (size.width, size.height, w.window.scale_factor());
+                    if key != w.last_layout {
+                        w.last_layout = key;
+                        w.layout();
+                    }
                 }
             }
             Event::UserEvent(ev) => match ev {
-                UserEvent::Chrome(m) => browser.handle_chrome(&m, cf),
+                UserEvent::Chrome(m) => browser.handle_chrome(&m, cf, elwt),
+                UserEvent::ChromeAt(wid, m) => {
+                    if let Some(w) = browser.window_by_id(wid) {
+                        browser.handle_chrome_at(w, &m, cf, elwt);
+                    }
+                }
                 UserEvent::Content(id, m) => browser.handle_content(id, &m, cf),
                 UserEvent::Title(id, t) => {
-                    if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
+                    if let Some(tab) = browser.find_tab_mut(id) {
                         tab.title = t;
                     }
                     browser.push_tabs();
                 }
                 UserEvent::Favicon(id, uri) => {
-                    if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
+                    if let Some(tab) = browser.find_tab_mut(id) {
                         tab.favicon = uri;
                     }
                     browser.push_tabs();
                 }
                 UserEvent::Loaded(id, u) => {
-                    let active = browser.active;
+                    let active = browser.active_of(browser.tab_owner(id).unwrap_or(0));
                     let mut app_reload = false;
                     let mut visited = None;
-                    if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
+                    if let Some(tab) = browser.find_tab_mut(id) {
                         // Echte Navigation: Start-/Intern-Seiten-Zustand nicht mehr anwenden,
                         // sonst zeigt Reload wieder die Startseite.
                         if !u.is_empty() && u != "about:blank" {
@@ -3309,6 +4154,7 @@ fn main() -> wry::Result<()> {
         // Einmal pro Event-Loop-Runde: gesammelte Tab-Änderungen (Titel, Favicon, pagebg, ...).
         if !matches!(*cf, ControlFlow::Exit) {
             browser.flush_tabs();
+            browser.flush_windows();
         }
     });
 }
