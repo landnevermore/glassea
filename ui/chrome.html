@@ -1639,16 +1639,6 @@
       s.order = order;
       localStorage.setItem(W_KEY, JSON.stringify(s));
     };
-    // Drop auf ein Widget: davor oder dahinter einsortieren.
-    const widgetReorder = (src, target, after) => {
-      const order = widgetOrder().filter((id) => id !== src);
-      const i = order.indexOf(target);
-      if (i < 0) return;
-      order.splice(i + (after ? 1 : 0), 0, src);
-      const s = widgetState();
-      s.order = order;
-      localStorage.setItem(W_KEY, JSON.stringify(s));
-    };
     const aiUrl = () => localStorage.getItem(AI_KEY) || AI_DEFAULT;
     const wInput = (ph) => {
       const i = mk('input', { flex: '1', minWidth: '0', padding: '9px 12px', borderRadius: '10px',
@@ -1754,6 +1744,7 @@
     ];
     const wCard = (w) => {
       const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '14px',
+        position: 'relative',
         border: '1px solid ' + C.stroke, borderRadius: '14px', background: C.btn, minHeight: '112px',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE });
       const h = mk('div', { display: 'flex', alignItems: 'center', gap: '8px', color: C.sub,
@@ -1762,35 +1753,15 @@
       ic.innerHTML = ICON(w.icon, 14);
       h.append(ic, mk('span', {}, w.label));
       c.append(h);
-      // Reihenfolge per Drag & Drop, Handle ist die Kopfzeile (Inputs bleiben bedienbar).
-      h.draggable = true;
+      // Reihenfolge per Drag & Drop über die gemeinsame Engine, Handle ist die Kopfzeile (Inputs bleiben bedienbar).
       h.style.cursor = 'grab';
-      h.ondragstart = (ev) => {
-        ev.dataTransfer.setData('text/plain', w.id);
-        ev.dataTransfer.effectAllowed = 'move';
-        c.style.opacity = '.4';
-      };
-      h.ondragend = () => {
-        c.style.opacity = '1';
-        [...wGrid.children].forEach((n) => { n.style.boxShadow = 'none'; });
-      };
-      c.ondragover = (ev) => {
-        ev.preventDefault();
-        ev.dataTransfer.dropEffect = 'move';
-        // Einfüge-Linie wie bei den Lesezeichen: obere oder untere Kartenhälfte.
-        const r = c.getBoundingClientRect();
-        c.style.boxShadow = ev.clientY - r.top > r.height / 2 ? 'inset 0 -2px 0 ' + ACCENT : 'inset 0 2px 0 ' + ACCENT;
-      };
-      c.ondragleave = () => { c.style.boxShadow = 'none'; };
-      c.ondrop = (ev) => {
-        ev.preventDefault();
-        c.style.boxShadow = 'none';
-        const src = ev.dataTransfer.getData('text/plain');
-        if (!src || src === w.id) return;
-        const r = c.getBoundingClientRect();
-        widgetReorder(src, w.id, ev.clientY - r.top > r.height / 2);
-        window.profox.showUserSpace(lastData);
-      };
+      stdDnd(c, {
+        type: 'widget', id: () => w.id, axis: 'y', handle: h,
+        get: widgetOrder,
+        set: (order) => { const s = widgetState(); s.order = order; localStorage.setItem(W_KEY, JSON.stringify(s)); },
+        // Rebuild erst nach dem Ghost-Abschluss, sonst verliert settle() das Bezugsrechteck.
+        apply: () => setTimeout(() => window.profox.showUserSpace(lastData), 0),
+      });
       w.build(c);
       return c;
     };

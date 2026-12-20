@@ -43,6 +43,7 @@ function stdDnd(el, opt) {
   };
   keys.addEventListener('keydown', (ev) => {
     if (!ev.altKey) return;
+    if (ev.target.matches && ev.target.matches('input, textarea, select')) return;
     const back = opt.axis === 'y' ? ev.key === 'ArrowUp' : ev.key === 'ArrowLeft';
     const fwd = opt.axis === 'y' ? ev.key === 'ArrowDown' : ev.key === 'ArrowRight';
     if (!back && !fwd) return;
