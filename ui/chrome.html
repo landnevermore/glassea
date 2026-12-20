@@ -2315,6 +2315,9 @@
 
     // Schnellzugriff: die wichtigsten Ziele als große Karten.
     const qRow = carRow('Schnellzugriff');
+    // Schnellzugriff: alle Karten sichtbar – umbrechen statt seitlich verstecken.
+    qRow.style.flexWrap = 'wrap';
+    qRow.style.overflowX = 'visible';
     const quick = [
       ['plus', 'Neuer Tab', 'cc:newtab'],
       ['home', 'Startseite', 'cc:home'],
