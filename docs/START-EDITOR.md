@@ -1,7 +1,7 @@
 # Startseiten-Editor (Spec)
 
 Ziel: die Startseite perfektionieren. Bearbeiten ohne die echte Seite anzufassen, auf einem
-Skeleton-Nachbau, mit Grid, Resize, freier Anordnung und eigenen Widgets aus Katalog + Konfiguration.
+WYSIWYG-Editor (1:1-Kopie der Startseite) mit Grid, Resize, freier Anordnung und eigenen Widgets aus Katalog + Konfiguration.
 
 ## Modell
 
@@ -29,7 +29,7 @@ Skeleton-Nachbau, mit Grid, Resize, freier Anordnung und eigenen Widgets aus Kat
 ## Editor-Modus
 
 - Stift-Icon unten rechts (fix, immer erreichbar); die echte Startseite bleibt unberührt.
-- Overlay: Skeleton-Nachbau als Drahtgitter auf dem Grid, jeder Block mit Titel und Größen-Badge.
+- Overlay: 1:1-WYSIWYG-Kopie der Startseite (echte Widgets/Optik) mit Bearbeitungsrahmen, Handles und Größen-Badge; die echte Seite bleibt unberührt.
 - Aktionen: ziehen, resizen, duplizieren, löschen, hinzufügen (Palette), konfigurieren.
 - Palette rechts: alle Katalog-Typen mit Default-Größe.
 - „Neu erstellen“: Typ, Titel, Größe und Konfiguration (z. B. Notiztext, Link-Liste, RSS-URL).
@@ -45,7 +45,7 @@ Skeleton-Nachbau, mit Grid, Resize, freier Anordnung und eigenen Widgets aus Kat
 ## Phasen
 
 1. Layout-Modell + Registry + Migration + Rendering der Startseite.
-2. Grid + Skeleton-Editor (Drag, Resize, Snap, Symmetrie, Kollisionen).
+2. Grid + WYSIWYG-Editor (Drag, Resize, Snap, Symmetrie, Kollisionen).
 3. Palette, Konfigurationsdialog, eigene Widgets.
 4. Undo/Redo, Layout-Presets, Tastatur-Bedienung, Reduced Motion.
 
@@ -75,7 +75,7 @@ Die Leisten-Optik ist in `ui/chrome.html` definiert und wandert als gemeinsame K
 
 1. **Design-Angleichung:** Islands, Radien, Größen, Zustände aus der Main-Leiste übernehmen
    (gemeinsame Klassen in `theme.css`), Startseite komplett umstellen.
-2. **Layout-Modell + Editor:** Registry, Migration, Grid, Skeleton-Editor, Resize, Symmetrie (Issue #1).
+2. **Layout-Modell + Editor:** Registry, Migration, Grid, WYSIWYG-Editor, Resize, Symmetrie (Issue #1).
 3. **Widget-Katalog:** Notizen, Links, RSS, Uhr, Wetter, Lesezeichen, Nachrichten, Meistbesucht, Zuletzt gesucht
    – alle über Katalog + Konfiguration, kein freies HTML/JS.
 4. **Suche & Vorschläge:** Verlauf, Lesezeichen und Such-Kürzel (`!g`, `!w`) in einer Vorschlagsliste,
@@ -95,4 +95,4 @@ Danach: Kalender, To-do, Timer/Pomodoro, Rechner, QR-Code, Passwort-Generator, S
 Update-Status, Tabs, Verlauf, Apps, Zwischenablage, Wallpaper, Musik-Player.
 
 UI dazu: Palette mit Suche/Kategorien, Konfigurationsdialog pro Widget, Größen 1×1 / 2×1 / 2×2 / 4×2,
-Layout-Presets (Minimal / Arbeit / Voll), Zurücksetzen, Undo/Redo und Live-Vorschau im Skeleton.
+Layout-Presets (Minimal / Arbeit / Voll), Zurücksetzen, Undo/Redo und Live-Vorschau im Editor.

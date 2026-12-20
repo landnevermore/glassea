@@ -239,7 +239,7 @@ document.addEventListener('mousemove', (e) => {
       color: dark ? '#fff' : 'rgba(0,0,0,.9)',
       border: '1px solid ' + (dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'),
       boxShadow: '0 12px 32px rgba(0,0,0,.45)',
-      font: '14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+      font: '14px "Montserrat","Segoe UI",system-ui,sans-serif' });
     // Icon + Farbcode pro Eintrag (Lucide-Pfade, gleiche Optik wie die Leiste).
     const ICO = {
       external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
@@ -1658,7 +1658,7 @@ impl Browser {
     borderTop: 'none', borderRadius: '0 0 10px 10px', boxShadow: '0 16px 40px rgba(0,0,0,.45)',
     padding: '4px', overflow: 'hidden',
     backdropFilter: 'blur(24px) saturate(1.3)',
-    font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' }});
+    font: '13px "Montserrat","Segoe UI",system-ui,sans-serif' }});
   if (fresh) {{
     box.style.opacity = '0';
     box.style.transform = 'translateY(-6px)';
@@ -2092,7 +2092,7 @@ impl Browser {
     maxHeight: (innerHeight - 16) + 'px', overflowY: 'auto', background: C.bg, color: C.fg,
     border: '1px solid ' + C.stroke, borderRadius: '10px', boxShadow: '0 12px 32px rgba(0,0,0,.45)',
     padding: '4px', backdropFilter: 'blur(24px) saturate(1.3)',
-    font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' }});
+    font: '13px "Montserrat","Segoe UI",system-ui,sans-serif' }});
   const head = document.createElement('div');
   head.textContent = 'Gespeicherte Logins';
   Object.assign(head.style, {{ padding: '5px 9px 6px', fontSize: '11px', color: C.sub,

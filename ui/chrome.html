@@ -19,7 +19,7 @@
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
-    color: var(--text); font: 12px/1.2 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    color: var(--text); font: 12px/1.2 "Montserrat", "Segoe UI", system-ui, sans-serif;
     user-select: none; transition: background-color .25s ease, color .25s ease; }
   /* Text in Panels/Dialogen bleibt markier- und kopierbar. */
   #__profox_cc, #__profox_cc *, #__profox_pin, #__profox_pin *, #__profox_creds, #__profox_creds * { user-select: text; }
@@ -414,7 +414,7 @@
       color: dark ? '#fff' : 'rgba(0,0,0,.9)',
       border: '1px solid ' + (dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'),
       boxShadow: '0 12px 32px rgba(0,0,0,.45)',
-      font: '14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' });
+      font: '14px "Montserrat","Segoe UI",system-ui,sans-serif' });
     const NAV = '#6cc4ff', EDIT = '#b197fc', COPY = 'rgba(160,160,160,.95)', MARK = '#ffd43b',
       CMD = '#69db7c', DANGER = '#ff8787';
     const META = {
@@ -613,7 +613,7 @@
     const fmt = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024))); return (b / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
     const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s'; };
     const mk = (tag, css, text) => { const e = document.createElement(tag); Object.assign(e.style, css); if (text != null) e.textContent = text; return e; };
-    const FONT = '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+    const FONT = '"Montserrat","Segoe UI",system-ui,sans-serif';
 
     const back = mk('div', { position: 'fixed', top: ((data.barH || 76)) + 'px', left: '0', right: '0', bottom: '0',
       zIndex: '2147483647', background: 'rgba(0,0,0,.45)',
@@ -1994,7 +1994,7 @@
     box.id = '__profox_creds';
     Object.assign(box.style, { position: 'fixed', top: '82px', right: '8px', zIndex: '2147483647',
       background: T.bg, color: T.fg, border: '1px solid ' + T.stroke, borderRadius: '8px',
-      padding: '6px', font: '13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif',
+      padding: '6px', font: '13px "Montserrat", "Segoe UI", system-ui, sans-serif',
       minWidth: '220px', boxShadow: '0 8px 24px rgba(0,0,0,.4)' });
     const head = document.createElement('div');
     head.textContent = users.length
@@ -2007,7 +2007,7 @@
       row.textContent = u || '(ohne Benutzername)';
       Object.assign(row.style, { display: 'block', width: '100%', textAlign: 'left', border: '0',
         background: 'none', color: T.fg, padding: '8px 10px', borderRadius: '4px',
-        cursor: 'pointer', font: '13px "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif' });
+        cursor: 'pointer', font: '13px "Montserrat", "Segoe UI", system-ui, sans-serif' });
       row.onmouseenter = () => row.style.background = T.hover;
       row.onmouseleave = () => row.style.background = 'none';
       row.onclick = () => { closeBox(true); send('credfill ' + i); };
@@ -2065,7 +2065,7 @@
     const T = light
       ? { bg: 'rgba(249,249,249,.99)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.08)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.07)', btn: 'rgba(0,0,0,.045)' }
       : { bg: 'rgba(28,28,30,.99)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.08)', btn: 'rgba(255,255,255,.055)' };
-    const FONT = '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif';
+    const FONT = '"Montserrat","Segoe UI",system-ui,sans-serif';
     const ACCENT = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff';
     const mk = (tag, css) => { const e = document.createElement(tag); Object.assign(e.style, css); return e; };
 
@@ -2304,7 +2304,7 @@
       padding: '10px 12px 12px', borderRadius: '16px', border: '1px solid var(--stroke)',
       background: 'rgba(22,22,24,.92)', color: '#fff', overflow: 'hidden',
       boxShadow: '0 -12px 40px rgba(0,0,0,.45)',
-      font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif',
+      font: '13px "Montserrat","Segoe UI",system-ui,sans-serif',
       animation: 'bmIn .2s cubic-bezier(.2,0,0,1) both' });
     const head = document.createElement('div');
     Object.assign(head.style, { display: 'flex', alignItems: 'center', gap: '6px',

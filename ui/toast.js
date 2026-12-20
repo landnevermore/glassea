@@ -39,7 +39,7 @@
       color: dark ? '#fff' : 'rgba(0,0,0,.8956)',
       border: '1px solid ' + (dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'),
       boxShadow: '0 12px 32px rgba(0,0,0,.45)', cursor: 'pointer',
-      font: '13px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif',
+      font: '13px "Montserrat","Segoe UI",system-ui,sans-serif',
       opacity: '0', transform: 'translateX(16px)', transition: reduce ? 'none' : 'opacity .18s ease, transform .18s ease' });
     if (kind === 'error') el.setAttribute('role', 'alert');
     const ic = document.createElement('div');
