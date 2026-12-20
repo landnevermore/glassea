@@ -945,6 +945,41 @@
     });
     const openProfile = () => openView('Profil', () => {
       vRow('Windows-Benutzer', data.user || 'Unbekannt', []);
+      // Profil: Name und Bild bearbeiten.
+      const prof = data.profile || {};
+      const nameBox = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
+        borderRadius: '10px', background: C.btn, display: 'flex', flexDirection: 'column', gap: '10px' });
+      nameBox.append(mk('div', { fontWeight: '600' }, 'Profil-Name'));
+      const nameIn = vInput(nameBox, 'Name');
+      nameIn.value = prof.name || data.user || '';
+      const avRow = mk('div', { display: 'flex', alignItems: 'center', gap: '12px' });
+      const prev = mk('span', { width: '48px', height: '48px', borderRadius: '50%', flex: 'none',
+        display: 'grid', placeItems: 'center', overflow: 'hidden', background: ACCENT, color: '#000', fontWeight: '700' });
+      if (prof.avatar) {
+        const im = mk('img');
+        im.src = prof.avatar;
+        Object.assign(im.style, { width: '100%', height: '100%', objectFit: 'cover' });
+        prev.append(im);
+      } else prev.textContent = ((prof.name || data.user || '?').trim()[0] || '?').toUpperCase();
+      const fileIn = mk('input', { flex: '1', minWidth: '0', color: C.sub, font: 'inherit' });
+      fileIn.type = 'file'; fileIn.accept = 'image/*';
+      fileIn.setAttribute('aria-label', 'Profilbild wählen');
+      fileIn.onchange = () => {
+        const f = fileIn.files && fileIn.files[0];
+        if (!f) return;
+        const rd = new FileReader();
+        rd.onload = () => post('cc:profileavatar ' + rd.result);
+        rd.readAsDataURL(f);
+      };
+      avRow.append(prev, fileIn);
+      nameBox.append(avRow);
+      const btnRow = mk('div', { display: 'flex', gap: '10px', justifyContent: 'flex-end' });
+      btnRow.append(
+        vBtn('Bild entfernen', () => post('cc:profileavatar')),
+        vBtn('Name speichern', () => post('cc:profilset ' + nameIn.value.trim())),
+      );
+      nameBox.append(btnRow);
+      viewPane.append(nameBox);
       vRow('Datenverzeichnis', data.dataDir, [vBtn('Kopieren', () => window.profox.copyText(data.dataDir || ''))]);
       const up = data.update || {};
       // Easter Egg: 5 Klicks auf die Version öffnen das Entwickler-Panel.
@@ -2136,6 +2171,28 @@
     // Rail
     railItem('home', 'Start', 'sec-top');
     for (const m of mods('rail')) railItem(m.icon, m.label, m.open, m.id);
+    // Profil-Chip unten links in der Shell.
+    const prof = data.profile || {};
+    const pName = prof.name || data.user || 'Profil';
+    const pBtn = mk('button', { marginTop: 'auto', display: 'flex', alignItems: 'center', gap: '12px',
+      padding: '10px 12px', minHeight: '56px', border: '1px solid ' + C.stroke, background: C.btn,
+      color: C.fg, borderRadius: '10px', font: 'inherit', fontSize: '16px', cursor: 'pointer', textAlign: 'left' });
+    pBtn.setAttribute('aria-label', 'Profil: ' + pName);
+    const pAv = mk('span', { width: '38px', height: '38px', borderRadius: '50%', flex: 'none',
+      display: 'grid', placeItems: 'center', overflow: 'hidden', background: ACCENT, color: '#000',
+      fontWeight: '700', fontSize: '16px' });
+    if (prof.avatar) {
+      const im = mk('img');
+      im.src = prof.avatar;
+      Object.assign(im.style, { width: '100%', height: '100%', objectFit: 'cover' });
+      pAv.append(im);
+    } else pAv.textContent = (pName.trim()[0] || '?').toUpperCase();
+    pBtn.append(pAv, mk('span', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, pName));
+    pBtn.onclick = () => openProfile();
+    pBtn.onmouseenter = () => pBtn.style.background = C.hover;
+    pBtn.onmouseleave = () => pBtn.style.background = C.btn;
+    focusables.push(pBtn);
+    rail.append(pBtn);
 
     // Kopf + Suche
     const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'baseline', gap: '12px', padding: '16px 8px 0' });
@@ -2337,6 +2394,7 @@
     else if (viewToOpen === 'history') openHistory();
     else if (viewToOpen === 'widgets') openWidgets();
     else if (viewToOpen === 'dev') openDev();
+    else if (viewToOpen === 'profile') openProfile();
   };
 
   // Magnetische Buttons: ziehen sich beim Hovern sanft zum Cursor.

@@ -470,6 +470,7 @@ struct Browser {
     next_id: u64,
     start_html: String,
     start_cfg: serde_json::Value, // Einstellungen der Startseite (profox-data/start.json)
+    profile: serde_json::Value,   // Shell-Profil: Name + Avatar (profox-data/profile.json)
     update: updater::State,      // Hintergrund-Update: gefundene Version, Fehler
     pending_notes: Option<String>, // Changelog nach einem Update, einmal als Toast
     ff: Option<firefox::FirefoxData>, // zuletzt importierte Firefox-Daten (Verlauf/beliebt)
@@ -1511,6 +1512,33 @@ impl Browser {
                     self.bm_changed();
                 }
             }
+            "cc:profilset" => {
+                let name: String = arg.trim().chars().take(40).collect();
+                if let Some(o) = self.profile.as_object_mut() {
+                    o.insert("name".into(), name.into());
+                }
+                self.save_profile();
+                if self.uspace {
+                    self.uspace_view = Some("profile".into());
+                    self.show_user_space();
+                }
+            }
+            "cc:profileavatar" => {
+                // Leer = entfernen; sonst Data-URL (die UI liest die Bilddatei).
+                let a = arg.trim();
+                if !a.is_empty() && (!a.starts_with("data:image/") || a.len() > 500_000) {
+                    self.toast("error", "Profilbild", "Nur Bilder bis 500 KB");
+                    return;
+                }
+                if let Some(o) = self.profile.as_object_mut() {
+                    o.insert("avatar".into(), a.into());
+                }
+                self.save_profile();
+                if self.uspace {
+                    self.uspace_view = Some("profile".into());
+                    self.show_user_space();
+                }
+            }
             _ if cmd.starts_with("cc:tor") => {
                 self.run_torrent_cmd(&msg[3..]);
                 // Offene View mit frischem Stand neu rendern.
@@ -1879,6 +1907,7 @@ impl Browser {
             "apps": &self.pwa.apps,
             "accent": self.accent,
             "user": std::env::var("USERNAME").unwrap_or_default(),
+            "profile": &self.profile,
             "dataDir": data_dir().display().to_string(),
             "version": env!("CARGO_PKG_VERSION"),
             "update": {
@@ -2077,6 +2106,13 @@ impl Browser {
     }
 
     /// Ergebnis der Hintergrund-Update-Prüfung: Toast + User-Space-Karte aktualisieren.
+    fn save_profile(&self) {
+        let _ = std::fs::write(
+            data_dir().join("profile.json"),
+            serde_json::to_string_pretty(&self.profile).unwrap_or_default(),
+        );
+    }
+
     fn update_result(&mut self, res: Result<(String, String), String>) {
         match res {
             Ok((v, notes)) => {
@@ -2803,6 +2839,12 @@ fn main() -> wry::Result<()> {
         next_id: 2,
         start_html: std::mem::take(&mut start_html),
         start_cfg,
+        profile: std::fs::read_to_string(data_dir().join("profile.json"))
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_else(|| {
+                serde_json::json!({ "name": std::env::var("USERNAME").unwrap_or_default(), "avatar": "" })
+            }),
         update: updater::State::default(),
         pending_notes: None,
         ff: None,
