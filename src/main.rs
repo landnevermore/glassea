@@ -472,6 +472,7 @@ struct Browser {
     start_cfg: serde_json::Value, // Einstellungen der Startseite (profox-data/start.json)
     profile: serde_json::Value,   // Shell-Profil: Name + Avatar (profox-data/profile.json)
     update: updater::State,      // Hintergrund-Update: gefundene Version, Fehler
+    update_manual: bool,         // letzte Prüfung kam vom „Jetzt prüfen“-Button
     pending_notes: Option<String>, // Changelog nach einem Update, einmal als Toast
     ff: Option<firefox::FirefoxData>, // zuletzt importierte Firefox-Daten (Verlauf/beliebt)
     ff_note: String,             // Hinweis des letzten Imports (Startseite zeigt ihn)
@@ -1539,6 +1540,29 @@ impl Browser {
                     self.show_user_space();
                 }
             }
+            "cc:updatecheck" => {
+                // Manuelle Prüfung: gleicher Thread wie beim Start, aber mit Rückmeldung.
+                self.update_manual = true;
+                let proxy = self.proxy.clone();
+                let dir = data_dir();
+                std::thread::spawn(move || {
+                    let _ = proxy.send_event(UserEvent::Update(updater::check_and_stage(&dir)));
+                });
+            }
+            "cc:setsetting" => {
+                // Shell-Einstellungen im Profil ablegen (localStorage ist in der Leisten-Webview gesperrt).
+                if let Some((k, v)) = arg.split_once(' ') {
+                    if ["search", "altpeek"].contains(&k) {
+                        if let Some(o) = self.profile.as_object_mut() {
+                            let s = o.entry("settings").or_insert_with(|| serde_json::json!({}));
+                            if let Some(so) = s.as_object_mut() {
+                                so.insert(k.into(), v.trim().into());
+                            }
+                        }
+                        self.save_profile();
+                    }
+                }
+            }
             _ if cmd.starts_with("cc:tor") => {
                 self.run_torrent_cmd(&msg[3..]);
                 // Offene View mit frischem Stand neu rendern.
@@ -2114,6 +2138,7 @@ impl Browser {
     }
 
     fn update_result(&mut self, res: Result<(String, String), String>) {
+        let manual = std::mem::take(&mut self.update_manual);
         match res {
             Ok((v, notes)) => {
                 let dev = cfg!(debug_assertions);
@@ -2133,7 +2158,12 @@ impl Browser {
                     self.show_user_space();
                 }
             }
-            Err(_) => {} // alles aktuell
+            Err(_) => {
+                // alles aktuell
+                if manual {
+                    self.toast("info", "Update", "Keine neue Version – aktuell");
+                }
+            }
         }
     }
 
@@ -2846,6 +2876,7 @@ fn main() -> wry::Result<()> {
                 serde_json::json!({ "name": std::env::var("USERNAME").unwrap_or_default(), "avatar": "" })
             }),
         update: updater::State::default(),
+        update_manual: false,
         pending_notes: None,
         ff: None,
         ff_note: String::new(),

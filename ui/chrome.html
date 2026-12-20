@@ -275,9 +275,15 @@
   if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.classList.add('light');
   const $ = (s) => document.querySelector(s);
   const send = (m) => window.ipc && window.ipc.postMessage(m);
+  // localStorage ist in der Leisten-Webview nicht immer verfügbar – nie ohne Schutz zugreifen.
+  const storeGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
   // Eine Suchmaschine für Leiste und User Space (nicht zweimal hartkodiert).
-  const SEARCH_URL = 'https://www.google.com/search?q=';
+  // Werte kommen aus dem Profil (Rust), weil localStorage in der Leisten-Webview gesperrt ist.
+  let searchUrl = 'https://www.google.com/search?q=';
+  let altPeekOn = true;
+  const SEARCH_URL = () => searchUrl;
   // Eine Palette für alle Leisten-Panels. Maßgeblich ist die .light-Klasse der Leiste,
   // nicht das OS-Schema: die Leiste kann hell über einer dunklen Seite liegen.
   const barLight = () => document.documentElement.classList.contains('light');
@@ -651,6 +657,10 @@
     const ACCENT = readableAccent(data.accent ||
       getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff');
     const ON_ACCENT = onAccent(ACCENT);
+    // Profil-Einstellungen (Rust): Suchmaschine, Alt-Peek.
+    const profSettings = (data.profile && data.profile.settings) || {};
+    if (profSettings.search) searchUrl = profSettings.search;
+    altPeekOn = profSettings.altpeek !== '0';
     const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const EASE = 'cubic-bezier(.2,0,0,1)';
     const post = (m) => send(m);
@@ -871,10 +881,7 @@
       viewPane.setAttribute('aria-label', title);
       setBackgroundInert(true);
       const head = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '8px 4px 16px' });
-      const backBtn = vBtn('Zurück', () => closeView());
-      backBtn.innerHTML = ICON('arrowleft', 18) + '<span>Zurück</span>';
-      backBtn.setAttribute('aria-label', 'Zurück');
-      head.append(backBtn, mk('div', { fontSize: U.FS_TITLE, fontWeight: '700' }, title));
+      head.append(mk('div', { fontSize: U.FS_TITLE, fontWeight: '700' }, title));
       viewPane.append(head);
       build(head);
       viewPane.scrollTop = top || 0;
@@ -920,20 +927,60 @@
       lastFocusKey = ''; lastViewTitle = '';
     };
     const openSettings = () => openView('Einstellungen', () => {
-      vRow('Startseite', 'Öffnet die Startseite im aktuellen Tab',
-        [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]);
-      vRow('Vollbild', 'Fenster im Vollbild umschalten (F11)',
-        [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]);
+      const ENGINES = [
+        ['Google', 'https://www.google.com/search?q='],
+        ['DuckDuckGo', 'https://duckduckgo.com/?q='],
+        ['Startpage', 'https://www.startpage.com/sp/search?query='],
+        ['Ecosia', 'https://www.ecosia.org/search?q='],
+        ['Brave', 'https://search.brave.com/search?q='],
+        ['Bing', 'https://www.bing.com/search?q='],
+      ];
+      const searchIn = vInput(viewPane, 'Einstellungen durchsuchen…', 'search');
+      searchIn.setAttribute('aria-label', 'Einstellungen durchsuchen');
+      const nav = mk('div', { display: 'flex', gap: '10px', flexWrap: 'wrap', margin: '12px 0 18px' });
+      const body = mk('div', { display: 'flex', flexDirection: 'column', gap: '10px' });
+      viewPane.append(nav, body);
+      const row = (label, sub, actions) => {
+        const c = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '14px 16px',
+          border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, minHeight: U.ROW });
+        const mid = mk('div', { flex: '1', minWidth: '0' });
+        mid.append(mk('div', { fontSize: U.FS }, label));
+        if (sub) mid.append(mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '2px' }, sub));
+        c.append(mid, ...(actions || []));
+        return c;
+      };
+      const soon = () => { const b = vBtn('Folgt', () => {}); b.disabled = true; b.style.opacity = '.45'; return b; };
+      // Suchmaschine
+      const engineSel = mk('select', { padding: '10px 14px', border: '1px solid ' + C.stroke, borderRadius: '10px',
+        background: C.btn, color: C.fg, font: 'inherit', cursor: 'pointer' });
+      for (const [n] of ENGINES) { const o = mk('option', {}); o.textContent = n; o.value = n; engineSel.append(o); }
+      engineSel.value = (ENGINES.find(([, u]) => u === SEARCH_URL()) || ENGINES[0])[0];
+      engineSel.setAttribute('aria-label', 'Suchmaschine');
+      engineSel.onchange = () => {
+        const e = ENGINES.find(([n]) => n === engineSel.value) || ENGINES[0];
+        searchUrl = e[1];
+        post('cc:setsetting search ' + e[1]);
+        window.profox.toast('success', 'Suchmaschine', e[0]);
+      };
+      viewFocus.push(engineSel);
+      // Alt-Peek
+      const peekOn = () => altPeekOn;
+      const peekBtn = vBtn(peekOn() ? 'An' : 'Aus', () => {
+        altPeekOn = !altPeekOn;
+        post('cc:setsetting altpeek ' + (altPeekOn ? '1' : '0'));
+        peekBtn.textContent = altPeekOn ? 'An' : 'Aus';
+        peekBtn.setAttribute('aria-pressed', String(altPeekOn));
+      });
+      peekBtn.setAttribute('aria-pressed', String(peekOn()));
       // Torrent-Schutz: SOCKS5-Proxy für Peer-Verbindungen (DHT wird dann abgeschaltet).
-      const pBox = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
+      const pBox = mk('div', { padding: '18px 20px', margin: '4px 0', border: '1px solid ' + C.stroke,
         borderRadius: U.R, background: C.btn });
       pBox.append(mk('div', { fontWeight: '600', fontSize: '17px' }, 'SOCKS5-Proxy für Torrents'));
       const pIn = vInput(pBox, 'socks5://host:port oder socks5h://user:pass@host:port');
       pIn.value = torrentProxy || '';
       pBox.append(mk('div', { color: C.sub, fontSize: U.FS_META, margin: '6px 0 14px', lineHeight: '1.5' },
         'Peer-Verbindungen laufen über den Proxy, DHT wird dabei abgeschaltet. Gilt ab dem nächsten Start. Für echten Schutz zusätzlich ein systemweites VPN (WireGuard) nutzen.'));
-      const pErr = mk('div', { color: C.danger, fontSize: U.FS_META, margin: '0 0 10px', lineHeight: '1.4',
-        display: 'none' });
+      const pErr = mk('div', { color: C.danger, fontSize: U.FS_META, margin: '0 0 10px', lineHeight: '1.4', display: 'none' });
       pErr.setAttribute('role', 'alert');
       pBox.append(pErr);
       const saveProxy = () => {
@@ -946,16 +993,68 @@
         }
         pErr.style.display = 'none';
         post('cc:torsetproxy ' + val);
-        window.profox.toast('info', 'Torrent-Proxy',
-          val ? 'Gespeichert – gilt ab dem nächsten Start' : 'Deaktiviert – gilt ab dem nächsten Start');
+        window.profox.toast('info', 'Torrent-Proxy', val ? 'Gespeichert – gilt ab dem nächsten Start' : 'Deaktiviert – gilt ab dem nächsten Start');
       };
       const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px' });
       if (torrentProxy) pRow.append(vBtn('Deaktivieren', () => { pIn.value = ''; saveProxy(); }));
       pRow.append(vBtn('Speichern', saveProxy));
       pBox.append(pRow);
-      viewPane.append(pBox);
-    });
-    const openProfile = () => openView('Profil', () => {
+
+      const blocks = [];
+      const section = (id, title, rows) => {
+        const h = mk('h3', { margin: '12px 0 2px', fontSize: '20px', fontWeight: '700' }, title);
+        h.id = 'set-' + id;
+        const chip = mk('button', { padding: '8px 14px', borderRadius: '999px', border: '1px solid ' + C.stroke,
+          background: C.btn, color: C.fg, font: 'inherit', cursor: 'pointer' }, title);
+        chip.onclick = () => h.scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' });
+        body.append(h, ...rows);
+        blocks.push({ h, chip, title: title.toLowerCase(), rows: rows.map((r) => ({ el: r, text: r.textContent.toLowerCase() })) });
+      };
+      section('look', 'Darstellung', [
+        row('Theme', 'System / Hell / Dunkel', [soon()]),
+        row('Skalierung', '100 % / 125 % / 150 %', [soon()]),
+        row('Reduced Motion', 'Animationen abschalten', [soon()]),
+      ]);
+      section('search', 'Suche', [row('Suchmaschine', 'Gilt für Adressleiste und User Space', [engineSel])]);
+      section('start', 'Startseite', [
+        row('Startseite öffnen', 'Im aktuellen Tab', [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]),
+        row('Startseiten-Editor', 'Layout, Widgets, Kopfzeile', [soon()]),
+      ]);
+      section('window', 'Fenster', [row('Vollbild', 'F11', [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })])]);
+      section('torrent', 'Torrents', [pBox]);
+      section('privacy', 'Datenschutz & Daten', [
+        row('Verlauf löschen', 'Gespeicherten Verlauf entfernen', [soon()]),
+        row('Download-Ordner', 'Ziel für Downloads', [soon()]),
+        row('Website-Daten', 'Cookies und Cache leeren', [soon()]),
+      ]);
+      section('update', 'Updates', [
+        row('Version', data.version || '?', [vBtn('Jetzt prüfen', () => post('cc:updatecheck'))]),
+        row('Update-Kanal', 'Stable', [soon()]),
+      ]);
+      section('misc', 'Sonstiges', [row('Alt-Peek', 'Alt halten öffnet den User Space', [peekBtn])]);
+      // Modul-eigene Einstellungen: jedes Modul kann `settings(ctx)` mitbringen.
+      const ctx = { row, vBtn, soon, mk, post, data, C, U };
+      for (const m of MODULES) {
+        if (!m.settings) continue;
+        section('mod-' + m.id, m.label, m.settings(ctx));
+      }
+      const paint = (q) => {
+        q = (q || '').trim().toLowerCase();
+        nav.textContent = '';
+        for (const b of blocks) {
+          let shown = 0;
+          for (const r of b.rows) {
+            const on = !q || b.title.includes(q) || r.text.includes(q);
+            r.el.style.display = on ? '' : 'none';
+            if (on) shown++;
+          }
+          b.h.style.display = shown ? '' : 'none';
+          if (shown) nav.append(b.chip);
+        }
+      };
+      searchIn.addEventListener('input', () => paint(searchIn.value));
+      paint('');
+    });    const openProfile = () => openView('Profil', () => {
       vRow('Windows-Benutzer', data.user || 'Unbekannt', []);
       // Profil: Name und Bild bearbeiten.
       const prof = data.profile || {};
@@ -1999,7 +2098,11 @@
       { id: 'apps', label: 'Apps', icon: 'grid', open: openApps, rail: true, tile: true },
       // Öffnen erst nach Windows-Login (cc:credopen entsperrt und re-rendert dann mit view=credentials).
       { id: 'passwords', label: 'Passwörter', icon: 'key', open: () => post('cc:credopen'), rail: true, tile: true },
-      { id: 'downloads', label: 'Downloads', icon: 'download', open: openDownloads, rail: true, tile: true },
+      { id: 'downloads', label: 'Downloads', icon: 'download', open: openDownloads, rail: true, tile: true,
+        // Modul-eigene Einstellungen erscheinen automatisch im Einstellungen-Menü.
+        settings: (x) => [
+          x.row('Downloads öffnen', 'Aktive und letzte Downloads', [x.vBtn('Öffnen', openDownloads)]),
+        ] },
       { id: 'extensions', label: 'Extensions', icon: 'puzzle', open: openExtensions, rail: true, tile: true },
       { id: 'settings', label: 'Einstellungen', icon: 'gear', open: openSettings, rail: true, tile: true },
       { id: 'profile', label: 'Profil', icon: 'user', open: openProfile, tile: true },
@@ -2269,7 +2372,7 @@
       if (hit) { hit[2](); search.value = ''; hits.textContent = ''; return; }
       let v = search.value.trim();
       if (!v) return;
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : SEARCH_URL + encodeURIComponent(v);
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : SEARCH_URL() + encodeURIComponent(v);
       post('cc:nav ' + v);
       closeUspace();
     };
@@ -3077,7 +3180,7 @@
     let v = raw.trim();
     if (!v) return;
     if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) {
-      v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : SEARCH_URL + encodeURIComponent(v);
+      v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : SEARCH_URL() + encodeURIComponent(v);
     }
     send('nav ' + v);
   }
@@ -3183,9 +3286,11 @@
   let altTimer = null, altPeeked = false, altPinned = false;
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Alt' && !e.repeat) {
-      altTimer = setTimeout(() => {
-        altTimer = null; altPeeked = true; altPinned = false; send('uspacepeek');
-      }, 250);
+      if (altPeekOn) {
+        altTimer = setTimeout(() => {
+          altTimer = null; altPeeked = true; altPinned = false; send('uspacepeek');
+        }, 250);
+      }
     } else if (altTimer) {
       clearTimeout(altTimer); altTimer = null;
     }

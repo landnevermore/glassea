@@ -32,6 +32,8 @@ nur noch eingehängt werden müssen.
    `focusables` bzw. `viewFocus` registriert, mit `aria-label` wenn icon-only.
 7. **Module abschaltbar.** Jede View hängt an `moduleOn(id)`; wer eine View deaktiviert,
    darf keine Reste im UI hinterlassen.
+8. **Module bringen eigene Einstellungen mit.** Ein Eintrag kann `settings(ctx)` definieren;
+   das Einstellungen-Menü hängt sie als eigene Sektion automatisch an (z. B. Downloads).
 
 ## Bestehende Views (alle perfektionieren)
 
