@@ -33,13 +33,15 @@ pub struct Torrent {
 
 struct Inner {
     session: Option<Arc<Session>>,
+    creating: bool, // Session wird gerade im Runtime gestartet
     list: Vec<Torrent>,
     next_id: u32,
     proxy: String,
 }
 
 pub struct Torrents {
-    rt: tokio::runtime::Runtime,
+    // Lazy: Tokio-Runtime und Worker-Threads entstehen erst beim ersten Torrent.
+    rt: std::sync::OnceLock<tokio::runtime::Runtime>,
     inner: Arc<Mutex<Inner>>,
     base: PathBuf,
     evproxy: EventLoopProxy<UserEvent>,
@@ -98,22 +100,13 @@ fn session_options(proxy: &str) -> SessionOptions {
 }
 
 impl Torrents {
-    pub fn new(dir: &std::path::Path, evproxy: EventLoopProxy<UserEvent>) -> Self {
-        let _ = std::fs::create_dir_all(dir.join("Downloads"));
-        let proxy = std::fs::read_to_string(dir.join("torrent-proxy.txt"))
-            .unwrap_or_default()
-            .trim()
-            .to_string();
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(2)
-            .enable_all()
-            .build()
-            .expect("tokio runtime");
-        let inner = Arc::new(Mutex::new(Inner { session: None, list: Vec::new(), next_id: 0, proxy }));
-        // Hält das Downloads-Badge aktuell, auch wenn nur Torrents laufen.
-        {
-            let inner = Arc::clone(&inner);
-            let evproxy = evproxy.clone();
+    /// Runtime (und Watchdog) erst beim ersten Torrent starten – sonst zahlen Nutzer,
+    /// die nie einen Magnet öffnen, Threads und IO-Treiber beim Start.
+    fn runtime(&self) -> &tokio::runtime::Runtime {
+        self.rt.get_or_init(|| {
+            // Hält das Downloads-Badge aktuell, auch wenn nur Torrents laufen.
+            let inner = Arc::clone(&self.inner);
+            let evproxy = self.evproxy.clone();
             std::thread::spawn(move || {
                 let mut last = 0usize;
                 loop {
@@ -133,31 +126,65 @@ impl Torrents {
                     }
                 }
             });
-        }
-        Self { rt, inner, base: dir.to_path_buf(), evproxy }
+            tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(2)
+                .enable_all()
+                .build()
+                .expect("tokio runtime")
+        })
     }
 
-    /// Startet die Session beim ersten Torrent (spart DHT-Sockets und Startzeit).
-    fn ensure_session(&self) -> Option<Arc<Session>> {
-        let mut g = self.inner.lock().unwrap();
-        if let Some(s) = &g.session {
-            return Some(s.clone());
-        }
-        let opts = session_options(&g.proxy);
-        match self.rt.block_on(Session::new_with_opts(self.base.join("Downloads"), opts)) {
-            Ok(s) => {
-                g.session = Some(s.clone());
-                Some(s)
+    pub fn new(dir: &std::path::Path, evproxy: EventLoopProxy<UserEvent>) -> Self {
+        let _ = std::fs::create_dir_all(dir.join("Downloads"));
+        let proxy = std::fs::read_to_string(dir.join("torrent-proxy.txt"))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        let inner = Arc::new(Mutex::new(Inner { session: None, creating: false, list: Vec::new(), next_id: 0, proxy }));
+        Self { rt: std::sync::OnceLock::new(), inner, base: dir.to_path_buf(), evproxy }
+    }
+
+    /// Liefert die Session, startet sie beim ersten Mal aber im Runtime statt unter dem Mutex:
+    /// Session-Start (DHT-Sockets, Storage) kann hunderte ms dauern und blockierte sonst
+    /// den Event-Loop und jede andere Torrent-Operation.
+    async fn ensure_session(inner: &Mutex<Inner>, base: &std::path::Path) -> Option<Arc<Session>> {
+        let mut start = false;
+        {
+            let mut g = inner.lock().unwrap();
+            if let Some(s) = &g.session {
+                return Some(s.clone());
             }
-            Err(e) => {
-                eprintln!("torrents: Session-Start fehlgeschlagen: {e:#}");
-                None
+            if !g.creating {
+                g.creating = true;
+                start = true;
             }
         }
+        if start {
+            let proxy = inner.lock().unwrap().proxy.clone();
+            let res = Session::new_with_opts(base.to_path_buf(), session_options(&proxy)).await;
+            let mut g = inner.lock().unwrap();
+            g.creating = false;
+            match res {
+                Ok(s) => g.session = Some(s),
+                Err(e) => {
+                    eprintln!("torrents: Session-Start fehlgeschlagen: {e:#}");
+                    return None;
+                }
+            }
+        } else {
+            // Ein anderer Torrent startet die Session gerade: kurz warten statt doppelt zu starten.
+            loop {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let g = inner.lock().unwrap();
+                if !g.creating {
+                    return g.session.clone();
+                }
+            }
+        }
+        inner.lock().unwrap().session.clone()
     }
 
     pub fn add(&self, url: &str) -> Option<u32> {
-        let session = self.ensure_session()?;
         let id = {
             let mut g = self.inner.lock().unwrap();
             g.next_id += 1;
@@ -179,7 +206,18 @@ impl Torrents {
         let inner = Arc::clone(&self.inner);
         let evproxy = self.evproxy.clone();
         let url = url.to_string();
-        self.rt.spawn(async move {
+        let base = self.base.join("Downloads");
+        self.runtime().spawn(async move {
+            let Some(session) = Self::ensure_session(&inner, &base).await else {
+                let mut g = inner.lock().unwrap();
+                if let Some(e) = g.list.iter_mut().find(|e| e.id == id) {
+                    e.state = "failed";
+                    e.error = Some("Torrent-Session nicht verfügbar".into());
+                }
+                drop(g);
+                let _ = evproxy.send_event(UserEvent::Downloads);
+                return;
+            };
             let res = session
                 .add_torrent(
                     AddTorrent::from_url(url),
@@ -231,7 +269,7 @@ impl Torrents {
                 "cancel" => {
                     let e = g.list.remove(idx);
                     if let (Some(s), Some(t)) = (g.session.clone(), e.tid) {
-                        self.rt.spawn(async move {
+                        self.runtime().spawn(async move {
                             let _ = s.delete(TorrentIdOrHash::Id(t), false).await;
                         });
                     }
@@ -247,14 +285,14 @@ impl Torrents {
         let (Some(session), Some(tid)) = (session, tid) else { return };
         match cmd {
             "pause" => {
-                self.rt.spawn(async move {
+                self.runtime().spawn(async move {
                     if let Some(h) = session.get(TorrentIdOrHash::Id(tid)) {
                         let _ = session.pause(&h).await;
                     }
                 });
             }
             "resume" => {
-                self.rt.spawn(async move {
+                self.runtime().spawn(async move {
                     if let Some(h) = session.get(TorrentIdOrHash::Id(tid)) {
                         let _ = session.unpause(&h).await;
                     }

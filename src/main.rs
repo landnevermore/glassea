@@ -9,8 +9,9 @@ mod torrents;
 mod updater;
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tao::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
 use tao::event::{Event, WindowEvent};
@@ -466,6 +467,12 @@ struct TabGroup {
     collapsed: bool,
 }
 
+/// Art einer internen Seite: das HTML wird beim Reload neu gebaut statt pro Tab kopiert zu halten.
+#[derive(Clone, Copy, PartialEq)]
+enum Internal {
+    Creds,
+}
+
 struct Tab {
     id: u64,
     webview: WebView,
@@ -473,7 +480,7 @@ struct Tab {
     title: String,
     favicon: String, // echtes Seiten-Icon von WebView2 (leer = keins gemeldet)
     is_start: bool,
-    internal: Option<String>, // HTML interner Seiten (Start/Panel) – Reload schreibt neu statt about:blank zu laden
+    internal: Option<Internal>, // interne Seite (Passwort-Panel) – Reload baut sie neu
     light: bool,             // Seitenhintergrund hell? -> Leistentexte auf dunkel schalten
     bg: String,              // oberste Seitenfarbe, wird als Leisten-Hintergrund fortgesetzt
     group: Option<u64>,      // Tab-Gruppe (Anzeige in der Tab-Leiste)
@@ -527,6 +534,10 @@ struct Browser {
     suggest_query: String,
     web_sugg_gen: u64,
     sugg: Vec<(String, String, &'static str)>, // (Titel, URL, Art)
+    tabs_dirty: bool, // Tab-Leiste neu schieben – gesammelt, einmal pro Event-Loop-Runde
+    star_cache: Option<(String, bool)>, // Stern-Zustand je aktiver URL statt Baum-Walk je Titel-Event
+    last_layout: (u32, u32, f64), // zuletzt gelayoutete Größe + Skalierung (Resize-Events kommen im Rudel)
+    last_maximized: bool, // Maximiert-Zustand – Caption-Stile nur bei Wechsel neu setzen
 }
 
 /// Hintergrund einer Seiten-Webview (RGBA für WebView2 + CSS-Farbe fürs Ausblenden).
@@ -797,6 +808,16 @@ fn flatten_bm(items: &[bookmarks::Entry], out: &mut Vec<(String, String, &'stati
     }
 }
 
+/// Wie flatten_bm, aber nur geliehen – für die Vorschlagsliste pro Tastendruck (keine Klone).
+fn flatten_bm_ref<'a>(items: &'a [bookmarks::Entry], out: &mut Vec<(&'a str, &'a str, &'static str)>) {
+    for e in items {
+        match e {
+            bookmarks::Entry::Bookmark { title, url, .. } => out.push((title, url, "bookmark")),
+            bookmarks::Entry::Folder { items, .. } => flatten_bm_ref(items, out),
+        }
+    }
+}
+
 #[cfg(windows)]
 fn win_raise(hwnd: isize) {
     #[link(name = "user32")]
@@ -919,10 +940,13 @@ impl Browser {
         };
         let content_h = h.saturating_sub(top);
         for t in &self.tabs {
-            let _ = t.webview.set_bounds(Rect {
-                position: Position::Physical(PhysicalPosition::new(0, top as i32)),
-                size: Size::Physical(PhysicalSize::new(w, content_h)),
-            });
+            // Versteckte Tabs brauchen keine Bounds: beim Aktivieren layoutet activate() neu.
+            if t.id == self.active {
+                let _ = t.webview.set_bounds(Rect {
+                    position: Position::Physical(PhysicalPosition::new(0, top as i32)),
+                    size: Size::Physical(PhysicalSize::new(w, content_h)),
+                });
+            }
             let _ = t.webview.set_visible(t.id == self.active);
         }
         // Content-Webviews werden nach der Chrome-Webview erzeugt und liegen im
@@ -969,7 +993,17 @@ impl Browser {
         }
     }
 
-    fn push_tabs(&self) {
+    /// Tab-Leiste neu schieben: nur merken. Titel/Favicon/pagebg feuern pro Seite mehrfach,
+    /// der Event-Loop schiebt die gesammelten Änderungen einmal pro Runde (flush_tabs).
+    fn push_tabs(&mut self) {
+        self.tabs_dirty = true;
+    }
+
+    fn flush_tabs(&mut self) {
+        if !self.tabs_dirty {
+            return;
+        }
+        self.tabs_dirty = false;
         let list = self
             .tabs
             .iter()
@@ -1035,7 +1069,9 @@ impl Browser {
                 .map(|mut t| {
                     t.is_start = is_start;
                     if !is_start {
-                        t.internal = Some(html.clone());
+                        // new_tab_html_ext(false) wird nur für interne Seiten (Passwort-Panel) genutzt:
+                        // nur die Art merken, das HTML entsteht beim Reload neu.
+                        t.internal = Some(Internal::Creds);
                     }
                     t
                 })
@@ -1140,10 +1176,12 @@ impl Browser {
 
     fn reload_active(&mut self) {
         let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
-        let (is_start, internal) = (tab.is_start, tab.internal.clone());
+        let (is_start, internal) = (tab.is_start, tab.internal);
         if is_start {
             self.show_start();
-        } else if let Some(html) = internal {
+        } else if internal.is_some() {
+            // Interne Seite beim Reload neu bauen statt gespeichertes HTML zu halten.
+            let html = self.creds_page_html();
             if let Some(t) = self.tabs.iter().find(|t| t.id == self.active) {
                 let _ = t.webview.load_html(&html);
             }
@@ -1200,6 +1238,7 @@ impl Browser {
 
     fn push_bookmarks(&mut self) {
         // Die obere Lesezeichenleiste ist entfallen – Stern-Zustand und Startseite aktualisieren.
+        self.star_cache = None; // Lesezeichen geändert -> gecachter Stern ist veraltet
         self.push_star();
         self.rebuild_start();
     }
@@ -1233,13 +1272,22 @@ impl Browser {
         }
     }
 
-    fn push_star(&self) {
-        let marked = self
-            .tabs
-            .iter()
-            .find(|t| t.id == self.active)
-            .map(|t| self.bm.contains_url(&t.url))
-            .unwrap_or(false);
+    fn push_star(&mut self) {
+        let url = self.tabs.iter().find(|t| t.id == self.active).map(|t| t.url.clone()).unwrap_or_default();
+        // Lesezeichen-Baum nur einmal pro URL durchsuchen: SPA-Seiten ändern den Titel ständig,
+        // push_tabs läuft dadurch oft mit unveränderter URL.
+        let cached = match &self.star_cache {
+            Some((u, m)) if u == &url => Some(*m),
+            _ => None,
+        };
+        let marked = match cached {
+            Some(m) => m,
+            None => {
+                let m = self.bm.contains_url(&url);
+                self.star_cache = Some((url, m));
+                m
+            }
+        };
         let _ = self.chrome.evaluate_script(&format!("profox.setStar({marked})"));
     }
 
@@ -1650,7 +1698,10 @@ impl Browser {
         }
         if let Some(t) = self.tabs.iter_mut().find(|t| t.id == self.active) {
             // Normale Seiten brauchen eine deckende Fläche (Startseite war durchsichtig).
-            let _ = t.webview.set_background_color(page_bg().0);
+            // Sonst ist die Fläche schon deckend – kein zweiter COM-Aufruf pro Navigation.
+            if t.is_start || t.internal.is_some() {
+                let _ = t.webview.set_background_color(page_bg().0);
+            }
             let _ = t.webview.load_url(url);
         }
     }
@@ -1674,11 +1725,15 @@ impl Browser {
         self.web_sugg_gen += 1;
         let generation = self.web_sugg_gen;
         let mut out: Vec<(String, String, &'static str)> = vec![];
+        // Jede Eingabe zählt als neue Generation: eine noch wartende Web-Suche wird verworfen.
+        static WEB_SUGG_LATEST: AtomicU64 = AtomicU64::new(0);
+        WEB_SUGG_LATEST.store(generation, Ordering::Relaxed);
         if !q.is_empty() {
-            let mut cands: Vec<(String, String, &'static str)> =
-                self.tabs.iter().map(|t| (t.title.clone(), t.url.clone(), "tab")).collect();
-            flatten_bm(&self.bm.items, &mut cands);
-            cands.extend(self.history.iter().map(|(t, u)| (t.clone(), u.clone(), "history")));
+            // Nur geliehene Kandidaten: kein Klon von Tabs, Lesezeichen und Verlauf pro Tastendruck.
+            let mut cands: Vec<(&str, &str, &'static str)> =
+                self.tabs.iter().map(|t| (t.title.as_str(), t.url.as_str(), "tab")).collect();
+            flatten_bm_ref(&self.bm.items, &mut cands);
+            cands.extend(self.history.iter().map(|(t, u)| (t.as_str(), u.as_str(), "history")));
             for (t, u, k) in cands {
                 if out.len() >= 6 {
                     break;
@@ -1687,7 +1742,7 @@ impl Browser {
                     continue;
                 }
                 if t.to_lowercase().contains(&q) || u.to_lowercase().contains(&q) {
-                    out.push((t, u, k));
+                    out.push((t.to_string(), u.to_string(), k));
                 }
             }
             out.push((
@@ -1696,9 +1751,14 @@ impl Browser {
                 "search",
             ));
             // Echte Suchmaschinen-Vorschläge im Hintergrund (curl.exe, da die API kein CORS erlaubt).
+            // Kurz warten und veraltete Anfragen verwerfen, statt pro Tastendruck einen Prozess zu starten.
             let proxy = self.proxy.clone();
             let query = raw.clone();
             std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(150));
+                if WEB_SUGG_LATEST.load(Ordering::Relaxed) != generation {
+                    return;
+                }
                 let url = format!(
                     "https://suggestqueries.google.com/complete/search?client=firefox&q={}",
                     url_encode(&query)
@@ -2797,6 +2857,7 @@ impl Browser {
                     return;
                 };
                 let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) else { return };
+                let before = (t.tb.height, t.tb.overlay, t.tb.background.clone(), t.tb.color.clone());
                 if let Some(h) = v["height"].as_f64() {
                     t.tb.height = h.clamp(24.0, 96.0);
                 }
@@ -2805,7 +2866,10 @@ impl Browser {
                 if let Some(o) = v["overlay"].as_bool() {
                     t.tb.overlay = Some(o);
                 }
-                self.layout();
+                // Apps rufen setTitlebar auch auf Scroll/Resize: unveränderte Werte nicht neu layouten.
+                if before != (t.tb.height, t.tb.overlay, t.tb.background.clone(), t.tb.color.clone()) {
+                    self.layout();
+                }
             }
             _ if msg.starts_with("appwin ") => match &msg["appwin ".len()..] {
                 "minimize" => self.window.set_minimized(true),
@@ -2914,14 +2978,27 @@ fn main() -> wry::Result<()> {
 
     // Store-Datei auf den aktuellen Benutzer (plus SYSTEM/Administratoren) beschränken –
     // DPAPI schützt den Inhalt, die ACL den Zugriff auf die Datei selbst.
+    // Marker-Datei: icacls (eigener Prozess, ~50-100 ms) nur beim ersten Start bzw. nach
+    // Neuanlage der Datei (save_store schreibt sie neu -> mtime neuer als der Marker).
     let cred_file = dir.join("credentials.dat");
-    if let (true, Ok(user)) = (cred_file.exists(), std::env::var("USERNAME")) {
-        let _ = std::process::Command::new("icacls")
+    let acl_marker = dir.join("credentials.acl");
+    let acl_stale = cred_file.exists()
+        && std::fs::metadata(&cred_file)
+            .and_then(|m| m.modified())
+            .map(|mf| std::fs::metadata(&acl_marker).and_then(|m| m.modified()).map(|ma| mf > ma).unwrap_or(true))
+            .unwrap_or(false);
+    if let (true, Ok(user)) = (acl_stale, std::env::var("USERNAME")) {
+        let ok = std::process::Command::new("icacls")
             .arg(&cred_file)
             .args(["/inheritance:r", "/grant:r"])
             .arg(format!("{user}:(R,W)"))
             .args(["*S-1-5-18:(F)", "*S-1-5-32-544:(F)"])
-            .status();
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false);
+        if ok {
+            let _ = std::fs::write(&acl_marker, "");
+        }
     }
 
     // Chrome-Leiste (Tabs + Toolbar). Extensions werden nur hier einmal geladen (Profil-weit).
@@ -2963,6 +3040,10 @@ fn main() -> wry::Result<()> {
     // Erster Tab zeigt die Startseite: is_start setzen (Reload/Home) und durchsichtige Webview über Mica.
     first.is_start = true;
     let _ = first.webview.set_background_color((0, 0, 0, 0));
+    // Vor dem Move des Fensters in den Browser merken (Resize-Coalescing im Event-Loop).
+    let init_size = window.inner_size();
+    let init_scale = window.scale_factor();
+    let init_maximized = window.is_maximized();
 
     let mut browser = Browser {
         window,
@@ -3014,9 +3095,14 @@ fn main() -> wry::Result<()> {
         suggest_query: String::new(),
         web_sugg_gen: 0,
         sugg: vec![],
+        tabs_dirty: false,
+        star_cache: None,
+        last_layout: (init_size.width, init_size.height, init_scale),
+        last_maximized: init_maximized,
     };
     browser.layout();
     browser.push_tabs();
+    browser.flush_tabs();
     browser.push_bookmarks();
 
     // Importe laufen nur auf Wunsch (Einstellungen -> Import), nicht automatisch beim Start.
@@ -3037,10 +3123,22 @@ fn main() -> wry::Result<()> {
         *cf = ControlFlow::Wait;
         match event {
             Event::WindowEvent { event: WindowEvent::CloseRequested, .. } => *cf = ControlFlow::Exit,
-            Event::WindowEvent { event: WindowEvent::Resized(_), .. } => {
-                browser.layout();
-                #[cfg(windows)]
-                strip_caption_styles(&browser.window);
+            Event::WindowEvent { event: WindowEvent::Resized(size), .. } => {
+                // Windows feuert Resized während des Ziehens im Rudel: nur echte
+                // Größenänderungen layouten (set_bounds/raise je Tab sind COM-Aufrufe).
+                // Skalierung mit prüfen: Monitorwechsel kann die DPI ändern.
+                let key = (size.width, size.height, browser.window.scale_factor());
+                if key != browser.last_layout {
+                    browser.last_layout = key;
+                    browser.layout();
+                }
+                // Caption-Stile hängen nicht an der Größe – nur beim Maximieren-Wechsel neu setzen.
+                let max = browser.window.is_maximized();
+                if max != browser.last_maximized {
+                    browser.last_maximized = max;
+                    #[cfg(windows)]
+                    strip_caption_styles(&browser.window);
+                }
             }
             Event::UserEvent(ev) => match ev {
                 UserEvent::Chrome(m) => browser.handle_chrome(&m, cf),
@@ -3069,10 +3167,14 @@ fn main() -> wry::Result<()> {
                             if tab.url != u {
                                 tab.manifest = None;
                             }
+                            // Nur Start-/Intern-Seiten waren durchsichtig – sonst ist die Fläche
+                            // schon deckend (active_load/Loaded der vorigen Seite), kein COM-Aufruf nötig.
+                            let was_internal = tab.is_start || tab.internal.is_some();
                             tab.is_start = false;
                             tab.internal = None;
-                            // Seite ist keine Startseite mehr: deckende Fläche statt Mica-Durchsicht.
-                            let _ = tab.webview.set_background_color(page_bg().0);
+                            if was_internal {
+                                let _ = tab.webview.set_background_color(page_bg().0);
+                            }
                         }
                         tab.url = u;
                         app_reload = tab.app.is_some() && tab.id == active;
@@ -3184,6 +3286,10 @@ fn main() -> wry::Result<()> {
             },
             Event::LoopDestroyed => updater::apply_at_exit(&data_dir()),
             _ => {}
+        }
+        // Einmal pro Event-Loop-Runde: gesammelte Tab-Änderungen (Titel, Favicon, pagebg, ...).
+        if !matches!(*cf, ControlFlow::Exit) {
+            browser.flush_tabs();
         }
     });
 }
