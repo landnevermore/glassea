@@ -180,6 +180,8 @@
   .bm-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .bm-row:focus-visible .bm-acts { opacity: 1; }
   [data-shelftile]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  /* Shelf + Lesezeichen-View: Fokusringe wie in der Leiste */
+  .bm-crumb:focus-visible, .bm-add:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .viewpane { animation: bmIn .18s cubic-bezier(.2,0,0,1) both; }
   @media (prefers-reduced-motion: reduce) {
     .bm-row, .viewpane { animation: none; }
@@ -1256,10 +1258,10 @@
         const col = isFolder ? (/^#[0-9a-f]{3,8}$/i.test(e.color || '') ? e.color : ACCENT) : C.sub;
         // App-Kachel: großes Logo oben, kleiner Text unten.
         const c = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center',
-          justifyContent: 'center', gap: '8px', padding: '16px 8px 10px', borderRadius: '16px',
+          justifyContent: 'center', gap: '8px', padding: '16px 8px 10px', borderRadius: '10px',
           border: '1px solid ' + C.stroke, position: 'relative', textAlign: 'center',
-          background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', cursor: 'pointer', minHeight: '120px',
+          background: C.btn,
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.05)', cursor: 'pointer', minHeight: '120px',
           transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
         c.dataset.bmid = e.id;
         c.className = 'bm-row';
@@ -1283,10 +1285,10 @@
           if (host) img.src = 'https://' + host + '/favicon.ico';
           return img;
         };
-        const icon = mk('div', { width: '46px', height: '46px', borderRadius: '12px', flex: 'none',
+        const icon = mk('div', { width: '46px', height: '46px', borderRadius: '10px', flex: 'none',
           display: 'grid', placeItems: 'center', overflow: 'hidden', padding: '2px',
           color: col, fontSize: '20px', fontWeight: '700',
-          background: isFolder ? 'color-mix(in srgb, ' + col + ' 18%, transparent)' : 'rgba(255,255,255,.06)' });
+          background: isFolder ? 'color-mix(in srgb, ' + col + ' 18%, transparent)' : C.hover });
         if (isFolder) {
           // Vorschau: bis zu 4 Favicons der enthaltenen Einträge als 2x2-Mosaik.
           const urls = [];
@@ -1357,8 +1359,8 @@
         c.ondragend = () => c.classList.remove('dragging');
         viewFocus.push(c);
         const ib = (iconName, tip, fn) => {
-          const b = mk('button', { width: '26px', height: '26px', display: 'grid', placeItems: 'center',
-            border: '0', background: 'none', color: C.fg, borderRadius: '6px', cursor: 'pointer',
+          const b = mk('button', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
+            border: '0', background: 'none', color: C.fg, borderRadius: '8px', cursor: 'pointer',
             flex: 'none', opacity: '.85' });
           b.title = tip;
           b.innerHTML = ICON(iconName, 14);
@@ -1375,8 +1377,8 @@
             if (next && next.classList.contains('bm-swatches')) { next.remove(); return; }
             listBox.querySelectorAll('.bm-swatches').forEach((n) => n.remove());
             const sw = mk('div', { display: 'flex', gap: '8px', padding: '8px 14px 12px', margin: '-8px 0 6px',
-              borderRadius: '0 0 12px 12px', border: '1px solid ' + C.stroke, borderTop: '0',
-              background: 'rgba(255,255,255,.03)', animation: REDUCE ? 'none' : 'bmIn .16s ' + EASE + ' both' });
+              borderRadius: '0 0 10px 10px', border: '1px solid ' + C.stroke, borderTop: '0',
+              background: C.btn, animation: REDUCE ? 'none' : 'bmIn .16s ' + EASE + ' both' });
             sw.className = 'bm-swatches';
             const pick = (col) => { bmFlash = e.id; post('cc:bmcolor ' + e.id + ' ' + col); };
             for (const col of BM_COLORS) {
@@ -1387,7 +1389,9 @@
               sw.append(s);
             }
             const none = mk('button', { width: '26px', height: '26px', borderRadius: '8px', flex: 'none',
-              border: '2px dashed ' + C.sub, background: 'transparent', color: C.sub, cursor: 'pointer' }, '×');
+              border: '2px dashed ' + C.sub, background: 'transparent', color: C.sub, cursor: 'pointer' });
+            none.innerHTML = ICON('x', 12);
+            none.setAttribute('aria-label', 'Keine Farbe');
             none.title = 'Keine Farbe';
             none.onclick = (ev) => { ev.stopPropagation(); pick('none'); };
             sw.append(none);
@@ -1404,8 +1408,8 @@
           ev.preventDefault();
           if (!isFolder) post('cc:navnewtab ' + e.url);
         });
-        c.onmouseenter = () => { c.style.transform = 'translateY(-2px) scale(1.02)'; c.style.background = C.hover; };
-        c.onmouseleave = () => { c.style.transform = 'none'; c.style.background = 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))'; };
+        c.onmouseenter = () => { c.style.transform = 'translateY(-1px)'; c.style.background = C.hover; };
+        c.onmouseleave = () => { c.style.transform = 'none'; c.style.background = C.btn; };
         return c;
       };
       const draw = () => {
@@ -1421,35 +1425,42 @@
             if (src) { bmFlash = src; post('cc:bmmove ' + src + ' ' + folderId); }
           };
         };
-        const root = mk('span', { cursor: 'pointer' }, 'Alle');
-        root.onclick = () => { bmPath.length = 0; draw(); };
-        dropTarget(root, 0);
-        crumb.append(root);
+        const crumbBtn = (label, fn, folderId) => {
+          const b = mk('button', { border: '0', background: 'transparent', color: C.sub, font: 'inherit',
+            height: '28px', padding: '0 10px', borderRadius: '8px', cursor: 'pointer', flex: 'none',
+            maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            transition: REDUCE ? 'none' : 'background .12s ' + EASE + ', color .12s ' + EASE }, label);
+          b.className = 'bm-crumb';
+          b.onclick = fn;
+          dropTarget(b, folderId);
+          b.onmouseenter = () => { b.style.background = C.hover; b.style.color = C.fg; };
+          b.onmouseleave = () => { b.style.background = 'transparent'; b.style.color = C.sub; };
+          return b;
+        };
+        crumb.append(crumbBtn('Alle', () => { bmPath.length = 0; draw(); }, 0));
         bmPath.forEach((id, idx) => {
           const f = items.find((e) => e.id === id);
           if (!f) return;
           items = f.items || [];
           const sep = mk('span', { display: 'inline-flex', opacity: '.6' });
           sep.innerHTML = ICON('chevronright', 12);
-          crumb.append(sep);
-          const s = mk('span', { cursor: 'pointer' }, f.name);
-          s.onclick = () => { bmPath.length = idx + 1; draw(); };
-          dropTarget(s, id);
-          crumb.append(s);
+          sep.setAttribute('aria-hidden', 'true');
+          crumb.append(sep, crumbBtn(f.name, () => { bmPath.length = idx + 1; draw(); }, id));
         });
         listBox.textContent = '';
         const curId = bmPath.length ? bmPath[bmPath.length - 1] : 0;
         const addCard = (icon, label, fn) => {
           const a = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'center',
-            justifyContent: 'center', gap: '8px', padding: '16px 8px 10px', borderRadius: '16px',
-            border: '1px dashed ' + C.stroke, background: 'rgba(255,255,255,.02)', cursor: 'pointer',
+            justifyContent: 'center', gap: '8px', padding: '16px 8px 10px', borderRadius: '10px',
+            border: '1px dashed ' + C.stroke, background: 'transparent', cursor: 'pointer',
             minHeight: '120px', textAlign: 'center', color: 'inherit', font: 'inherit',
             transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
+          a.className = 'bm-add';
           const ic = mk('span', { width: '46px', height: '46px', display: 'grid', placeItems: 'center', color: ACCENT });
           ic.innerHTML = ICON(icon, 26);
           a.append(ic, mk('span', { fontSize: '13px', fontWeight: '600' }, label));
-          a.onmouseenter = () => { a.style.background = C.hover; a.style.transform = 'translateY(-2px) scale(1.02)'; };
-          a.onmouseleave = () => { a.style.background = 'rgba(255,255,255,.02)'; a.style.transform = 'none'; };
+          a.onmouseenter = () => { a.style.background = C.hover; a.style.transform = 'translateY(-1px)'; };
+          a.onmouseleave = () => { a.style.background = 'transparent'; a.style.transform = 'none'; };
           a.onclick = fn;
           listBox.append(a);
         };
@@ -2275,9 +2286,10 @@
     const shelf = document.createElement('div');
     Object.assign(shelf.style, { position: 'fixed', left: '10px', right: '10px', bottom: '10px',
       height: '264px', zIndex: '2147483646', display: 'flex', flexDirection: 'column',
-      padding: '10px 12px 12px', borderRadius: '16px', border: '1px solid var(--stroke)',
-      background: 'rgba(22,22,24,.92)', color: '#fff', overflow: 'hidden',
-      boxShadow: '0 -12px 40px rgba(0,0,0,.45)',
+      padding: '10px 12px 12px', borderRadius: '10px', border: '1px solid var(--stroke)',
+      background: 'var(--layer)', color: 'var(--text)', overflow: 'hidden',
+      backdropFilter: 'blur(22px) saturate(1.35)',
+      boxShadow: '0 2px 10px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.05)',
       font: '13px "Montserrat","Segoe UI",system-ui,sans-serif',
       animation: 'bmIn .2s cubic-bezier(.2,0,0,1) both' });
     const head = document.createElement('div');
@@ -2301,11 +2313,13 @@
     const crumb = (label, fn) => {
       const b = document.createElement('button');
       b.textContent = label;
-      Object.assign(b.style, { border: '0', background: 'transparent', color: '#fff',
-        padding: '4px 8px', borderRadius: '6px', cursor: 'pointer', font: 'inherit',
-        whiteSpace: 'nowrap', flex: 'none' });
-      b.onmouseenter = () => b.style.background = 'rgba(255,255,255,.1)';
-      b.onmouseleave = () => b.style.background = 'transparent';
+      b.className = 'bm-crumb';
+      Object.assign(b.style, { border: '0', background: 'transparent', color: 'var(--muted)',
+        height: '28px', padding: '0 10px', borderRadius: '8px', cursor: 'pointer', font: 'inherit',
+        whiteSpace: 'nowrap', flex: 'none', maxWidth: '180px', overflow: 'hidden',
+        textOverflow: 'ellipsis', transition: 'background .1s, color .1s' });
+      b.onmouseenter = () => { b.style.background = 'var(--layer-hover)'; b.style.color = 'var(--text)'; };
+      b.onmouseleave = () => { b.style.background = 'transparent'; b.style.color = 'var(--muted)'; };
       b.onclick = fn;
       return b;
     };
@@ -2337,10 +2351,10 @@
       if (path.length) {
         const bk = crumb('Zurück', goBack);
         bk.innerHTML = ICON('arrowleft', 14) + '<span style="margin-left:6px">Zurück</span>';
-        bk.style.background = 'rgba(255,255,255,.1)';
-        bk.style.border = '1px solid rgba(255,255,255,.12)';
-        bk.onmouseenter = () => bk.style.background = 'rgba(255,255,255,.18)';
-        bk.onmouseleave = () => bk.style.background = 'rgba(255,255,255,.1)';
+        bk.style.background = 'var(--layer)';
+        bk.style.border = '1px solid var(--stroke)';
+        bk.onmouseenter = () => bk.style.background = 'var(--layer-hover)';
+        bk.onmouseleave = () => bk.style.background = 'var(--layer)';
         head.append(bk);
       }
       const rootC = crumb('Lesezeichen', () => { path = []; draw(); });
@@ -2351,7 +2365,8 @@
         const f = items.find((x) => x.id === id) || {};
         items = f.items || [];
         const sep = document.createElement('span');
-        sep.style.cssText = 'display:inline-flex;opacity:.5;align-self:center';
+        sep.style.cssText = 'display:inline-flex;opacity:.6;align-self:center;color:var(--muted)';
+        sep.setAttribute('aria-hidden', 'true');
         sep.innerHTML = ICON('chevronright', 12);
         const pc = crumb(f.name || '…', () => { path = path.slice(0, i + 1); draw(); });
         crumbDrop(pc, id);
@@ -2360,11 +2375,15 @@
       grid.textContent = '';
       const addTile = (icon, label, fn) => {
         const t = document.createElement('button');
+        t.className = 'bm-add';
         Object.assign(t.style, { display: 'flex', flexDirection: 'column', alignItems: 'center',
-          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px',
-          border: '1px dashed rgba(255,255,255,.18)', background: 'rgba(255,255,255,.02)',
-          color: '#fff', cursor: 'pointer', font: 'inherit',
+          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '10px',
+          border: '1px dashed var(--stroke)', background: 'transparent',
+          color: 'var(--text)', cursor: 'pointer', font: 'inherit',
+          transition: 'background .15s ease',
           animation: 'bmIn .22s cubic-bezier(.2,0,0,1) both' });
+        t.onmouseenter = () => t.style.background = 'var(--layer-hover)';
+        t.onmouseleave = () => t.style.background = 'transparent';
         const ic = document.createElement('div');
         Object.assign(ic.style, { width: '40px', height: '40px', display: 'grid', placeItems: 'center', color: 'var(--accent)' });
         ic.innerHTML = ICON(icon, 22);
@@ -2380,7 +2399,7 @@
       addTile('plus', 'Lesezeichen', () => send('bookmarksview'));
       if (!items.length) {
         const empty = document.createElement('div');
-        Object.assign(empty.style, { color: 'rgba(255,255,255,.5)', padding: '12px', gridColumn: '1 / -1' });
+        Object.assign(empty.style, { color: 'var(--muted)', padding: '12px', gridColumn: '1 / -1' });
         empty.textContent = 'Ordner ist leer';
         grid.append(empty);
       }
@@ -2394,17 +2413,17 @@
         t.setAttribute('aria-label', isFolder ? 'Ordner ' + (e.name || '') : (e.title || e.url || 'Lesezeichen'));
         t.dataset.shelftile = '1';
         Object.assign(t.style, { display: 'flex', flexDirection: 'column', alignItems: 'center',
-          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '14px', position: 'relative',
-          border: '1px solid rgba(255,255,255,.08)', background: 'rgba(255,255,255,.05)',
-          color: '#fff', cursor: 'pointer', font: 'inherit', overflow: 'hidden',
+          justifyContent: 'center', gap: '8px', padding: '10px 6px', borderRadius: '10px', position: 'relative',
+          border: '1px solid var(--stroke)', background: 'transparent',
+          color: 'var(--text)', cursor: 'pointer', font: 'inherit', overflow: 'hidden',
           transition: 'transform .15s cubic-bezier(.2,0,0,1), background .15s ease',
           animation: 'bmIn .22s cubic-bezier(.2,0,0,1) both',
           animationDelay: Math.min(i * 15, 200) + 'ms' });
         const icon = document.createElement('div');
         Object.assign(icon.style, { width: '40px', height: '40px', borderRadius: '10px', flex: 'none',
           display: 'grid', placeItems: 'center', overflow: 'hidden', fontSize: '17px',
-          fontWeight: '700', color: isFolder ? col : 'rgba(255,255,255,.8)',
-          background: isFolder ? 'color-mix(in srgb, ' + col + ' 20%, transparent)' : 'rgba(255,255,255,.07)' });
+          fontWeight: '700', color: isFolder ? col : 'var(--muted)',
+          background: isFolder ? 'color-mix(in srgb, ' + col + ' 20%, transparent)' : 'var(--layer-hover)' });
         if (isFolder) {
           const urls = [];
           const walk = (l) => {
@@ -2436,12 +2455,12 @@
           const sub = document.createElement('div');
           Object.assign(sub.style, { width: '100%', overflow: 'hidden', textOverflow: 'ellipsis',
             whiteSpace: 'nowrap', textAlign: 'center', fontSize: '10px',
-            color: 'rgba(255,255,255,.5)', marginTop: '-4px' });
+            color: 'var(--muted)', marginTop: '-4px' });
           sub.textContent = (e.items || []).length + ' Einträge';
           t.append(sub);
         }
-        t.onmouseenter = () => { t.style.transform = 'translateY(-2px) scale(1.03)'; t.style.background = 'rgba(255,255,255,.1)'; del.style.display = 'flex'; };
-        t.onmouseleave = () => { t.style.transform = 'none'; t.style.background = 'rgba(255,255,255,.05)'; del.style.display = 'none'; };
+        t.onmouseenter = () => { t.style.transform = 'translateY(-1px)'; t.style.background = 'var(--layer-hover)'; del.style.display = 'flex'; };
+        t.onmouseleave = () => { t.style.transform = 'none'; t.style.background = 'transparent'; del.style.display = 'none'; };
         t.onclick = () => {
           if (isFolder) { path.push(e.id); draw(); }
           else send('cc:nav ' + e.url);
@@ -2493,12 +2512,13 @@
         };
         // Löschen (Ordner wie Lesezeichen) direkt auf der Kachel.
         const del = document.createElement('button');
-        del.textContent = '×';
+        del.innerHTML = ICON('x', 12);
         del.title = 'Löschen';
-        Object.assign(del.style, { position: 'absolute', top: '4px', right: '4px', width: '20px', height: '20px',
-          display: 'none', alignItems: 'center', justifyContent: 'center', border: '0', borderRadius: '6px',
-          cursor: 'pointer', background: 'rgba(0,0,0,.5)', color: '#fff', fontSize: '13px', lineHeight: '1',
-          zIndex: '6', padding: '0' });
+        del.setAttribute('aria-label', 'Löschen');
+        Object.assign(del.style, { position: 'absolute', top: '4px', right: '4px', width: '22px', height: '22px',
+          display: 'none', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--stroke)',
+          borderRadius: '8px', cursor: 'pointer', background: 'var(--layer-press)', color: 'var(--text)',
+          lineHeight: '1', zIndex: '6', padding: '0' });
         del.onclick = (ev) => {
           ev.stopPropagation();
           send('cc:bmdelete ' + e.id);
