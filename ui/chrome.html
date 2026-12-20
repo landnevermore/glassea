@@ -694,7 +694,7 @@
       padding: '12px 10px', overflowY: 'auto', borderRight: '1px solid ' + C.stroke });
     const content = mk('div', { flex: '1', minWidth: '0', overflowY: 'auto', padding: '8px 20px 24px' });
 
-    const focusables = [], viewFocus = [];
+    const focusables = [], viewFocus = [], railFocus = [];
     const bgLayers = []; // Leiste, Rail, Content, Footer hinter einem offenen View
     const viewStack = []; // Sub-View-Historie (Import aus Passwörtern -> zurück zu Passwörtern)
     let fi = -1, viewOpen = false, viewTrigger = null;
@@ -704,7 +704,7 @@
         else { el.inert = false; el.removeAttribute('aria-hidden'); }
       }
     };
-    const list = () => (viewOpen ? viewFocus : focusables);
+    const list = () => (viewOpen ? railFocus.concat(viewFocus) : focusables);
     const setFocus = (i) => {
       const L = list();
       if (!L.length) return;
@@ -1504,17 +1504,22 @@
       b.onmouseleave = () => { b.style.background = 'transparent'; b.style.color = C.sub; };
       if (modId) railNodes.set(modId, b);
       focusables.push(b);
+      railFocus.push(b);
       rail.append(b);
     };
 
+    // Große Karte für die Home-Karussells: Icon, Titel, Meta – überall dieselbe.
     const tile = (icon, label, sub, action) => {
       const t = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '8px',
-        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, padding: '20px', minHeight: '120px',
+        justifyContent: 'center', flex: '0 0 auto', scrollSnapAlign: 'start',
+        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, padding: '20px',
+        minWidth: U.CARD, minHeight: '150px',
         borderRadius: '14px', cursor: 'pointer', textAlign: 'left', font: 'inherit',
         transition: REDUCE ? 'none' : 'transform .16s ' + EASE + ', background .15s ' + EASE });
-      t.innerHTML = '<span style="color:' + ACCENT + '">' + ICON(icon, 28) + '</span>';
-      t.append(mk('div', { fontSize: '18px', fontWeight: '600' }, label));
+      t.innerHTML = '<span style="color:' + ACCENT + '">' + ICON(icon, 32) + '</span>';
+      t.append(mk('div', { fontSize: '20px', fontWeight: '600' }, label));
       if (sub) t.append(mk('div', { fontSize: U.FS_META, color: C.sub }, sub));
+      t.setAttribute('aria-label', label + (sub ? ' – ' + sub : ''));
       t.onclick = () => { if (typeof action === 'function') action(); else { post(action); closeUspace(); } };
       t.onmouseenter = () => t.style.background = C.hover;
       t.onmouseleave = () => t.style.background = C.btn;
@@ -1530,17 +1535,6 @@
       content.append(h);
       grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(' + U.CARD + ', 1fr))', gap: U.GAP });
       content.append(grid);
-    };
-    const iact = (icon, msg, disabled, label) => {
-      const b = mk('button', { border: '0', background: 'none', color: C.fg, width: U.ICO, height: U.ICO,
-        borderRadius: '10px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
-        opacity: disabled ? '.35' : '1' });
-      b.setAttribute('aria-label', label || (icon === 'x' ? 'Tab schließen' : icon));
-      b.innerHTML = ICON(icon, 18);
-      b.onmouseenter = () => { if (!disabled) b.style.background = C.hover; };
-      b.onmouseleave = () => b.style.background = 'none';
-      b.onclick = (e) => { e.stopPropagation(); if (!disabled) { post(msg); closeUspace(); } };
-      return b;
     };
     const cardRow = (icon, label, sub, actions, primary) => {
       const c = rowShell(grid, label, sub, actions, { icon, primary: !!primary,
@@ -2158,7 +2152,7 @@
       // Reihenfolge per Drag & Drop über die gemeinsame Engine, Handle ist die Kopfzeile (Inputs bleiben bedienbar).
       h.style.cursor = 'grab';
       stdDnd(c, {
-        type: 'widget', id: () => w.id, axis: 'y', handle: h,
+        type: 'widget', id: () => w.id, axis: 'x', handle: h,
         get: widgetOrder,
         set: (order) => { const s = widgetState(); s.order = order; localStorage.setItem(W_KEY, JSON.stringify(s)); },
         // Rebuild erst nach dem Ghost-Abschluss, sonst verliert settle() das Bezugsrechteck.
@@ -2192,12 +2186,48 @@
     pBtn.onmouseenter = () => pBtn.style.background = C.hover;
     pBtn.onmouseleave = () => pBtn.style.background = C.btn;
     focusables.push(pBtn);
+    railFocus.push(pBtn);
     rail.append(pBtn);
 
-    // Kopf + Suche
-    const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'baseline', gap: '12px', padding: '16px 8px 0' });
+    // Kopf + Suche: Hero mit Titel, Uhr und Update-Chip.
+    const up = data.update || {};
+    const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'center', gap: '16px',
+      flexWrap: 'wrap', padding: '16px 8px 0' });
     head.append(mk('div', { fontSize: '32px', fontWeight: '700' }, 'User Space'));
+    if (up.ready) {
+      const chip = mk('button', { display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '48px',
+        padding: '0 18px', borderRadius: '999px', border: '1px solid ' + ACCENT, cursor: 'pointer',
+        background: 'color-mix(in srgb, ' + ACCENT + ' 16%, transparent)', color: C.fg, font: 'inherit',
+        fontSize: '15px', fontWeight: '600' });
+      chip.innerHTML = ICON('download', 18);
+      chip.append(document.createTextNode('v' + up.latest + ' verfügbar' + (up.dev ? ' · Dev-Build' : '')));
+      chip.setAttribute('aria-label', 'Update v' + up.latest + ' verfügbar' +
+        (up.dev ? ' (Dev-Build – keine Installation)' : ' – jetzt installieren'));
+      chip.onclick = () => {
+        // Dev-Builds liegen nicht im Updater – dort nie installieren.
+        if (up.dev) { window.profox.toast('info', 'Update', 'Dev-Build – Installation nur in Release-Builds'); return; }
+        post('updateinstall');
+      };
+      chip.onmouseenter = () => chip.style.background = 'color-mix(in srgb, ' + ACCENT + ' 28%, transparent)';
+      chip.onmouseleave = () => chip.style.background = 'color-mix(in srgb, ' + ACCENT + ' 16%, transparent)';
+      focusables.push(chip);
+      head.append(chip);
+    }
+    const cTime = mk('div', { fontSize: '34px', fontWeight: '700', lineHeight: '1.1', fontVariantNumeric: 'tabular-nums' });
+    const cDate = mk('div', { color: C.sub, fontSize: U.FS_META });
+    const clock = mk('div', { marginLeft: 'auto', textAlign: 'right' });
+    clock.append(cTime, cDate);
+    head.append(clock);
     content.append(head);
+    let clockIv = 0;
+    const tickClock = () => {
+      if (!head.isConnected) { clearInterval(clockIv); return; } // Panel zu -> Timer beenden
+      const now = new Date();
+      cTime.textContent = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+      cDate.textContent = now.toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
+    };
+    tickClock();
+    clockIv = setInterval(tickClock, 1000);
     const search = mk('input', { width: '100%', boxSizing: 'border-box', margin: '16px 0 8px', padding: '16px 20px',
       minHeight: U.ROW, border: '1px solid ' + C.stroke, borderRadius: U.R,
       background: C.btn, color: C.fg, fontFamily: 'inherit', fontSize: '18px', outline: 'none',
@@ -2244,35 +2274,81 @@
         });
     });
 
-    // Quick Actions
-    const qa = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(' + U.CARD + ', 1fr))', gap: U.GAP, padding: '10px 2px' });
-    content.append(qa);
-    const qTile = (icon, label, action) => { const t = tile(icon, label, '', action); qa.append(t); };
-    for (const m of mods('tile')) qTile(m.icon, m.label, m.open);
-    qTile('grid', 'Module', openModules);
-    qTile('plus', 'Neuer Tab', 'cc:newtab');
-    qTile('home', 'Startseite', 'cc:home');
+    // Home-Reihen: horizontale Karussells mit großen Karten (TV-First).
+    const carRow = (title, id) => {
+      const wrap = mk('div', { padding: '14px 2px 2px' });
+      const h = mk('div', { padding: '0 4px 10px', fontSize: '24px', fontWeight: '700' }, title);
+      if (id) h.id = id;
+      const row = mk('div', { display: 'flex', gap: U.GAP, overflowX: 'auto', overflowY: 'hidden',
+        scrollSnapType: 'x mandatory', padding: '2px 2px 12px' });
+      row.setAttribute('aria-label', title);
+      wrap.append(h, row);
+      content.append(wrap);
+      return row;
+    };
+    const carEmpty = (row, text) => row.append(mk('div', { display: 'grid', placeItems: 'center',
+      minWidth: U.CARD, minHeight: '150px', padding: '18px', borderRadius: U.R, textAlign: 'center',
+      border: '1px dashed ' + C.stroke, color: C.sub, fontSize: U.FS_META }, text));
 
-    // Widgets (anpassbar über die Widgets-View)
-    const wGrid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(' + U.CARD + ', 1fr))',
-      gap: U.GAP, padding: '10px 2px' });
+    // Schnellzugriff: die wichtigsten Ziele als große Karten.
+    const qRow = carRow('Schnellzugriff');
+    const quick = [
+      ['plus', 'Neuer Tab', 'cc:newtab'],
+      ['home', 'Startseite', 'cc:home'],
+      ['bookmark', 'Lesezeichen', openBookmarks, 'bookmarks'],
+      ['download', 'Downloads', openDownloads, 'downloads'],
+      ['key', 'Passwörter', () => post('cc:credopen'), 'passwords'],
+      ['layout', 'Widgets', openWidgets, 'widgets'],
+      ['grid', 'Module', openModules],
+      ['gear', 'Einstellungen', openSettings, 'settings'],
+      ['puzzle', 'Extensions', openExtensions, 'extensions'],
+    ];
+    for (const [icon, label, run, mod] of quick) if (!mod || on(mod)) qRow.append(tile(icon, label, '', run));
+
+    // Widgets als Karussell-Reihe (anpassbar über die Widgets-View).
+    const wRow = carRow('Widgets');
     for (const id of widgetOrder()) {
       const w = WIDGETS.find((x) => x.id === id);
-      if (w && !widgetOff(id)) wGrid.append(wCard(w));
+      if (!w || widgetOff(id)) continue;
+      const wc = wCard(w);
+      wc.style.flex = '0 1 360px';
+      wc.style.minWidth = U.CARD;
+      wc.style.minHeight = '150px';
+      wc.style.scrollSnapAlign = 'start';
+      wRow.append(wc);
     }
-    if (wGrid.children.length) content.append(wGrid);
+    if (!wRow.children.length) carEmpty(wRow, 'Keine Widgets sichtbar – in der Widgets-View einblenden.');
 
     if (on('tabs')) {
-      section('Tabs', 'sec-tabs');
-      if (!tabs.length) {
-        grid.append(mk('div', { padding: '24px 16px', color: C.sub, fontSize: U.FS_META }, 'Keine Tabs offen.'));
-      }
+      const tRow = carRow('Offene Tabs', 'sec-tabs');
+      if (!tabs.length) carEmpty(tRow, 'Keine Tabs offen.');
       for (const t of tabs) {
-        const close = iact('x', 'cc:close ' + t.id, false, 'Tab schließen');
-        focusables.push(close);
-        cardRow('globe', t.title, t.active ? 'Aktiv' : '', [close],
-          t.active ? null : 'cc:activate ' + t.id);
+        tRow.append(tile('globe', t.title || 'Neuer Tab', t.active ? 'Aktiv' : '', () => {
+          post('cc:activate ' + t.id);
+          closeUspace();
+        }));
       }
+    }
+
+    // Zuletzt besucht
+    const hRow = carRow('Zuletzt besucht');
+    if (!history.length) carEmpty(hRow, 'Noch kein Verlauf.');
+    for (const [t, u] of history.slice(0, 12)) {
+      let host = '';
+      try { host = new URL(u).host; } catch (e) { host = String(u || '').replace(/^https?:\/\//, ''); }
+      hRow.append(tile('clock', t || u, host, () => { post('cc:nav ' + u); closeUspace(); }));
+    }
+
+    // Lesezeichen (flach, Ordner werden aufgelöst)
+    const bRow = carRow('Lesezeichen');
+    const bmFlat = [];
+    const walkBm = (items) => { for (const e of items || []) { if (e.kind === 'folder') walkBm(e.items); else if (e.url) bmFlat.push(e); } };
+    walkBm(bookmarks);
+    if (!bmFlat.length) carEmpty(bRow, 'Keine Lesezeichen.');
+    for (const e of bmFlat.slice(0, 12)) {
+      let host = '';
+      try { host = new URL(e.url).host; } catch (err) { host = ''; }
+      bRow.append(tile('bookmark', e.title || e.url, host, () => post('cc:nav ' + e.url)));
     }
 
     if (on('passwords')) {
@@ -2281,28 +2357,15 @@
       users.forEach((u, i) => cardRow('key', u || '(ohne Benutzername)', 'Ausfüllen', [], 'cc:credfill ' + i));
     }
 
-    // Update-Hinweis: sichtbar im User Space; Installation beim Beenden oder per Klick.
-    const up = data.update || {};
-    if ((up.ready || up.error) && !updateDismissed) {
+    // Update-Fehler: der Install-Hinweis lebt jetzt im Hero-Chip.
+    if (up.error && !up.ready && !updateDismissed) {
       const banner = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 18px',
-        margin: '0 0 16px', borderRadius: U.R, border: '1px solid ' + (up.ready ? ACCENT : C.stroke),
-        background: up.ready ? 'color-mix(in srgb, ' + ACCENT + ' 16%, transparent)' : C.btn });
-      banner.setAttribute('role', up.error ? 'alert' : 'status');
-      const ic = mk('div', { display: 'grid', flex: 'none', color: up.ready ? ACCENT : C.sub });
-      ic.innerHTML = ICON(up.ready ? 'download' : 'shield', 20);
-      const txt = up.ready
-        ? 'Update v' + up.latest + (data.version ? ' (installiert: v' + data.version + ')' : '') +
-          (up.dev ? ' verfügbar (Dev-Build – keine Installation)' : ' bereit – installiert beim Beenden')
-        : 'Update-Prüfung fehlgeschlagen: ' + up.error;
-      banner.append(ic, mk('div', { flex: '1', minWidth: '0', fontSize: U.FS_META, lineHeight: '1.5' }, txt));
-      if (up.ready && !up.dev) {
-        const b = mk('button', { height: U.ROW, border: '1px solid ' + ACCENT, background: 'transparent', color: C.fg,
-          borderRadius: U.R, padding: '0 20px', font: 'inherit', fontSize: '15px', cursor: 'pointer', flex: 'none' },
-          'Jetzt installieren & neu starten');
-        b.onclick = () => post('updateinstall');
-        focusables.push(b);
-        banner.append(b);
-      }
+        margin: '0 0 16px', borderRadius: U.R, border: '1px solid ' + C.stroke, background: C.btn });
+      banner.setAttribute('role', 'alert');
+      const ic = mk('div', { display: 'grid', flex: 'none', color: C.sub });
+      ic.innerHTML = ICON('shield', 20);
+      banner.append(ic, mk('div', { flex: '1', minWidth: '0', fontSize: U.FS_META, lineHeight: '1.5' },
+        'Update-Prüfung fehlgeschlagen: ' + up.error));
       const dismiss = mk('button', { width: U.ICO, height: U.ICO, border: '0', background: 'none',
         color: C.sub, cursor: 'pointer', borderRadius: '10px', display: 'grid', placeItems: 'center', flex: 'none' });
       dismiss.innerHTML = ICON('x', 18);
@@ -2311,13 +2374,6 @@
       dismiss.onclick = () => { updateDismissed = true; banner.remove(); };
       focusables.push(dismiss);
       banner.append(dismiss);
-      if (up.ready && up.notes) {
-        banner.style.flexWrap = 'wrap';
-        const notes = vNotes(up.notes);
-        notes.style.flexBasis = '100%';
-        notes.style.margin = '6px 0 0';
-        banner.append(notes);
-      }
       hits.after(banner);
     }
 
@@ -2335,9 +2391,12 @@
     bar.append(closeBtn);
     const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '16px',
       padding: '16px 20px', position: 'relative' });
-    mainRow.append(rail, content, viewPane);
+    // Echte Shell: die Rail bleibt bei offener View sichtbar und bedienbar.
+    const bodyWrap = mk('div', { flex: '1', minWidth: '0', position: 'relative', display: 'flex' });
+    bodyWrap.append(content, viewPane);
+    mainRow.append(rail, bodyWrap);
     card.append(bar, mainRow);
-    bgLayers.push(bar, rail, content); // hinter einem View inert
+    bgLayers.push(bar, content); // nur Content/Bar hinter einem View inert - die Rail bleibt erreichbar
     back.append(card);
     document.body.append(back);
     uspaceEl = back;
@@ -3101,19 +3160,32 @@
     else if (k === 'w') { e.preventDefault(); send('closetab'); }
   }, true);
 
-  // Alt halten = User Space "peek"
-  let altTimer = null, altPeeked = false;
+  // Alt halten = User Space "peek"; Loslassen schließt, außer man hat im Panel interagiert.
+  let altTimer = null, altPeeked = false, altPinned = false;
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Alt' && !e.repeat) {
-      altTimer = setTimeout(() => { altTimer = null; altPeeked = true; send('uspacepeek'); }, 250);
+      altTimer = setTimeout(() => {
+        altTimer = null; altPeeked = true; altPinned = false; send('uspacepeek');
+      }, 250);
     } else if (altTimer) {
       clearTimeout(altTimer); altTimer = null;
     }
+    if (altPeeked && e.key !== 'Alt' && document.getElementById('__profox_cc')) {
+      altPinned = true; send('cc:pin');
+    }
+  }, true);
+  document.addEventListener('pointerdown', (e) => {
+    const cc = document.getElementById('__profox_cc');
+    if (altPeeked && cc && cc.contains(e.target)) { altPinned = true; send('cc:pin'); }
   }, true);
   document.addEventListener('keyup', (e) => {
     if (e.key !== 'Alt') return;
     if (altTimer) { clearTimeout(altTimer); altTimer = null; }
-    else if (altPeeked) { altPeeked = false; send('uspacepeekend'); }
+    else if (altPeeked) {
+      altPeeked = false;
+      if (!altPinned) send('uspacepeekend');
+      altPinned = false;
+    }
   }, true);
 </script>
 </body>
