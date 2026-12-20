@@ -71,18 +71,42 @@
   .widget .lbl b { color: var(--muted); font-weight: 600; letter-spacing: 1px; }
   .widget.small { justify-content: flex-start; }
 
-  /* Standardgrößen: Inhalt wird priorisiert statt gequetscht (xs/s/m/l/xl).
-     Kleine Größen lassen Nebeninfos weg, große nutzen den Platz aus. */
-  .widget[data-sz="xs"] { padding: 10px 12px; }
-  .widget[data-sz="xs"] .lbl, .widget[data-sz="xs"] .wxfoot { display: none; }
-  .widget[data-sz="xs"] .wxtemp { font-size: 26px; }
-  .widget[data-sz="xs"] .wxicon { font-size: 22px; }
+  /* ---- Größen-Varianten: jede Größe wirkt absichtlich gestaltet (xs/s/m/l/xl) ---- */
+  .widget[data-sz="xs"] { padding: 10px 12px; justify-content: center; }
+  .widget[data-sz="xl"] { padding: 24px 28px; }
+
+  /* Wetter: xs = nur Icon + Temperatur, s = + Beschreibung, m = + Anbieter, xl = große Anzeige */
+  .widget.wx[data-sz="xs"] { align-items: center; text-align: center; }
+  .widget.wx[data-sz="xs"] .wxrow { margin: 0; }
+  .widget.wx[data-sz="xs"] .wxtemp { font-size: 28px; }
+  .widget.wx[data-sz="xs"] .wxicon { font-size: 24px; }
+  .widget.wx[data-sz="s"] .wxfoot { display: none; }
+  .widget.wx[data-sz="m"] .wxprov { display: none; }
+  .widget.wx[data-sz="xl"] .wxtemp { font-size: clamp(56px, 7vw, 96px); }
+  .widget.wx[data-sz="xl"] .wxicon { font-size: 64px; }
+
+  /* Listen (Meistbesucht, Links, RSS): Zeilenanzahl folgt der Größe */
+  .widget[data-sz="xs"] .lbl { font-size: 10px; letter-spacing: 1px; }
   .widget[data-sz="xs"] .qlist .qrow:nth-child(n+2),
   .widget[data-sz="s"] .qlist .qrow:nth-child(n+3),
-  .widget[data-sz="m"] .qlist .qrow:nth-child(n+5),
+  .widget[data-sz="m"] .qlist .qrow:nth-child(n+5) { display: none; }
+  .widget[data-sz="xs"] .qava { width: 22px; height: 22px; border-radius: 6px; font-size: 11px; }
+  .widget[data-sz="xs"] .qtitle { font-size: 12px; }
+  .widget[data-sz="xl"] .qrow { padding: 6px 8px; }
+  .widget[data-sz="xs"] .chips .chip:nth-child(n+2),
   .widget[data-sz="s"] .chips .chip:nth-child(n+3) { display: none; }
-  .widget[data-sz="xl"] .wxtemp { font-size: clamp(48px, 6vw, 84px); }
-  .widget[data-sz="xl"] .qlist .qrow { padding: 6px 8px; }
+
+  /* Uhr / Notiz */
+  .widget[data-sz="xs"] .clockw-d { display: none; }
+  .widget[data-sz="xl"] .clockw-t { font-size: 64px; }
+  .widget[data-sz="xs"] .notew { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+  .widget[data-sz="xl"] .notew { font-size: 18px; }
+
+  /* Nachrichten / Lesezeichen als Sektionen */
+  .newscar[data-sz="xs"] .carctl, .newscar[data-sz="s"] .carctl { display: none; }
+  .newscar[data-sz="xs"] .carhead h2 { font-size: 12px; }
+  .marks[data-sz="xs"] .grid, .marks[data-sz="s"] .grid { grid-template-columns: 1fr; }
+  .marks[data-sz="xl"] .grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
 
   /* Wetter: ganze Karte ist der Einstellungs-Knopf */
   .wx { cursor: pointer; }

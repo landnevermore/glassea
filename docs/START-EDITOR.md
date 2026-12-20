@@ -19,6 +19,8 @@ WYSIWYG-Editor (1:1-Kopie der Startseite) mit Grid, Resize, freier Anordnung und
 - **Größen-Ladder (bewusst beschränkt):** 2×1, 2×2, 4×1, 4×2, 4×4, 6×2, 6×4, 12×1, 12×2, 12×4
   – nur gerade Breiten, keine krummen Zwischengrößen. Weniger Optionen = weniger Möglichkeitsraum,
   eine Zeile zu zerreißen.
+- Jede Größe bekommt eine eigene Darstellung (`data-sz` = xs/s/m/l/xl): kleine Größen zeigen nur den
+  Kerninhalt, größere blenden Details und Listenzeilen dazu – kein gestrecktes Einheits-Layout.
 - **Symmetrie-Regeln (verbindlich):**
   1. Jede Zeile wird horizontal zentriert – links und rechts immer gleich viel Freiraum.
   2. Mittellinie sichtbar im Editor; eine Zeile gilt als balanciert, wenn die Breiten links und
