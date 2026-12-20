@@ -2000,8 +2000,8 @@
       // Öffnen erst nach Windows-Login (cc:credopen entsperrt und re-rendert dann mit view=credentials).
       { id: 'passwords', label: 'Passwörter', icon: 'key', open: () => post('cc:credopen'), rail: true, tile: true },
       { id: 'downloads', label: 'Downloads', icon: 'download', open: openDownloads, rail: true, tile: true },
-      { id: 'extensions', label: 'Extensions', icon: 'puzzle', open: openExtensions, tile: true },
-      { id: 'settings', label: 'Einstellungen', icon: 'gear', open: openSettings, tile: true },
+      { id: 'extensions', label: 'Extensions', icon: 'puzzle', open: openExtensions, rail: true, tile: true },
+      { id: 'settings', label: 'Einstellungen', icon: 'gear', open: openSettings, rail: true, tile: true },
       { id: 'profile', label: 'Profil', icon: 'user', open: openProfile, tile: true },
       { id: 'widgets', label: 'Widgets', icon: 'layout', open: openWidgets, tile: true },
       { id: 'tabs', label: 'Tabs', icon: 'globe', open: () => scrollSection('sec-tabs'), rail: true },
