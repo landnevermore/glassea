@@ -14,8 +14,14 @@ WYSIWYG-Editor (1:1-Kopie der Startseite) mit Grid, Resize, freier Anordnung und
 
 ## Grid & Symmetrie
 
-- 12-Spalten-Grid, Zeilenhöhe 88px, Gap 16px, Container zentriert (max-width 1500px).
+- 12-Spalten-Grid, Zeilenhöhe 88px (fix, `grid-auto-rows`), Gap 16px, Container zentriert (max-width 1500px).
 - Items rasten in ganze Zellen; Resize über Ecken/Handles in ganzen Zellen.
+- **Kein Anschneiden:** Widgets füllen exakt ihre Zellen (`height: 100%`, `min-height: 0`, kein festes
+  118px-Minimum), `overflow: hidden` nur als Sicherheitsnetz. Mindestgrößen pro Typ richten sich
+  nach dem Inhalt, das Größen-Dropdown bietet nur Größen ab der Mindestgröße an.
+- **Größe wählen statt ziehen:** S/M/L/XL-Buttons am Widget (plus numerische Auswahl im
+  Konfigurations-Popover); danach rastet das Layout automatisch ein und Zeilen werden zentriert.
+- **„Anordnen“-Button** packt alles neu: Reihenfolge bleibt, Zeilen zentriert, keine Lücken.
 - **Größen-Ladder (bewusst beschränkt):** 2×1, 2×2, 4×1, 4×2, 4×4, 6×2, 6×4, 12×1, 12×2, 12×4
   – nur gerade Breiten, keine krummen Zwischengrößen. Weniger Optionen = weniger Möglichkeitsraum,
   eine Zeile zu zerreißen.

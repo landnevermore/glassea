@@ -294,6 +294,10 @@
     background: color-mix(in srgb, var(--accent) 4%, transparent); }
   .ed-frame.unbalanced { border-color: color-mix(in srgb, #e0a23c 80%, transparent); border-style: dashed; }
   .ed-frame.sel, .ed-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .ed-sizes { display: flex; gap: 4px; }
+  .ed-sizes button { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--stroke);
+    background: var(--surface); color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
+  .ed-sizes button:hover { border-color: var(--accent); }
   .ed-fhead { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: grab; user-select: none;
     border-radius: 10px 10px 0 0; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
     color: var(--muted); background: color-mix(in srgb, var(--accent) 20%, var(--bg)); }
@@ -411,6 +415,7 @@
     <span class="ed-tools">
       <button class="btn ghost" type="button" id="edUndo" disabled>↶ Zurück</button>
       <button class="btn ghost" type="button" id="edRedo" disabled>↷ Vor</button>
+      <button class="btn ghost" type="button" id="edArrange">Anordnen</button>
     </span>
   </div>
   <div class="ed-main">
@@ -1118,6 +1123,12 @@
   /* Standard-Größen (Apple-artig): bewusst beschränkte Ladder, immer gerade Breite.
      Zeilen werden beim Übernehmen zentriert, damit Symmetrie garantiert bleibt. */
   const SIZE_STEPS = [[2, 1], [2, 2], [4, 1], [4, 2], [4, 4], [6, 2], [6, 4], [12, 1], [12, 2], [12, 4]];
+  const SIZE_LEVELS = { s: [2, 2], m: [4, 2], l: [6, 4], xl: [12, 4] };
+  const levelSize = (type, lvl) => {
+    const min = type === 'hero' ? { w: 12, h: 1 } : (WIDGETS[type].min || { w: 2, h: 1 });
+    const [w, h] = SIZE_LEVELS[lvl] || SIZE_LEVELS.m;
+    return { w: Math.max(min.w, w), h: Math.max(min.h, h) };
+  };
   const sizeClass = (c) => (c.w <= 2 ? 'xs' : c.w <= 4 ? (c.h <= 1 ? 'xs' : 's') : c.w <= 6 ? 'm' : c.w <= 8 ? 'l' : 'xl');
   const LAYOUT_VERSION = 1;
   const layoutNodes = new Map();
@@ -1484,7 +1495,16 @@
     bdup.addEventListener('click', () => duplicateItem(f.dataset.id));
     bdel.addEventListener('click', () => removeItem(f.dataset.id));
     btns.append(bcfg, bdup, bdel);
-    head.append(mk('span', 'ed-name'), mk('span', 'ed-size'), btns);
+    const sizes = mk('span', 'ed-sizes');
+    for (const lvl of ['s', 'm', 'l', 'xl']) {
+      const sb = mk('button', '', lvl.toUpperCase());
+      sb.type = 'button';
+      sb.title = 'Größe ' + lvl.toUpperCase();
+      sb.addEventListener('pointerdown', (e) => e.stopPropagation());
+      sb.addEventListener('click', () => setLevel(f.dataset.id, lvl));
+      sizes.append(sb);
+    }
+    head.append(mk('span', 'ed-name'), sizes, mk('span', 'ed-size'), btns);
     const body = mk('div', 'ed-fbody');
     body.inert = true;
     const node = st.clone.querySelector('[data-layout-id="' + f.dataset.id + '"]');
@@ -1498,11 +1518,6 @@
       st.clone.append(f); // neue Items (Vorlage/Palette) haben keinen Platzhalter im Klon
     }
     f.append(head, body);
-    for (const [cls, dir] of [['e', 'r'], ['s', 'b'], ['se', 'rb']]) {
-      const h = mk('div', 'ed-h ' + cls);
-      h.addEventListener('pointerdown', (ev) => startResize(ev, f, dir));
-      f.append(h);
-    }
     f.addEventListener('focus', () => {
       st.overlay.querySelectorAll('.ed-frame.sel').forEach((x) => x.classList.remove('sel'));
       f.classList.add('sel');
@@ -1654,49 +1669,28 @@
     st.layout.push({ id: type + '-' + (++layoutSeq), type, cell: nextFree(reg.defaultSize.w, reg.defaultSize.h), config: {} });
     placeFrames();
   }
-  /* Resize: standardmäßig symmetrisch um die Mitte, Alt hält die Kante fest. */
-  function startResize(ev, frame, dir) {
-    ev.preventDefault();
-    ev.stopPropagation();
+  /* Größe direkt wählen statt an Ecken ziehen: s/m/l/xl, danach automatisch anordnen. */
+  function setLevel(id, lvl) {
     const st = edState;
-    const item = st.layout.find((i) => i.id === frame.dataset.id);
+    if (!st) return;
+    const item = st.layout.find((i) => i.id === id);
     if (!item) return;
-    const main = st.stage.querySelector('main');
-    const rect = main.getBoundingClientRect();
-    const cs = getComputedStyle(main);
-    const inner = rect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const colW = (inner - (GRID.cols - 1) * GRID.gap) / GRID.cols;
-    const rowH = GRID.row + GRID.gap;
-    const start = { x: ev.clientX, y: ev.clientY, cell: { ...item.cell } };
-    let snapped = false;
-    const move = (e) => {
-      if (!snapped) { pushUndo(); snapped = true; }
-      const dx = Math.round((e.clientX - start.x) / colW);
-      const dy = Math.round((e.clientY - start.y) / rowH);
-      let { x, y, w, h } = start.cell;
-      if (dir.includes('r')) {
-        if (e.altKey) w = start.cell.w + dx;
-        else { w = start.cell.w + 2 * dx; x = start.cell.x - dx; }
-      }
-      if (dir.includes('b')) {
-        if (e.altKey) h = start.cell.h + dy;
-        else { h = start.cell.h + 2 * dy; y = start.cell.y - dy; }
-      }
-      w = evenW(w); h = Math.max(1, h);
-      x = Math.max(0, Math.min(GRID.cols - w, x));
-      y = Math.max(0, y);
-      item.cell = { x, y, w, h };
-      placeFrames();
-    };
-    const up = () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-      if (snapped) { resolveLayout(st.layout); placeFrames(); }
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    const sz = levelSize(item.type, lvl);
+    if (item.cell.w === sz.w && item.cell.h === sz.h) return;
+    pushUndo();
+    item.cell.w = sz.w; item.cell.h = sz.h;
+    item.cell.x = clampInt(item.cell.x, 0, GRID.cols - sz.w, 0);
+    resolveLayout(st.layout); centerRows(st.layout); resolveLayout(st.layout);
+    placeFrames();
+  }
+  /* Alles in einem Rutsch ordnen: Reihenfolge behalten, Zeilen zentrieren. */
+  function autoArrange() {
+    const st = edState;
+    if (!st) return;
+    pushUndo();
+    st.layout.sort((a, b) => a.cell.y - b.cell.y || a.cell.x - b.cell.x);
+    resolveLayout(st.layout); centerRows(st.layout); resolveLayout(st.layout);
+    placeFrames();
   }
 
   function edKeys(e) {
@@ -1883,6 +1877,7 @@
   $('edApply').addEventListener('click', applyEditor);
   $('edUndo').addEventListener('click', undo);
   $('edRedo').addEventListener('click', redo);
+  $('edArrange').addEventListener('click', autoArrange);
 
   /* ---- Start ---- */
   migrateLayout();
