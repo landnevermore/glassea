@@ -441,6 +441,7 @@
   /* Pointer-DnD statt HTML5-DnD: Ghost folgt dem Cursor, Ziel per elementFromPoint.
      Semantik bleibt: Rand = einsetzen, Mitte = tauschen. */
   let dnd = null;
+  const DND_REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dndLine = document.createElement('div');
   dndLine.className = 'dropline';
   dndLine.style.display = 'none';
@@ -472,6 +473,26 @@
       move(fwd ? 1 : -1);
     });
 
+    const onEsc = (e) => {
+      if (e.key !== 'Escape' || !dnd) return;
+      e.preventDefault(); e.stopPropagation();
+      settle(null);
+    };
+    /* Gemeinsamer Abschluss: Ghost zum Ziel (oder zurück) federn lassen, alles aufräumen. */
+    const settle = (to) => {
+      const { ghost, src: from, rect, target } = dnd;
+      const final = to || rect;
+      ghost.style.transition = 'transform .2s cubic-bezier(.2,0,0,1), opacity .2s';
+      ghost.style.transform = 'translate(' + (final.left - rect.left) + 'px,' + (final.top - rect.top) + 'px)';
+      ghost.style.opacity = '0';
+      setTimeout(() => ghost.remove(), 220);
+      from.classList.remove('dragging');
+      if (target) target.classList.remove('droptarget');
+      dndLine.style.display = 'none';
+      document.body.style.userSelect = '';
+      document.removeEventListener('keydown', onEsc, true);
+      dnd = null;
+    };
     const start = (e) => {
       const r = el.getBoundingClientRect();
       const ghost = el.cloneNode(true);
@@ -480,19 +501,27 @@
       ghost.querySelectorAll('.secgrip,.dropline').forEach((n) => n.remove());
       Object.assign(ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px',
         width: r.width + 'px', height: r.height + 'px', margin: '0', zIndex: '2147483645',
-        pointerEvents: 'none', transition: 'none', transformOrigin: 'center',
+        pointerEvents: 'none', transition: DND_REDUCE ? 'none' : 'transform .07s linear', transformOrigin: 'center',
         boxShadow: '0 24px 48px rgba(0,0,0,.45)', borderRadius: getComputedStyle(el).borderRadius });
       ghost.classList.add('dnd-ghost');
       document.body.append(ghost);
       document.body.style.userSelect = 'none';
       el.classList.add('dragging');
-      dnd = { type: opt.type, src: el, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, rect: r, target: null, pos: null };
+      dnd = { type: opt.type, src: el, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, rect: r,
+        target: null, pos: null, x: e.clientX, t: performance.now() };
+      document.addEventListener('keydown', onEsc, true);
     };
     const follow = (e) => {
+      const now = performance.now();
+      const dt = now - dnd.t;
+      const vx = dt ? (e.clientX - dnd.x) / dt : 0;
+      dnd.x = e.clientX; dnd.t = now;
+      const rot = DND_REDUCE ? 0 : Math.max(-6, Math.min(6, vx * 4));
       dnd.ghost.style.transform = 'translate(' + (e.clientX - dnd.dx - dnd.rect.left) + 'px,' +
-        (e.clientY - dnd.dy - dnd.rect.top) + 'px) scale(1.03)';
+        (e.clientY - dnd.dy - dnd.rect.top) + 'px) scale(1.03) rotate(' + rot + 'deg)';
+      const stack = document.elementsFromPoint(e.clientX, e.clientY);
       let hit = null;
-      outer: for (const n of document.elementsFromPoint(e.clientX, e.clientY)) {
+      outer: for (const n of stack) {
         for (let p = n; p; p = p.parentElement) {
           if (p.__dnd && p.__dnd.type === dnd.type && p !== dnd.src) { hit = p; break outer; }
         }
@@ -503,6 +532,18 @@
         dndLine.style.display = 'none';
         if (hit) hit.append(dndLine);
       }
+      // Auto-Scroll nahe dem Rand: innerer Scroller unter dem Cursor, sonst die Seite.
+      const edge = 60, max = 14;
+      const sc = (() => {
+        for (const n of stack) {
+          if (n.nodeType !== 1) continue;
+          const st = getComputedStyle(n);
+          if (/(auto|scroll)/.test(st.overflowY) && n.scrollHeight > n.clientHeight + 4) return n;
+        }
+        return document.scrollingElement || document.documentElement;
+      })();
+      if (e.clientY < edge) sc.scrollTop -= (edge - e.clientY) / edge * max;
+      else if (e.clientY > innerHeight - edge) sc.scrollTop += (e.clientY - (innerHeight - edge)) / edge * max;
       if (!hit) return;
       const r = hit.getBoundingClientRect();
       const p = opt.axis === 'y' ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
@@ -519,7 +560,7 @@
       hit.classList.toggle('droptarget', dnd.pos === 'swap');
     };
     const finish = () => {
-      const { target, pos, ghost, src: from, rect } = dnd;
+      const { target, pos, src: from } = dnd;
       if (target && pos) {
         const to = target.__dnd;
         const order = to.get().slice();
@@ -528,19 +569,25 @@
         if (i >= 0 && j >= 0 && srcId !== targetId) {
           if (pos === 'swap') { order[i] = targetId; order[j] = srcId; }
           else { order.splice(i, 1); order.splice(order.indexOf(targetId) + (pos === 'after' ? 1 : 0), 0, srcId); }
+          // FLIP: Positionen vor dem Umsortieren merken, danach weich nachziehen.
+          const els = DND_REDUCE ? [] : [...document.querySelectorAll('*')].filter((n) => n.__dnd && n.__dnd.type === dnd.type);
+          const before = new Map(els.map((n) => [n, n.getBoundingClientRect()]));
           to.set(order); saveCfg(); to.apply();
+          for (const n of els) {
+            const a = before.get(n), b = n.getBoundingClientRect();
+            const dx = a.left - b.left, dy = a.top - b.top;
+            if ((!dx && !dy) || !b.width) continue;
+            n.style.transition = 'none';
+            n.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+            requestAnimationFrame(() => {
+              n.style.transition = 'transform .22s cubic-bezier(.2,0,0,1)';
+              n.style.transform = '';
+              setTimeout(() => { n.style.transition = ''; }, 240);
+            });
+          }
         }
       }
-      const final = from.getBoundingClientRect();
-      ghost.style.transition = 'transform .2s cubic-bezier(.2,0,0,1), opacity .2s';
-      ghost.style.transform = 'translate(' + (final.left - rect.left) + 'px,' + (final.top - rect.top) + 'px)';
-      ghost.style.opacity = '0';
-      setTimeout(() => ghost.remove(), 220);
-      from.classList.remove('dragging');
-      if (target) target.classList.remove('droptarget');
-      dndLine.style.display = 'none';
-      document.body.style.userSelect = '';
-      dnd = null;
+      settle(from.getBoundingClientRect());
     };
 
     src.addEventListener('pointerdown', (ev) => {

@@ -12,11 +12,13 @@ Eigene Engine (Pointer Events), keine Fremdbibliothek. `hcg-sortable` wäre tech
 MIT-Alternativen wie `formkit/drag-and-drop` wurden erwogen; die eigene Engine bleibt bei unserem
 Order-Modell, der Tastatur-Bedienung und der Griff-Menü-Logik.
 
-## Stand (Phase 1)
+## Stand
 
-`ui/start.html` nutzt jetzt Pointer Events statt HTML5-DnD: Ghost-Overlay folgt dem Cursor mit
-Lift-Scale, gemeinsame Drop-Ziele per `elementFromPoint`, Einfüge-Linie/Tausch-Outline wie bisher,
-Settle-Animation beim Loslassen. Tastatur (`Alt+Pfeil`) und Griff-Menü unverändert.
+Umgesetzt in `ui/start.html`: Pointer Events statt HTML5-DnD, Ghost-Overlay mit Lift-Scale,
+gemeinsame Drop-Ziele per `elementFromPoint`, Einfüge-Linie/Tausch-Outline, Settle-Animation,
+FLIP für nachrückende Geschwister, Escape-Abbruch, Auto-Scroll an den Rändern und
+geschwindigkeitsabhängiger Tilt. Tastatur (`Alt+Pfeil`) und Griff-Menü unverändert.
+Offen: Migration auf weitere Flächen außerhalb der Startseite (Tab-Leiste, Shelf, User Space).
 
 ## Was übernehmen wir aus den Inspirationen
 
