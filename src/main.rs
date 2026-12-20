@@ -104,11 +104,16 @@ const probe = () => {
 // Späte Farbwechsel (SPA-Routen, Theme-Umschalter, nachgeladene Header) nachziehen.
 let probeTimer = 0;
 const reprobe = () => { clearTimeout(probeTimer); probeTimer = setTimeout(probe, 120); };
-new MutationObserver(reprobe).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) reprobe(); });
-window.addEventListener('pageshow', reprobe);
-if (document.readyState === 'complete') probe();
-else window.addEventListener('load', probe, { once: true });
+// documentElement existiert beim Init-Script noch nicht immer -> nachziehen.
+const watch = () => {
+  if (!document.documentElement) { setTimeout(watch, 0); return; }
+  new MutationObserver(reprobe).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) reprobe(); });
+  window.addEventListener('pageshow', reprobe);
+  if (document.readyState === 'complete') probe();
+  else window.addEventListener('load', probe, { once: true });
+};
+watch();
 
 // Login-Feld erkannt -> Shell zeigt das Autofill-Menü über dem Feld.
 // __profoxPwEl merkt sich das Feld, damit das Füllen exakt dorthin schreibt.
