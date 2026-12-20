@@ -157,6 +157,7 @@
   h2 .count { color: var(--accent); }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
   .tile { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 10px 16px; border-radius: 18px;
+    position: relative;
     text-decoration: none; color: var(--text); border: 1px solid var(--control-border); overflow: hidden; background: var(--surface);
     transition: transform .12s var(--ease), border-color .12s; }
   .tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
@@ -437,17 +438,22 @@
   /* Standard-DnD für alle sortierbaren Flächen (docs/UI-CONVENTIONS.md):
      Linie an den Rändern = einsetzen, Outline in der Mitte = tauschen.
      opt = { type, id, get, set, apply, axis: 'x'|'y', handle?, keys? } */
-  let dragType = '';
+  /* Pointer-DnD statt HTML5-DnD: Ghost folgt dem Cursor, Ziel per elementFromPoint.
+     Semantik bleibt: Rand = einsetzen, Mitte = tauschen. */
+  let dnd = null;
+  const dndLine = document.createElement('div');
+  dndLine.className = 'dropline';
+  dndLine.style.display = 'none';
+
   function stdDnd(el, opt) {
-    const line = document.createElement('div');
-    line.className = 'dropline' + (opt.axis === 'y' ? ' h' : '');
-    el.append(line);
     const src = opt.handle || el;
     const keys = opt.keys || el;
-    let pos = null;
-    src.draggable = true;
     if (!opt.keys && !el.hasAttribute('tabindex') && !/^(A|BUTTON)$/.test(el.tagName)) el.tabIndex = 0;
     keys.setAttribute('aria-keyshortcuts', opt.axis === 'y' ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
+    el.__dnd = { type: opt.type, id: opt.id, get: opt.get, set: opt.set, apply: opt.apply };
+    src.draggable = false;
+    src.style.touchAction = 'none';
+    src.addEventListener('dragstart', (ev) => ev.preventDefault());
     const move = (dir) => {
       const order = opt.get().slice();
       const i = order.indexOf(opt.id());
@@ -465,58 +471,98 @@
       ev.preventDefault(); ev.stopPropagation();
       move(fwd ? 1 : -1);
     });
-    src.addEventListener('dragstart', (ev) => {
-      dragType = opt.type;
-      ev.dataTransfer.setData('text/plain', opt.type + ':' + opt.id());
-      ev.dataTransfer.effectAllowed = 'move';
-      el.classList.add('dragging');
-    });
-    src.addEventListener('dragend', () => {
-      dragType = '';
-      el.classList.remove('dragging');
-      line.style.display = 'none'; el.classList.remove('droptarget'); pos = null;
-      document.querySelectorAll('.droptarget').forEach((x) => x.classList.remove('droptarget'));
-      document.querySelectorAll('.dropline').forEach((x) => { x.style.display = 'none'; });
-    });
-    el.addEventListener('dragover', (ev) => {
-      if (!dragType || dragType !== opt.type) return;
-      ev.preventDefault();
+
+    const start = (e) => {
       const r = el.getBoundingClientRect();
-      const p = opt.axis === 'y' ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width;
-      pos = p < 0.3 ? 'before' : p > 0.7 ? 'after' : 'swap';
-      line.style.display = pos === 'swap' ? 'none' : 'block';
+      const ghost = el.cloneNode(true);
+      ghost.removeAttribute('id');
+      ghost.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+      ghost.querySelectorAll('.secgrip,.dropline').forEach((n) => n.remove());
+      Object.assign(ghost.style, { position: 'fixed', left: r.left + 'px', top: r.top + 'px',
+        width: r.width + 'px', height: r.height + 'px', margin: '0', zIndex: '2147483645',
+        pointerEvents: 'none', transition: 'none', transformOrigin: 'center',
+        boxShadow: '0 24px 48px rgba(0,0,0,.45)', borderRadius: getComputedStyle(el).borderRadius });
+      ghost.classList.add('dnd-ghost');
+      document.body.append(ghost);
+      document.body.style.userSelect = 'none';
+      el.classList.add('dragging');
+      dnd = { type: opt.type, src: el, ghost, dx: e.clientX - r.left, dy: e.clientY - r.top, rect: r, target: null, pos: null };
+    };
+    const follow = (e) => {
+      dnd.ghost.style.transform = 'translate(' + (e.clientX - dnd.dx - dnd.rect.left) + 'px,' +
+        (e.clientY - dnd.dy - dnd.rect.top) + 'px) scale(1.03)';
+      let hit = null;
+      outer: for (const n of document.elementsFromPoint(e.clientX, e.clientY)) {
+        for (let p = n; p; p = p.parentElement) {
+          if (p.__dnd && p.__dnd.type === dnd.type && p !== dnd.src) { hit = p; break outer; }
+        }
+      }
+      if (hit !== dnd.target) {
+        if (dnd.target) dnd.target.classList.remove('droptarget');
+        dnd.target = hit; dnd.pos = null;
+        dndLine.style.display = 'none';
+        if (hit) hit.append(dndLine);
+      }
+      if (!hit) return;
+      const r = hit.getBoundingClientRect();
+      const p = opt.axis === 'y' ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+      dnd.pos = p < 0.3 ? 'before' : p > 0.7 ? 'after' : 'swap';
+      dndLine.className = 'dropline' + (opt.axis === 'y' ? ' h' : '');
+      dndLine.style.display = dnd.pos === 'swap' ? 'none' : 'block';
       if (opt.axis === 'y') {
-        line.style.top = pos === 'before' ? '0' : 'auto';
-        line.style.bottom = pos === 'after' ? '0' : 'auto';
+        dndLine.style.top = dnd.pos === 'before' ? '0' : 'auto';
+        dndLine.style.bottom = dnd.pos === 'after' ? '0' : 'auto';
       } else {
-        line.style.left = pos === 'before' ? '0' : 'auto';
-        line.style.right = pos === 'after' ? '0' : 'auto';
+        dndLine.style.left = dnd.pos === 'before' ? '0' : 'auto';
+        dndLine.style.right = dnd.pos === 'after' ? '0' : 'auto';
       }
-      el.classList.toggle('droptarget', pos === 'swap');
-    });
-    el.addEventListener('dragleave', (ev) => {
-      if (el.contains(ev.relatedTarget)) return;
-      line.style.display = 'none'; el.classList.remove('droptarget'); pos = null;
-    });
-    el.addEventListener('drop', (ev) => {
-      if (!dragType || dragType !== opt.type) return;
-      ev.preventDefault(); ev.stopPropagation();
-      line.style.display = 'none'; el.classList.remove('droptarget');
-      if (!pos) return;
-      const raw = ev.dataTransfer.getData('text/plain');
-      const srcId = raw.startsWith(opt.type + ':') ? raw.slice(opt.type.length + 1) : '';
-      const target = opt.id();
-      if (!srcId || srcId === target) return;
-      const order = opt.get().slice();
-      const from = order.indexOf(srcId), to = order.indexOf(target);
-      if (from < 0 || to < 0) return;
-      if (pos === 'swap') {
-        order[from] = target; order[to] = srcId;
-      } else {
-        order.splice(from, 1);
-        order.splice(order.indexOf(target) + (pos === 'after' ? 1 : 0), 0, srcId);
+      hit.classList.toggle('droptarget', dnd.pos === 'swap');
+    };
+    const finish = () => {
+      const { target, pos, ghost, src: from, rect } = dnd;
+      if (target && pos) {
+        const to = target.__dnd;
+        const order = to.get().slice();
+        const srcId = from.__dnd.id(), targetId = to.id();
+        const i = order.indexOf(srcId), j = order.indexOf(targetId);
+        if (i >= 0 && j >= 0 && srcId !== targetId) {
+          if (pos === 'swap') { order[i] = targetId; order[j] = srcId; }
+          else { order.splice(i, 1); order.splice(order.indexOf(targetId) + (pos === 'after' ? 1 : 0), 0, srcId); }
+          to.set(order); saveCfg(); to.apply();
+        }
       }
-      opt.set(order); saveCfg(); opt.apply();
+      const final = from.getBoundingClientRect();
+      ghost.style.transition = 'transform .2s cubic-bezier(.2,0,0,1), opacity .2s';
+      ghost.style.transform = 'translate(' + (final.left - rect.left) + 'px,' + (final.top - rect.top) + 'px)';
+      ghost.style.opacity = '0';
+      setTimeout(() => ghost.remove(), 220);
+      from.classList.remove('dragging');
+      if (target) target.classList.remove('droptarget');
+      dndLine.style.display = 'none';
+      document.body.style.userSelect = '';
+      dnd = null;
+    };
+
+    src.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || ev.altKey) return;
+      const sx = ev.clientX, sy = ev.clientY, pid = ev.pointerId;
+      const onMove = (e) => {
+        if (e.pointerId !== pid) return;
+        if (!dnd && Math.hypot(e.clientX - sx, e.clientY - sy) < 4) return;
+        if (!dnd) start(e); else follow(e);
+        e.preventDefault();
+      };
+      const onUp = (e) => {
+        if (e.pointerId !== pid) return;
+        src.removeEventListener('pointermove', onMove);
+        src.removeEventListener('pointerup', onUp);
+        src.removeEventListener('pointercancel', onUp);
+        if (dnd) finish();
+      };
+      src.setPointerCapture?.(pid);
+      src.addEventListener('pointermove', onMove);
+      src.addEventListener('pointerup', onUp);
+      src.addEventListener('pointercancel', onUp);
     });
     return move;
   }

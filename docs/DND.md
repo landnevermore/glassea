@@ -5,6 +5,19 @@ HTML5-DnD (`dragstart`/`dragover`/`drop`): kein Touch, hässlicher Browser-Ghost
 keine Animation. Für v2 ersetzen wir die Engine, nicht die Semantik (Rand = einsetzen, Mitte = tauschen
 bleibt laut `UI-CONVENTIONS.md`).
 
+## Entscheidung
+
+Eigene Engine (Pointer Events), keine Fremdbibliothek. `hcg-sortable` wäre technisch passend, hat aber
+**keine Lizenz** und darf weder im öffentlichen Repo noch in der Release-exe weitergegeben werden.
+MIT-Alternativen wie `formkit/drag-and-drop` wurden erwogen; die eigene Engine bleibt bei unserem
+Order-Modell, der Tastatur-Bedienung und der Griff-Menü-Logik.
+
+## Stand (Phase 1)
+
+`ui/start.html` nutzt jetzt Pointer Events statt HTML5-DnD: Ghost-Overlay folgt dem Cursor mit
+Lift-Scale, gemeinsame Drop-Ziele per `elementFromPoint`, Einfüge-Linie/Tausch-Outline wie bisher,
+Settle-Animation beim Loslassen. Tastatur (`Alt+Pfeil`) und Griff-Menü unverändert.
+
 ## Was übernehmen wir aus den Inspirationen
 
 | Repo | Was wir daraus nehmen |
