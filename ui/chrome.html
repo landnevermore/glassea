@@ -79,6 +79,10 @@
   .dropline.h { top: auto; bottom: auto; left: 10px; right: 10px; width: auto; height: 2px; }
   .droptarget { outline: 2px solid var(--accent); }
   .dragging { opacity: .4; }
+  /* Aktive Seite in der User-Space-Rail: Akzentbalken links. */
+  .rail-item { position: relative; }
+  .rail-item[aria-current]::before { content: ''; position: absolute; left: 3px; top: 14px; bottom: 14px;
+    width: 3px; border-radius: 3px; background: var(--accent); }
 
   #newtab { border: 0; background: none; color: var(--text); width: 28px; height: 28px;
     border-radius: 8px; cursor: pointer; display: grid; place-items: center; flex: none;
@@ -695,6 +699,7 @@
     const content = mk('div', { flex: '1', minWidth: '0', overflowY: 'auto', padding: '8px 20px 24px' });
 
     const focusables = [], viewFocus = [], railFocus = [];
+    let railHome = null;
     const bgLayers = []; // Leiste, Rail, Content, Footer hinter einem offenen View
     const viewStack = []; // Sub-View-Historie (Import aus Passwörtern -> zurück zu Passwörtern)
     let fi = -1, viewOpen = false, viewTrigger = null;
@@ -882,6 +887,9 @@
       lastViewTitle = title;
     };
     const openView = (title, build) => {
+      // Rail-Markierung: aktive Seite erkennbar (Start = Home).
+      const navM = MODULES.find((x) => x.label === title);
+      setRailCurrent(navM ? railNodes.get(navM.id) : null);
       if (viewOpen && viewPane.__view) viewStack.push({ ...viewPane.__view, top: viewPane.scrollTop });
       else if (!viewOpen) { viewTrigger = document.activeElement; card.style.transform = ''; }
       viewPane.__view = { title, build };
@@ -900,6 +908,7 @@
       viewPane.removeAttribute('aria-label');
       viewFocus.length = 0;
       setBackgroundInert(false);
+      setRailCurrent(railHome);
       const idx = viewTrigger && viewTrigger.isConnected ? focusables.indexOf(viewTrigger) : -1;
       if (idx >= 0) setFocus(idx);
       else if (viewTrigger && viewTrigger.isConnected) viewTrigger.focus();
@@ -1492,6 +1501,7 @@
         background: 'transparent', color: C.sub, textAlign: 'left', padding: '0 16px',
         borderRadius: U.R, fontSize: U.FS, fontFamily: 'inherit', cursor: 'pointer',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', color .15s ' + EASE });
+      b.className = 'rail-item';
       b.innerHTML = '<span style="display:grid">' + ICON(icon, 22) + '</span><span>' + label + '</span>';
       b.onclick = () => {
         rail.querySelectorAll('[aria-current]').forEach((n) => n.removeAttribute('aria-current'));
@@ -1506,6 +1516,12 @@
       focusables.push(b);
       railFocus.push(b);
       rail.append(b);
+      return b;
+    };
+    // Aktive Rail-Seite: Akzentbalken links (aria-current wird auch von der Navigation genutzt).
+    const setRailCurrent = (b) => {
+      rail.querySelectorAll('[aria-current]').forEach((n) => n.removeAttribute('aria-current'));
+      if (b) b.setAttribute('aria-current', 'page');
     };
 
     // Große Karte für die Home-Karussells: Icon, Titel, Meta – überall dieselbe.
@@ -2164,6 +2180,7 @@
 
     // Rail
     railItem('home', 'Start', 'sec-top');
+    railHome = rail.querySelector('.rail-item');
     for (const m of mods('rail')) railItem(m.icon, m.label, m.open, m.id);
     // Profil-Chip unten links in der Shell.
     const prof = data.profile || {};
@@ -2172,6 +2189,7 @@
       padding: '10px 12px', minHeight: '56px', border: '1px solid ' + C.stroke, background: C.btn,
       color: C.fg, borderRadius: '10px', font: 'inherit', fontSize: '16px', cursor: 'pointer', textAlign: 'left' });
     pBtn.setAttribute('aria-label', 'Profil: ' + pName);
+    pBtn.className = 'rail-item';
     const pAv = mk('span', { width: '38px', height: '38px', borderRadius: '50%', flex: 'none',
       display: 'grid', placeItems: 'center', overflow: 'hidden', background: ACCENT, color: '#000',
       fontWeight: '700', fontSize: '16px' });
@@ -2182,7 +2200,7 @@
       pAv.append(im);
     } else pAv.textContent = (pName.trim()[0] || '?').toUpperCase();
     pBtn.append(pAv, mk('span', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, pName));
-    pBtn.onclick = () => openProfile();
+    pBtn.onclick = () => { setRailCurrent(pBtn); openProfile(); };
     pBtn.onmouseenter = () => pBtn.style.background = C.hover;
     pBtn.onmouseleave = () => pBtn.style.background = C.btn;
     focusables.push(pBtn);
