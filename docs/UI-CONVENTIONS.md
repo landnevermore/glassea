@@ -14,6 +14,7 @@ Verhalten:
 - **Reduced Motion:** Einfüge-/Tausch-Animationen fallen unter `prefers-reduced-motion` weg.
 
 Regel: neue sortierbare UI übernimmt dieses Muster, statt eigenes DnD zu erfinden.
+Geplante Engine-Ablösung (Pointer Events, Spring, FLIP): `docs/DND.md`.
 
 ## Fokus
 
