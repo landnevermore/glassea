@@ -110,6 +110,17 @@ Der User Space ist eine eigenständige Shell, nicht nur ein Panel über dem Brow
   Ergebnis kommt als neuer Payload zurück.
 - Default: Windows-Benutzername, Avatar = Initial in Akzentfarbe.
 
+### Import
+
+- Einstellungen → **Import-Button** öffnet die Sub-View „Import“ (kein Sammelsurium an Zeilen im Hauptmenü).
+- In der View: **Quell-Browser** als große Karten (Firefox, Chrome, Edge, Brave, Opera, Vivaldi –
+  erkannt über `chromium_roots()` / Firefox-Profil, nicht erkannte sind ausgegraut).
+- **Was importieren:** Checkboxen für Lesezeichen, Verlauf, Passwörter.
+- „Importieren“ sendet `cc:import <browser-id> <flags>`; Rust wählt die passenden Importer und meldet
+  das Ergebnis per Toast + aktualisiertem Payload.
+- Firefox ist vollständig; Chromium-Passwörter existieren, Chromium-Lesezeichen/-Verlauf folgen.
+- Kein automatischer Import beim Start (Windows-Konformität).
+
 ## TV-First Skala (verbindlich)
 
 Der User Space ist ein TV-UI: große Karten, große Panels, große Buttons. Kein kompakter Desktop-Stil.
