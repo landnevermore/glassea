@@ -2302,7 +2302,8 @@ impl Browser {
         });
         let Some(dst) = self.spawn_window(elwt, pos, size) else { return };
         let dst_id = self.windows[dst].id;
-        if self.open_tab_in(dst, &url, is_start, internal).is_none() {
+        // spawn_window liefert 0-basiert, open_tab_in erwartet 1-basiert (0 = Hauptfenster).
+        if self.open_tab_in(dst + 1, &url, is_start, internal).is_none() {
             // Anlegen fehlgeschlagen: Fenster wieder schließen, Quell-Tab bleibt.
             self.close_window(dst);
             return;
