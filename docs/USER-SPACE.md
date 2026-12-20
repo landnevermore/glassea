@@ -92,7 +92,6 @@ Der User Space ist ein TV-UI: große Karten, große Panels, große Buttons. Kein
 - **Abstände:** 16–24px, Panels und Dialoge großzügig (min. 900px).
 - **Fokus:** 3–4px Ring + leichte Skalierung (1.02), ohne Layout-Shift; immer genau ein Fokus sichtbar.
 - **Dichte:** bewusst weniger – max. ~5–6 Karten pro Reihe, Listenzeilen 56px statt 32px.
-- **Hints:** Fußzeile mit Tastenlegende (OK / Zurück / Menü).
 - **Kein Compact-Fallback:** die TV-Skala ist der Standard, auch im Desktop-Fenster.
 
 ## Audit-Stand (20.12.2026)
