@@ -1,0 +1,90 @@
+# User Space – Gesamtkonzept
+
+Status: Grundbasis. Alles, was heute existiert, wird perfektioniert; neue Ideen werden nur
+vermerkt (Backlog), nicht gebaut. Ziel ist ein modularer Unterbau, damit neue Features später
+nur noch eingehängt werden müssen.
+
+## Architektur
+
+- **Shell:** Kopfleiste (Titel + Hinweis), Hauptbereich, Fußleiste – wie im Startseiten-Editor.
+- **Rail links:** Navigation aus der `MODULES`-Registry.
+- **Content:** alle Sektionen und Widgets der Übersicht.
+- **ViewPane:** Sub-Views öffnen sich darüber, statt neue Tabs zu öffnen; eine View ist
+  immer `openView(titel, build)` mit einheitlichem Zurück-Button.
+- **Fokus-Engine:** geometrische Pfeil-Navigation über `focusables` / `viewFocus`,
+  `setFocus()` als einziger Weg, Fokus zu setzen.
+- **IPC:** UI → Rust als String-Command `cc:<aktion> <arg>`; Rust → UI als ein JSON via
+  `profox.showUserSpace(data)`.
+
+## Modularitäts-Regeln
+
+1. **Eine View = ein Registry-Eintrag.** Neue Views nur über `MODULES` hinzufügen
+   (`{ id, label, icon, open, rail?, tile? }`), nie als Sonderfall im Shell-Code.
+2. **Eine Komponente = eine Implementierung.** `vRow`, `vBtn`, `vIconBtn`, `vInput`,
+   `tile`, `wLine`, `heading`, Empty-State. Keine dritte Variante desselben Rows.
+3. **Eine Command-Quelle.** Jede Aktion ist ein `cc:*`-Command, der genau in
+   `handle_chrome` behandelt wird – kein `evaluate_script`-Bypass, keine versteckten Kanäle.
+4. **Eine Datenquelle pro View.** Jede View liest nur die Felder, die sie braucht; fehlende
+   Felder ergänzt `show_user_space()` im Rust-Teil, nicht per DOM-Wildwuchs.
+5. **Ein Design-Vokabular.** Islands 10px, Controls 8px / 28–32px, `--layer`-Zustände,
+   Akzent nur aktiv, Montserrat, 12–13px Text.
+6. **Ein Fokus-Pfad.** Jedes interaktive Element ist `button`/`input`/`a`, in
+   `focusables` bzw. `viewFocus` registriert, mit `aria-label` wenn icon-only.
+7. **Module abschaltbar.** Jede View hängt an `moduleOn(id)`; wer eine View deaktiviert,
+   darf keine Reste im UI hinterlassen.
+
+## Bestehende Views (alle perfektionieren)
+
+| View | Aufgabe |
+|------|---------|
+| Übersicht | Tabs, Widgets, Sektionen, Schnellaktionen |
+| Tabs | Liste, aktivieren, schließen |
+| Verlauf | Einträge öffnen, löschen |
+| Downloads | aktive/fertige Downloads, Befehle |
+| Apps | installierte Web-Apps öffnen/entfernen |
+| Passwörter | PIN-Entsperrung, Karten, bearbeiten, kopieren, Breach-Check |
+| Extensions | Liste, Ordner öffnen |
+| Widgets | Startseiten-Widget-Belegung, KI-Adresse |
+| Module | Ein-/Ausblenden |
+| Einstellungen | Startseite, Vollbild, Torrent-Proxy |
+| Profil | Benutzer, Datenverzeichnis, Version, Update, Aussprache |
+| Entwickler | Toasts, Panels, lokale Daten, Info |
+| Lesezeichen | bereits reworked – unverändert lassen |
+
+## Datenprotokoll
+
+- Ein Payload pro Öffnen: `tabs, downloads, torrents, torrentProxy, users, bookmarks,
+  history, apps, accent, user, dataDir, version, extensions, allCreds, backup,
+  importBrowsers, view, barH, update`.
+- Ergänzen, wenn eine View es braucht (z. B. `layout`, `presets`, `header` aus `start.json`)
+  – immer rückwärtskompatibel optional.
+- Aktionen sind idempotente Commands; die UI re-rendert erst nach Antwort von Rust.
+
+## Qualitätskriterien
+
+- Keine klickbaren `div`s, jeder Icon-Button mit Label, Fokusring überall sichtbar.
+- Escape schließt Ebene für Ebene; Fokus kehrt nach dem Schließen zum Auslöser zurück.
+- Reduced Motion respektiert; keine `transition: all`.
+- Kein Rebuild aller Views bei einer Aktion, wenn nur eine View betroffen ist.
+- Kontrast ≥ 4,5:1 Text, ≥ 3:1 Controls (hell und dunkel).
+
+## Backlog (vermerkt, nicht jetzt)
+
+- **Workspaces / Session-Restore:** gespeicherte Tab-Sets öffnen.
+- **Shortcut-Editor:** Keybindings anpassen.
+- **Appearance-Editor:** Akzent, Dichte, Font, Radius – verlinkt mit den Startseiten-Header-Einstellungen.
+- **Sync & Profil-Export/Import:** Einstellungen, Layout und Passwörter (verschlüsselt) übertragen.
+- **Command-Palette erweitern:** jede Aktion der App durchsuchbar.
+- **Notification-Center:** Toasts nachlesbar machen.
+- **AI-Assistent-View:** KI-Adresse aus den Widgets als eigene View.
+- **Erweiterungs-Marketplace:** Extensions suchen/installieren.
+- **Update-Kanal:** stable/beta umschaltbar.
+- **Start-Layout-Presets-View:** Presets verwalten statt nur im Editor.
+
+## Wellen zur Perfektionierung
+
+1. Konsistenz-Pass aller Views (gleiche Komponenten, Design-Sprache) – läuft.
+2. UX-Audit-Befunde (Fokus, Tastatur, ARIA, Empty-States) abarbeiten.
+3. Rust-Datenprotokoll bereinigen (fehlende/überflüssige Felder, Commands decken sich mit der UI).
+4. Performance: nur betroffene View re-rendern, große Listen virtualisieren.
+5. Backlog-Features erst danach – einzeln, modular, mit Tests.
