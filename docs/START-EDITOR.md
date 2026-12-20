@@ -84,3 +84,15 @@ Die Leisten-Optik ist in `ui/chrome.html` definiert und wandert als gemeinsame K
 6. **Politur:** Performance (lange Listen), Kontrast, Fokus, Reduced Motion, leere Zustände.
 
 Reihenfolge: 1 vor 2, weil der Editor die Design-Komponenten direkt mitbenutzt.
+
+## Widget-Katalog (Brainstorm, priorisiert)
+
+Erste Ausbaustufe (Katalog + Konfiguration):
+- `note` Notizzettel · `links` eigene Link-Liste · `rss` Feed · `clock` Uhr/Datum · `weather` Wetter
+- `bookmarks` Lesezeichen · `downloads` aktiv/zuletzt · `news` Quellen · `popular` / `searches` (bestehend)
+
+Danach: Kalender, To-do, Timer/Pomodoro, Rechner, QR-Code, Passwort-Generator, System (CPU/RAM),
+Update-Status, Tabs, Verlauf, Apps, Zwischenablage, Wallpaper, Musik-Player.
+
+UI dazu: Palette mit Suche/Kategorien, Konfigurationsdialog pro Widget, Größen 1×1 / 2×1 / 2×2 / 4×2,
+Layout-Presets (Minimal / Arbeit / Voll), Zurücksetzen, Undo/Redo und Live-Vorschau im Skeleton.
