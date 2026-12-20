@@ -1343,6 +1343,11 @@
       if (node.dataset.owned) { node.remove(); layoutNodes.delete(id); }
       else node.style.display = 'none';
     }
+    // Entfernte Widgets/Sektionen bleiben im DOM: beim Start explizit ausblenden,
+    // sonst wären sie wieder sichtbar, obwohl sie nicht im Layout stehen.
+    for (const n of document.querySelectorAll('.hero, [data-widget], .newscar, .marks')) {
+      if (!claimed.has(n)) n.style.display = 'none';
+    }
   }
 
   /* ---- Editor: WYSIWYG-Overlay mit Grid, Drag, Resize, Palette, Undo ---- */
