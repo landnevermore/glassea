@@ -45,14 +45,19 @@ function stdDnd(el, opt) {
     opt.set(order); opt.commit?.(); opt.apply(); keys.focus();
     return true;
   };
+  // Pfeiltasten: auf dem Griff direkt, sonst mit Alt (der Fokus-Engine gehört die reine Pfeiltaste).
+  const plainArrows = !!opt.handle && keys === opt.handle;
   keys.addEventListener('keydown', (ev) => {
-    if (!ev.altKey) return;
     if (ev.target.matches && ev.target.matches('input, textarea, select')) return;
+    if (!ev.altKey && !plainArrows) return;
     const back = opt.axis === 'y' ? ev.key === 'ArrowUp' : ev.key === 'ArrowLeft';
     const fwd = opt.axis === 'y' ? ev.key === 'ArrowDown' : ev.key === 'ArrowRight';
     if (!back && !fwd) return;
     ev.preventDefault(); ev.stopPropagation();
-    move(fwd ? 1 : -1);
+    if (move(fwd ? 1 : -1)) {
+      el.classList.add('droptarget');
+      setTimeout(() => el.classList.remove('droptarget'), 240);
+    }
   });
 
   const onEsc = (e) => {
