@@ -5,6 +5,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-20
+
+### Added
+- Start page editor: WYSIWYG overlay on a 12-column grid with symmetric resize, palette, per-widget configuration, undo/redo and the layout gallery; the layout persists in `profox-data/start.json`.
+- Widget registry and layout model with a one-time migration from the old section/widget/tile order.
+- Montserrat (Regular, Medium, SemiBold) bundled as the global browser font.
+
+### Changed
+- Drag & drop is now pointer-based with a spring-following ghost, FLIP reordering, Escape cancel, edge auto-scroll and reduced-motion support; the tab strip uses the same shared engine.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
@@ -38,6 +48,7 @@ First tagged release of Glassea.
 - PWA support and BitTorrent downloads (librqbit).
 - Shared toast notification system (`ui/toast.js`) and unified design tokens (`ui/theme.css`).
 
-[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.2.0...main
+[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.3.0...main
+[0.3.0]: https://github.com/landnevermore/glassea/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/landnevermore/glassea/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/landnevermore/glassea/releases/tag/v0.1.0
