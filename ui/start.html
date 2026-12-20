@@ -71,6 +71,19 @@
   .widget .lbl b { color: var(--muted); font-weight: 600; letter-spacing: 1px; }
   .widget.small { justify-content: flex-start; }
 
+  /* Standardgrößen: Inhalt wird priorisiert statt gequetscht (xs/s/m/l/xl).
+     Kleine Größen lassen Nebeninfos weg, große nutzen den Platz aus. */
+  .widget[data-sz="xs"] { padding: 10px 12px; }
+  .widget[data-sz="xs"] .lbl, .widget[data-sz="xs"] .wxfoot { display: none; }
+  .widget[data-sz="xs"] .wxtemp { font-size: 26px; }
+  .widget[data-sz="xs"] .wxicon { font-size: 22px; }
+  .widget[data-sz="xs"] .qlist .qrow:nth-child(n+2),
+  .widget[data-sz="s"] .qlist .qrow:nth-child(n+3),
+  .widget[data-sz="m"] .qlist .qrow:nth-child(n+5),
+  .widget[data-sz="s"] .chips .chip:nth-child(n+3) { display: none; }
+  .widget[data-sz="xl"] .wxtemp { font-size: clamp(48px, 6vw, 84px); }
+  .widget[data-sz="xl"] .qlist .qrow { padding: 6px 8px; }
+
   /* Wetter: ganze Karte ist der Einstellungs-Knopf */
   .wx { cursor: pointer; }
   .wxrow { display: flex; align-items: center; gap: 14px; margin: 4px 0 2px; }
@@ -106,21 +119,9 @@
   .dropline.h { top: auto; bottom: auto; left: 10px; right: 10px; width: auto; height: 2px; }
   .droptarget { outline: 2px solid var(--accent); }
   [data-section] { position: relative; }
-  .secgrip { position: absolute; top: 8px; right: 8px; z-index: 5; cursor: grab; color: var(--faint);
-    background: var(--surface); border: 1px solid var(--stroke); border-radius: 8px; padding: 2px 8px;
-    font: inherit; font-size: 14px; line-height: 1.2; opacity: 0; transition: opacity var(--dur) var(--ease); }
-  [data-section]:hover > .secgrip, .widget:hover > .secgrip, .secgrip:focus-visible { opacity: 1; }
-  [data-section] > .secgrip { top: 6px; right: -18px; width: 18px; padding: 4px 0; }
-  .widget > .secgrip { top: 6px; right: 6px; z-index: 2; }
   .wxopen { position: absolute; inset: 0; z-index: 1; background: none; border: 0; border-radius: inherit; cursor: pointer; }
   .wxopen:focus-visible { outline: 4px solid var(--accent); outline-offset: 4px; }
   .sr { position: absolute; left: -9999px; }
-  .minimenu { position: fixed; z-index: 50; display: flex; flex-direction: column; min-width: 160px;
-    padding: 6px; border-radius: 12px; background: var(--bg); border: 1px solid var(--stroke);
-    box-shadow: 0 12px 32px rgba(0, 0, 0, .35); }
-  .minimenu button { text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none;
-    color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
-  .minimenu button:hover { background: var(--hover); }
 
   /* Nachrichten-Karussell: breite Karten, horizontal scrollbar, umlaufend */
   .newscar { flex: none; display: flex; flex-direction: column; min-height: 0; }
@@ -538,56 +539,6 @@
   /* Standard-DnD für alle sortierbaren Flächen (docs/UI-CONVENTIONS.md):
      Linie an den Rändern = einsetzen, Outline in der Mitte = tauschen.
      opt = { type, id, get, set, apply, axis: 'x'|'y', handle?, keys? } */
-  /* Griff ⠿ an einer Fläche: ziehen zum Sortieren, Rechtsklick für Optionen. */
-  function gripFor(el, name, key, idOf, axis, get, set, apply) {
-    const grip = document.createElement('button');
-    grip.type = 'button'; grip.className = 'secgrip'; grip.textContent = '⠿'; grip.dataset.f = '';
-    grip.setAttribute('aria-label', 'Verschieben oder Optionen: ' + name);
-    grip.addEventListener('click', (ev) => ev.stopPropagation());
-    el.append(grip);
-    const move = stdDnd(el, { type: key.slice(0, -1), id: idOf, get, set, apply, axis, handle: grip, keys: grip, commit: saveCfg });
-    const up = axis === 'y' ? 'Nach oben' : 'Nach links';
-    const down = axis === 'y' ? 'Nach unten' : 'Nach rechts';
-    grip.addEventListener('contextmenu', (ev) => {
-      ev.preventDefault(); ev.stopPropagation();
-      const r = grip.getBoundingClientRect();
-      miniMenu(ev.clientX || r.left, ev.clientY || r.bottom, [
-        { label: up, run: () => move(-1) },
-        { label: down, run: () => move(1) },
-        { label: 'Entfernen', run: () => { hideItem(key, idOf()); apply(); } },
-      ]);
-    });
-    return grip;
-  }
-  function miniMenu(x, y, items) {
-    document.querySelector('.minimenu')?.remove();
-    const m = document.createElement('div');
-    m.className = 'minimenu';
-    for (const it of items) {
-      const b = document.createElement('button');
-      b.type = 'button'; b.dataset.f = ''; b.textContent = it.label;
-      b.addEventListener('click', () => { m.remove(); it.run(); });
-      m.append(b);
-    }
-    document.body.append(m);
-    m.style.left = x + 'px'; m.style.top = y + 'px';
-    const r = m.getBoundingClientRect();
-    if (r.right > innerWidth - 8) m.style.left = Math.max(8, innerWidth - r.width - 8) + 'px';
-    if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - r.height - 8) + 'px';
-    const opener = document.activeElement;
-    const close = (e) => {
-      if (e.type === 'keydown' && e.key !== 'Escape') return;
-      if (e.type === 'mousedown' && m.contains(e.target)) return;
-      if (e.type === 'keydown') { e.preventDefault(); e.stopImmediatePropagation(); }
-      m.remove();
-      document.removeEventListener('mousedown', close, true);
-      document.removeEventListener('keydown', close, true);
-      if (opener && document.contains(opener)) opener.focus();
-    };
-    document.addEventListener('mousedown', close, true);
-    document.addEventListener('keydown', close, true);
-    focusEl(m.querySelector('button'));
-  }
   function hideItem(key, id) {
     const k = key + ':' + id;
     if (!CFG.hidden.includes(k)) CFG.hidden.push(k);
@@ -1136,6 +1087,10 @@
 
   /* ---- Startseiten-Layout: Registry, Migration, 12-Spalten-Grid (docs/START-EDITOR.md) ---- */
   const GRID = { cols: 12, row: 88, gap: 16 };
+  /* Standard-Größen (Apple-artig): bewusst beschränkte Ladder, immer gerade Breite.
+     Zeilen werden beim Übernehmen zentriert, damit Symmetrie garantiert bleibt. */
+  const SIZE_STEPS = [[2, 1], [2, 2], [4, 1], [4, 2], [4, 4], [6, 2], [6, 4], [12, 1], [12, 2], [12, 4]];
+  const sizeClass = (c) => (c.w <= 2 ? 'xs' : c.w <= 4 ? (c.h <= 1 ? 'xs' : 's') : c.w <= 6 ? 'm' : c.w <= 8 ? 'l' : 'xl');
   const LAYOUT_VERSION = 1;
   const layoutNodes = new Map();
   let layoutSeq = 0;
@@ -1213,15 +1168,15 @@
   }
 
   const WIDGETS = {
-    weather: { label: 'Wetter', defaultSize: { w: 4, h: 2 }, configFields: () => [], render: () => $('wxCard') },
-    popular: { label: 'Meistbesucht', defaultSize: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('[data-widget="popular"]') },
-    searches: { label: 'Zuletzt gesucht', defaultSize: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('[data-widget="searches"]') },
-    news: { label: 'Nachrichten', defaultSize: { w: 12, h: 3 }, configFields: () => [], render: () => document.querySelector('.newscar') },
-    bookmarks: { label: 'Lesezeichen', defaultSize: { w: 12, h: 3 }, configFields: () => [], render: () => document.querySelector('.marks') },
-    clock: { label: 'Uhr', defaultSize: { w: 4, h: 1 }, configFields: () => [], custom: true, render: renderClock },
-    note: { label: 'Notiz', defaultSize: { w: 4, h: 2 }, configFields: () => ['text'], custom: true, render: renderNote },
-    links: { label: 'Links', defaultSize: { w: 4, h: 2 }, configFields: () => ['links'], custom: true, render: renderLinks },
-    rss: { label: 'RSS', defaultSize: { w: 6, h: 2 }, configFields: () => ['url'], custom: true, render: renderRss },
+    weather: { label: 'Wetter', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => $('wxCard') },
+    popular: { label: 'Meistbesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => document.querySelector('[data-widget="popular"]') },
+    searches: { label: 'Zuletzt gesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => document.querySelector('[data-widget="searches"]') },
+    news: { label: 'Nachrichten', defaultSize: { w: 12, h: 3 }, min: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('.newscar') },
+    bookmarks: { label: 'Lesezeichen', defaultSize: { w: 12, h: 3 }, min: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('.marks') },
+    clock: { label: 'Uhr', defaultSize: { w: 4, h: 1 }, min: { w: 2, h: 1 }, configFields: () => [], custom: true, render: renderClock },
+    note: { label: 'Notiz', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => ['text'], custom: true, render: renderNote },
+    links: { label: 'Links', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => ['links'], custom: true, render: renderLinks },
+    rss: { label: 'RSS', defaultSize: { w: 6, h: 2 }, min: { w: 4, h: 1 }, configFields: () => ['url'], custom: true, render: renderRss },
   };
   const PAGE_NODES = { hero: '.hero' };
   /* Layout-Vorlagen: symmetrische Raster, Zeilen zentriert. */
@@ -1268,9 +1223,10 @@
       while (seen.has(id)) id = type + '-' + (++layoutSeq);
       seen.add(id);
       const def = type === 'hero' ? { w: 12, h: 1 } : WIDGETS[type].defaultSize;
+      const min = type === 'hero' ? { w: 12, h: 1 } : (WIDGETS[type].min || { w: 2, h: 1 });
       const c = raw.cell || {};
-      const w = evenW(Number.isFinite(c.w) ? c.w : def.w);
-      const h = Math.max(1, Number.isFinite(c.h) ? Math.round(c.h) : def.h);
+      const w = Math.max(min.w, evenW(Number.isFinite(c.w) ? c.w : def.w));
+      const h = Math.max(min.h, Number.isFinite(c.h) ? Math.round(c.h) : def.h);
       out.push({ id, type,
         cell: { x: clampInt(c.x, 0, GRID.cols - w, 0), y: Math.max(0, Number.isFinite(c.y) ? Math.round(c.y) : 0), w, h },
         config: raw.config && typeof raw.config === 'object' ? raw.config : {} });
@@ -1381,6 +1337,7 @@
       node.style.minWidth = '0';
       node.style.minHeight = '0';
       node.dataset.layoutId = item.id;
+      node.dataset.sz = sizeClass(item.cell);
     }
     for (const [id, node] of [...layoutNodes]) {
       if (CFG.layout.some((i) => i.id === id)) continue;
@@ -1588,6 +1545,7 @@
       f.style.gridColumn = (item.cell.x + 1) + ' / span ' + item.cell.w;
       f.style.gridRow = (item.cell.y + 2) + ' / span ' + item.cell.h;
       f.querySelector('.ed-size').textContent = item.cell.w + '×' + item.cell.h;
+      f.dataset.sz = sizeClass(item.cell);
       f.querySelector('.ed-name').textContent = itemLabel(item);
       f.classList.toggle('unbalanced', !rowBalanced(item, st.layout));
     }
@@ -1813,7 +1771,7 @@
     titleIn.placeholder = 'Titel';
     titleIn.value = (draft.config && draft.config.title) || '';
     const sizeSel = mk('select', 'cfginput');
-    for (const [w, h] of [[2, 1], [2, 2], [4, 1], [4, 2], [6, 2], [12, 1], [12, 2], [12, 3]]) {
+    for (const [w, h] of SIZE_STEPS) {
       const o = mk('option', '', w + ' × ' + h);
       o.value = w + 'x' + h;
       sizeSel.append(o);
@@ -1897,15 +1855,7 @@
   centerRows(CFG.layout);
   resolveLayout(CFG.layout);
   applyWidgetOrder();
-  document.querySelectorAll('[data-widget]').forEach((el) => gripFor(el,
-    (el.querySelector('.lbl')?.textContent || el.dataset.widget).trim().split(/\s+/).slice(0, 2).join(' '),
-    'widgets', () => el.dataset.widget, 'x',
-    () => CFG.widgets, (v) => { CFG.widgets = v; }, applyWidgetOrder));
   applySectionOrder();
-  document.querySelectorAll('[data-section]').forEach((el) => gripFor(el,
-    el.getAttribute('aria-label') || el.dataset.section,
-    'sections', () => el.dataset.section, 'y',
-    () => CFG.sections, (v) => { CFG.sections = v; }, applySectionOrder));
   const tileSeen = {};
   document.querySelectorAll('.marks .tile').forEach((el) => {
     const h = el.getAttribute('href');
@@ -1913,9 +1863,6 @@
     el.dataset.key = h + '#' + tileSeen[h];
   });
   applyTileOrder();
-  document.querySelectorAll('.marks .tile').forEach((el) => stdDnd(el, { type: 'tile',
-    id: () => el.dataset.key, get: () => CFG.tiles, set: (v) => { CFG.tiles = v; },
-    apply: applyTileOrder, axis: 'x', commit: saveCfg }));
   applyLayout();
   fillQuick();
   fillSearches();

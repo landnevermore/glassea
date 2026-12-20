@@ -16,6 +16,9 @@ WYSIWYG-Editor (1:1-Kopie der Startseite) mit Grid, Resize, freier Anordnung und
 
 - 12-Spalten-Grid, Zeilenhöhe 88px, Gap 16px, Container zentriert (max-width 1500px).
 - Items rasten in ganze Zellen; Resize über Ecken/Handles in ganzen Zellen.
+- **Größen-Ladder (bewusst beschränkt):** 2×1, 2×2, 4×1, 4×2, 4×4, 6×2, 6×4, 12×1, 12×2, 12×4
+  – nur gerade Breiten, keine krummen Zwischengrößen. Weniger Optionen = weniger Möglichkeitsraum,
+  eine Zeile zu zerreißen.
 - **Symmetrie-Regeln (verbindlich):**
   1. Jede Zeile wird horizontal zentriert – links und rechts immer gleich viel Freiraum.
   2. Mittellinie sichtbar im Editor; eine Zeile gilt als balanciert, wenn die Breiten links und
@@ -86,7 +89,6 @@ Die Leisten-Optik ist in `ui/chrome.html` definiert und wandert als gemeinsame K
 Reihenfolge: 1 vor 2, weil der Editor die Design-Komponenten direkt mitbenutzt.
 
 ## Widget-Katalog (Brainstorm, priorisiert)
-
 Erste Ausbaustufe (Katalog + Konfiguration):
 - `note` Notizzettel · `links` eigene Link-Liste · `rss` Feed · `clock` Uhr/Datum · `weather` Wetter
 - `bookmarks` Lesezeichen · `downloads` aktiv/zuletzt · `news` Quellen · `popular` / `searches` (bestehend)
