@@ -32,6 +32,9 @@ const THEME_CSS: &str = include_str!("../ui/theme.css");
 // wry-Defaults ohne msSmartScreenProtection: SmartScreen bleibt aktiv.
 // Alle Webviews im selben Datenverzeichnis müssen dieselben Args nutzen.
 const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
+const HISTORY_MAX: usize = 500; // gespeicherte Verlaufseinträge (profox-data/history.json)
+const HISTORY_PUSH: usize = 100; // an die User Space gesendete Einträge
+const CRED_UNLOCK_SECS: u64 = 300; // PIN-Entsperrung gilt 5 Minuten
 
 // In jede Content-Seite injiziert: weiches Einblenden + Tastatur-Shortcuts -> IPC an die Shell.
 // window-Capture: läuft vor allen Seiten-Handlern (Seiten fangen z. B. Ctrl+K selbst ab).
@@ -411,6 +414,12 @@ enum UserEvent {
     CredBreach(usize, u32),
     /// Update-Prüfung: Ok((version, notes)) = heruntergeladen, Err("") = aktuell, Err(text) = Fehler.
     Update(Result<(String, String), String>),
+    /// PIN-Prüfung/-Einrichtung im Thread: Ok(true) = entsperrt, Ok(false) = falsche PIN, Err = Meldung.
+    Pin(Result<bool, String>),
+    /// Chromium-/CSV-Import im Thread (Datei-I/O, DPAPI, AES).
+    CredImport(Result<Vec<credentials::Login>, String>),
+    /// Sofort-Update im Thread: true = neue exe läuft, alte Instanz kann beenden.
+    UpdateInstalled(bool),
 }
 
 /// Passwort-Aktion, die erst nach der PIN-Eingabe laufen darf.
@@ -474,7 +483,11 @@ struct Browser {
     bm_path: PathBuf,
     pwa: pwa::Store,         // installierte Web-Apps (profox-data/pwa.json)
     bm_undo: Option<Vec<bookmarks::Entry>>,
-    history: Vec<(String, String)>,
+    history: Vec<(String, String)>, // eigener Verlauf + Firefox-Import, neueste zuerst
+    history_path: PathBuf,
+    extensions: Vec<String>,     // einmal beim Start gelesen (Änderungen brauchen Neustart)
+    import_browsers: Vec<(&'static str, PathBuf)>, // chromium_roots() einmal gecacht
+    pin_busy: bool,              // PIN-Prüfung läuft gerade im Thread
     accent: String,
     peek: bool,
     chrome_shown: bool,
@@ -726,6 +739,27 @@ fn url_encode(s: &str) -> String {
     o
 }
 
+/// Verlauf nur für echte Web-Seiten (keine Start-/Intern-Seiten mit about:blank).
+fn history_url_ok(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+/// Eintrag vorn einfügen, je URL einmal, auf HISTORY_MAX gekappt. true = Liste geändert.
+/// Ein Reload derselben Seite ändert nichts (kein Schreiben auf Platte).
+fn history_insert(history: &mut Vec<(String, String)>, title: &str, url: &str) -> bool {
+    if !history_url_ok(url) {
+        return false;
+    }
+    let title = if title.is_empty() { url } else { title };
+    if history.first().map(|(t, u)| t == title && u == url).unwrap_or(false) {
+        return false;
+    }
+    history.retain(|(_, u)| u != url);
+    history.insert(0, (title.to_string(), url.to_string()));
+    history.truncate(HISTORY_MAX);
+    true
+}
+
 fn flatten_bm(items: &[bookmarks::Entry], out: &mut Vec<(String, String, &'static str)>) {
     for e in items {
         match e {
@@ -755,6 +789,7 @@ fn build_tab(
     downloads: &Arc<Mutex<downloads::Downloads>>,
     start_html: &str,
     boot_js: &str,
+    extensions: bool,
 ) -> wry::Result<Tab> {
     let ipc_p = proxy.clone();
     let title_p = proxy.clone();
@@ -785,8 +820,9 @@ fn build_tab(
             let _ = nav_p.send_event(UserEvent::NavigateNewTab(url));
             NewWindowResponse::Deny
         })
-        .with_additional_browser_args(BROWSER_ARGS)
-        .with_browser_extensions_enabled(true);
+        .with_additional_browser_args(BROWSER_ARGS);
+    // Interne Seiten mit Passwörtern (Login-Manager) laufen ohne Extensions.
+    let builder = if extensions { builder.with_browser_extensions_enabled(true) } else { builder };
     let webview = builder.with_html(start_html).build_as_child(window)?;
     downloads::attach(&webview, Arc::clone(downloads), proxy.clone());
     attach_favicon(&webview, id, proxy.clone());
@@ -959,11 +995,16 @@ impl Browser {
     }
 
     fn new_tab_html(&mut self, html: String, is_start: bool) {
+        self.new_tab_html_ext(html, is_start, true);
+    }
+
+    /// Wie new_tab_html, aber ohne Extensions für interne Seiten mit sensiblen Daten.
+    fn new_tab_html_ext(&mut self, html: String, is_start: bool, extensions: bool) {
         let id = self.next_id;
         self.next_id += 1;
         let tab = {
             let Self { window, ctx, proxy, downloads, .. } = self;
-            build_tab(window, ctx, id, proxy, downloads, &html, "")
+            build_tab(window, ctx, id, proxy, downloads, &html, "", extensions)
                 .ok()
                 .map(|mut t| {
                     t.is_start = is_start;
@@ -1007,7 +1048,7 @@ impl Browser {
         let boot = format!("window.__glasseaBoot = {geom};");
         let built = {
             let Self { window, ctx, proxy, downloads, .. } = self;
-            build_tab(window, ctx, tab_id, proxy, downloads, "", &boot).ok()
+            build_tab(window, ctx, tab_id, proxy, downloads, "", &boot, true).ok()
         };
         let Some(mut tab) = built else { return };
         tab.app = Some(app.clone());
@@ -1176,6 +1217,31 @@ impl Browser {
         let _ = self.chrome.evaluate_script(&format!("profox.setStar({marked})"));
     }
 
+    /// Stern in der Leiste und Kontextmenü "Seite als Lesezeichen": aktuelle Seite umschalten.
+    fn toggle_bookmark(&mut self) {
+        let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
+        if tab.url.is_empty() || tab.url == "about:blank" {
+            return;
+        }
+        let (url, title) = (tab.url.clone(), tab.title.clone());
+        self.bm.toggle_url(title, url);
+        self.bm.save(&self.bm_path);
+        self.push_bookmarks();
+    }
+
+    /// Besuchte Seite in den Verlauf (vorn, je URL einmal) und auf Platte schreiben.
+    fn record_history(&mut self, url: &str, title: &str) {
+        if history_insert(&mut self.history, title, url) {
+            self.save_history();
+        }
+    }
+
+    fn save_history(&self) {
+        if let Ok(s) = serde_json::to_string(&self.history) {
+            let _ = std::fs::write(&self.history_path, s);
+        }
+    }
+
     fn end_peek(&mut self) {
         if !self.peek {
             return;
@@ -1195,6 +1261,7 @@ impl Browser {
         let Ok(id) = arg.parse::<u32>() else { return };
         let cmd = match cmd {
             "dlpause" => "pause",
+            // Noch ohne Button in der Downloads-View - bleibt für die UI bereit.
             "dlresume" => "resume",
             "dlcancel" => "cancel",
             "dlopen" => "open",
@@ -1216,7 +1283,6 @@ impl Browser {
             "torpause" => "pause",
             "torresume" => "resume",
             "torcancel" => "cancel",
-            "toropen" => "open",
             "torshow" => "show",
             _ => return,
         };
@@ -1367,7 +1433,8 @@ impl Browser {
             }
             "cc:credimport" => {
                 if let Ok(i) = arg.trim().parse::<usize>() {
-                    if let Some((_, root)) = credentials::chromium_roots().get(i) {
+                    // Gleiche gecachte Liste wie im Payload: der Index bleibt stabil.
+                    if let Some((_, root)) = self.import_browsers.get(i) {
                         let a = CredAction::Import(root.clone());
                         if self.cred_gate(a.clone()) {
                             self.run_cred_action(a);
@@ -1754,24 +1821,61 @@ impl Browser {
         let tabs: Vec<serde_json::Value> = self
             .tabs
             .iter()
-            .map(|t| serde_json::json!({"id": t.id, "title": t.title, "active": t.id == self.active}))
+            .map(|t| {
+                serde_json::json!({
+                    "id": t.id,
+                    "title": t.title,
+                    "url": t.url,
+                    "favicon": t.favicon,
+                    "gid": t.group,
+                    "active": t.id == self.active,
+                })
+            })
             .collect();
-        let users: Vec<String> = self.creds_for_active().iter().map(|c| c.user.clone()).collect();
+        let groups: Vec<serde_json::Value> = self
+            .groups
+            .iter()
+            .map(|g| serde_json::json!({"id": g.id, "name": g.name, "color": g.color, "collapsed": g.collapsed}))
+            .collect();
+        // Passwort-Metadaten (Origins, Benutzer) nur nach PIN-Entsperrung wie die Passwörter selbst.
+        let unlocked = self.creds_unlocked();
+        let users: Vec<String> = if unlocked {
+            self.creds_for_active().iter().map(|c| c.user.clone()).collect()
+        } else {
+            vec![]
+        };
+        let all_creds: Vec<serde_json::Value> = if unlocked {
+            self.creds
+                .iter()
+                .map(|c| serde_json::json!({"origin": c.origin, "user": c.user}))
+                .collect()
+        } else {
+            vec![]
+        };
         let downloads: serde_json::Value = serde_json::from_str(&self.downloads.lock().unwrap().json())
             .unwrap_or_else(|_| serde_json::json!([]));
         let torrents: serde_json::Value = serde_json::from_str(&self.torrents.json())
             .unwrap_or_else(|_| serde_json::json!([]));
-        let history: Vec<&(String, String)> = self.history.iter().take(12).collect();
+        let history: Vec<&(String, String)> = self.history.iter().take(HISTORY_PUSH).collect();
         let backup = self.cred_path.with_extension("dat.bak").exists();
-        let view = self.uspace_view.take().unwrap_or_default();
+        // View bleibt stehen: ein asynchroner Re-Render darf die offene Sub-View nicht schließen.
+        let view = self.uspace_view.clone().unwrap_or_default();
+        let (sha, date) = (
+            option_env!("GLASSEA_BUILD_SHA").unwrap_or(""),
+            option_env!("GLASSEA_BUILD_DATE").unwrap_or(""),
+        );
+        let channel = if cfg!(debug_assertions) { "dev" } else { "stable" };
+        let build = serde_json::json!({ "sha": sha, "date": date, "channel": channel });
         let data = serde_json::json!({
             "tabs": tabs,
+            "groups": groups,
             "downloads": downloads,
             "torrents": torrents,
             "torrentProxy": self.torrents.proxy(),
             "users": users,
             "bookmarks": &self.bm.items,
             "history": history,
+            "historyTotal": self.history.len(),
             "apps": &self.pwa.apps,
             "accent": self.accent,
             "user": std::env::var("USERNAME").unwrap_or_default(),
@@ -1784,19 +1888,22 @@ impl Browser {
                 "notes": self.update.notes,
                 "dev": cfg!(debug_assertions),
             },
-            "extensions": extensions_list(),
-            "allCreds": self
-                .creds
-                .iter()
-                .map(|c| serde_json::json!({"origin": c.origin, "user": c.user}))
-                .collect::<Vec<_>>(),
+            "extensions": &self.extensions,
+            "allCreds": all_creds,
+            // true = Passwort-Metadaten sind ausgeblendet, bis die PIN-Entsperrung gilt.
+            "credsLocked": !unlocked,
+            "pinSet": credentials::pin_is_set(&self.pin_path()),
             "backup": backup,
-            // Importierbare Browser: id = Index in chromium_roots() zur Klick-Zeit.
-            "importBrowsers": credentials::chromium_roots()
+            // Importierbare Browser: id = Index in der gecachten Liste (stabil zwischen Render und Klick).
+            "importBrowsers": self
+                .import_browsers
                 .iter()
                 .enumerate()
                 .map(|(i, (name, _))| serde_json::json!({ "id": i, "label": name }))
                 .collect::<Vec<_>>(),
+            "startCfg": &self.start_cfg,
+            "changelog": updater::CHANGELOG,
+            "build": build,
             "view": view,
             // Höhe der Leiste in CSS-px: das Panel beginnt darunter, die Leiste bleibt bedienbar.
             "barH": CHROME_H,
@@ -1810,6 +1917,8 @@ impl Browser {
     }
 
     fn close_user_space(&mut self) {
+        // Sub-View endet mit dem Panel (Schließen/Navigation); Re-Renders behalten sie dagegen bei.
+        self.uspace_view = None;
         if !self.uspace {
             return;
         }
@@ -1852,14 +1961,18 @@ impl Browser {
         ));
     }
 
+    /// Passwörter entsperrt? Pin-Gate für Aktionen und für den Payload.
+    fn creds_unlocked(&self) -> bool {
+        self.cred_unlock.map(|t| t.elapsed().as_secs() < CRED_UNLOCK_SECS).unwrap_or(false)
+    }
+
     /// PIN-Gate: true, wenn entsperrt; sonst PIN abfragen und die Aktion nach
     /// erfolgreicher Eingabe ausführen (cred_unlocked).
     fn cred_gate(&mut self, action: CredAction) -> bool {
-        const UNLOCK_SECS: u64 = 300;
-        if self.cred_unlock.map(|t| t.elapsed().as_secs() < UNLOCK_SECS).unwrap_or(false) {
+        if self.creds_unlocked() {
             return true;
         }
-        if self.cred_pending.is_some() {
+        if self.cred_pending.is_some() || self.pin_busy {
             return false; // nur eine Abfrage gleichzeitig
         }
         self.cred_pending = Some(action);
@@ -1906,8 +2019,9 @@ impl Browser {
                 self.show_user_space();
             }
             CredAction::Page => {
+                // Passwort-Seite als interne Webview ohne Extensions.
                 let html = self.creds_page_html();
-                self.new_tab_html(html, false);
+                self.new_tab_html_ext(html, false, false);
             }
             CredAction::Fill(i) => self.fill_cred(i),
             CredAction::Reveal(i) => self.cred_reveal(i),
@@ -1918,12 +2032,17 @@ impl Browser {
                 }
             }
             CredAction::Import(root) => {
-                let r = credentials::import_chromium(&root);
-                self.cred_import_done(r);
+                // Datei-I/O + DPAPI + AES im Thread; das Ergebnis kommt als UserEvent zurück.
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let _ = proxy.send_event(UserEvent::CredImport(credentials::import_chromium(&root)));
+                });
             }
             CredAction::Csv(text) => {
-                let r = credentials::import_csv(&text);
-                self.cred_import_done(r);
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    let _ = proxy.send_event(UserEvent::CredImport(credentials::import_csv(&text)));
+                });
             }
         }
     }
@@ -1984,8 +2103,11 @@ impl Browser {
 
     fn cred_after_change(&mut self) {
         credentials::save_store(&self.cred_path, &self.creds);
-        self.uspace_view = Some("credentials".into());
-        self.show_user_space();
+        // Import läuft im Thread: Panel nicht aufreißen, wenn der Nutzer es schon geschlossen hat.
+        if self.uspace {
+            self.uspace_view = Some("credentials".into());
+            self.show_user_space();
+        }
     }
 
     fn cred_import_done(&mut self, r: Result<Vec<credentials::Login>, String>) {
@@ -2190,10 +2312,12 @@ impl Browser {
             "maxtoggle" => self.window.set_maximized(!self.window.is_maximized()),
             "closewin" => *cf = ControlFlow::Exit,
             "updateinstall" => {
-                // Neustart: neue exe starten, alte Instanz beenden.
-                if updater::apply_now(&data_dir()).is_ok() {
-                    *cf = ControlFlow::Exit;
-                }
+                // Kopieren + Neustart im Thread (Platten-I/O); Beenden erst nach dem Ergebnis.
+                let proxy = self.proxy.clone();
+                let dir = data_dir();
+                std::thread::spawn(move || {
+                    let _ = proxy.send_event(UserEvent::UpdateInstalled(updater::apply_now(&dir).is_ok()));
+                });
             }
             "nav" => {
                 self.close_suggest();
@@ -2264,6 +2388,8 @@ impl Browser {
                 let id = self.active;
                 self.close_tab(id, cf);
             }
+            // Stern in der Leiste: gleiches Verhalten wie im Kontextmenü der Seite.
+            "bookmarktoggle" => self.toggle_bookmark(),
             "tabmove" => {
                 let mut it = arg.split_whitespace();
                 if let (Some(a), Some(i)) = (it.next(), it.next()) {
@@ -2311,6 +2437,7 @@ impl Browser {
                     }
                 }
             }
+            // Noch ohne Sender in der UI - bleibt für ein "Gruppe verlassen" bereit.
             "tabungroup" => {
                 if let Ok(a) = arg.parse::<u64>() {
                     if let Some(t) = self.tabs.iter_mut().find(|t| t.id == a) {
@@ -2346,19 +2473,24 @@ impl Browser {
                 }
             }
             "credpanel" => self.show_creds(),
-            "pinset" => {
+            // PIN-Prüfung/-Einrichtung im Thread: PBKDF2 (100k) + DPAPI + Datei-I/O
+            // blockieren sonst den Event-Loop. pin_busy verhindert parallele Versuche.
+            "pinset" if !self.pin_busy => {
                 // Erst-Einrichtung: PIN aus der Leisten-Webview (dort doppelt bestätigt).
-                match credentials::pin_set(&self.pin_path(), arg.trim()) {
-                    Ok(()) => self.cred_unlocked(),
-                    Err(e) => self.cred_notice(&e),
-                }
+                self.pin_busy = true;
+                let (pin, path, proxy) = (arg.trim().to_string(), self.pin_path(), self.proxy.clone());
+                std::thread::spawn(move || {
+                    let r = credentials::pin_set(&path, &pin).map(|_| true);
+                    let _ = proxy.send_event(UserEvent::Pin(r));
+                });
             }
-            "pincheck" => {
-                if credentials::pin_check(&self.pin_path(), arg.trim()) {
-                    self.cred_unlocked();
-                } else {
-                    let _ = self.chrome.evaluate_script("profox.pinError();");
-                }
+            "pincheck" if !self.pin_busy => {
+                self.pin_busy = true;
+                let (pin, path, proxy) = (arg.trim().to_string(), self.pin_path(), self.proxy.clone());
+                std::thread::spawn(move || {
+                    let ok = credentials::pin_check(&path, &pin);
+                    let _ = proxy.send_event(UserEvent::Pin(Ok(ok)));
+                });
             }
             "pincancel" => {
                 self.cred_pending = None;
@@ -2442,16 +2574,7 @@ impl Browser {
                 self.show_user_space();
             }
             "uspacepeekend" => self.end_peek(),
-            "bookmarktoggle" => {
-                let Some(tab) = self.tabs.iter().find(|t| t.id == self.active) else { return };
-                if tab.url.is_empty() || tab.url == "about:blank" {
-                    return;
-                }
-                let (url, title) = (tab.url.clone(), tab.title.clone());
-                self.bm.toggle_url(title, url);
-                self.bm.save(&self.bm_path);
-                self.push_bookmarks();
-            }
+            "bookmarktoggle" => self.toggle_bookmark(),
             "fullscreen" => self.toggle_fullscreen(),
             "topmouse" => {
                 if self.window.fullscreen().is_some() && !self.chrome_shown {
@@ -2655,7 +2778,15 @@ fn main() -> wry::Result<()> {
     let cred_path = dir.join("credentials.dat");
     let pwa = pwa::Store::load(&dir.join("pwa.json"));
     let bm = bookmarks::Store::load(&bm_path).unwrap_or_default();
-    let mut first = build_tab(&window, &mut ctx, 1, &proxy, &downloads, &start_html, "")?;
+    // Eigener Verlauf (wird beim Browsen ergänzt) + einmal gecachte Listen für den Payload.
+    let history_path = dir.join("history.json");
+    let history: Vec<(String, String)> = std::fs::read_to_string(&history_path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let extensions = extensions_list();
+    let import_browsers = credentials::chromium_roots();
+    let mut first = build_tab(&window, &mut ctx, 1, &proxy, &downloads, &start_html, "", true)?;
     // Erster Tab zeigt die Startseite: is_start setzen (Reload/Home) und durchsichtige Webview über Mica.
     first.is_start = true;
     let _ = first.webview.set_background_color((0, 0, 0, 0));
@@ -2685,7 +2816,11 @@ fn main() -> wry::Result<()> {
         bm_path: bm_path.clone(),
         pwa,
         bm_undo: None,
-        history: vec![],
+        history,
+        history_path,
+        extensions,
+        import_browsers,
+        pin_busy: false,
         accent,
         peek: false,
         chrome_shown: true,
@@ -2790,6 +2925,7 @@ fn main() -> wry::Result<()> {
                 UserEvent::Loaded(id, u) => {
                     let active = browser.active;
                     let mut app_reload = false;
+                    let mut visited = None;
                     if let Some(tab) = browser.tabs.iter_mut().find(|x| x.id == id) {
                         // Echte Navigation: Start-/Intern-Seiten-Zustand nicht mehr anwenden,
                         // sonst zeigt Reload wieder die Startseite.
@@ -2805,6 +2941,11 @@ fn main() -> wry::Result<()> {
                         }
                         tab.url = u;
                         app_reload = tab.app.is_some() && tab.id == active;
+                        visited = Some((tab.url.clone(), tab.title.clone()));
+                    }
+                    // Eigene Besuche in den Verlauf (Firefox-Import ist nur die Grundlage).
+                    if let Some((url, title)) = visited {
+                        browser.record_history(&url, &title);
                     }
                     // Nach einem installierten Update einmalig zeigen, was neu ist.
                     if let Some(notes) = browser.pending_notes.take() {
@@ -2860,7 +3001,14 @@ fn main() -> wry::Result<()> {
                         browser.toast("info", "Import", &note);
                     }
                     if let Some(d) = &ff {
-                        browser.history = d.history.clone();
+                        // Firefox-Verlauf hinter die eigenen Besuche einsortieren (je URL einmal).
+                        for (title, url) in &d.history {
+                            if history_url_ok(url) && !browser.history.iter().any(|(_, u)| u == url) {
+                                browser.history.push((title.clone(), url.clone()));
+                            }
+                        }
+                        browser.history.truncate(HISTORY_MAX);
+                        browser.save_history();
                     }
                     browser.ff = ff;
                     browser.ff_note = note;
@@ -2879,6 +3027,25 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Update(res) => browser.update_result(res),
+                UserEvent::Pin(res) => {
+                    browser.pin_busy = false;
+                    match res {
+                        Ok(true) => browser.cred_unlocked(),
+                        Ok(false) => {
+                            let _ = browser.chrome.evaluate_script("profox.pinError();");
+                        }
+                        Err(e) => browser.cred_notice(&e),
+                    }
+                }
+                UserEvent::CredImport(r) => browser.cred_import_done(r),
+                UserEvent::UpdateInstalled(ok) => {
+                    if ok {
+                        // Neue exe läuft bereits -> alte Instanz beenden.
+                        *cf = ControlFlow::Exit;
+                    } else {
+                        browser.toast("error", "Update", "Installation fehlgeschlagen");
+                    }
+                }
             },
             Event::LoopDestroyed => updater::apply_at_exit(&data_dir()),
             _ => {}
@@ -2900,6 +3067,22 @@ mod tests {
         assert_ne!(origin_of("http://bank.de"), origin_of("https://bank.de"));
         assert_eq!(origin_of("about:blank"), "");
         assert_eq!(origin_of("data:text/html,x"), "");
+    }
+
+    #[test]
+    fn history_insert_dedupes_and_caps() {
+        let mut h = Vec::new();
+        assert!(super::history_insert(&mut h, "A", "https://a.de/"));
+        assert!(super::history_insert(&mut h, "B", "https://b.de/"));
+        assert!(!super::history_insert(&mut h, "B", "https://b.de/"), "Reload ändert nichts");
+        assert!(super::history_insert(&mut h, "A2", "https://a.de/"), "vorhandene URL nach vorn");
+        assert_eq!(h[0], ("A2".to_string(), "https://a.de/".to_string()));
+        assert_eq!(h.len(), 2);
+        assert!(!super::history_insert(&mut h, "Start", ""), "interne Seite nicht im Verlauf");
+        for i in 0..super::HISTORY_MAX + 10 {
+            super::history_insert(&mut h, "x", &format!("https://x.de/{i}"));
+        }
+        assert_eq!(h.len(), super::HISTORY_MAX);
     }
 
     #[test]

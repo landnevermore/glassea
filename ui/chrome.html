@@ -21,8 +21,10 @@
   html, body { margin: 0; height: 100%; overflow: hidden; background: transparent;
     color: var(--text); font: 12px/1.2 "Montserrat", "Segoe UI", system-ui, sans-serif;
     user-select: none; transition: background-color .25s ease, color .25s ease; }
-  /* Text in Panels/Dialogen bleibt markier- und kopierbar. */
-  #__profox_cc, #__profox_cc *, #__profox_pin, #__profox_pin *, #__profox_creds, #__profox_creds * { user-select: text; }
+  /* Text in Panels/Dialogen bleibt markier- und kopierbar, Flächen nicht. */
+  #__profox_cc, #__profox_cc *, #__profox_pin, #__profox_pin *, #__profox_creds, #__profox_creds * { user-select: none; }
+  #__profox_cc input, #__profox_cc textarea, #__profox_cc .viewpane, #__profox_cc .viewpane *,
+  #__profox_pin, #__profox_pin *, #__profox_creds, #__profox_creds * { user-select: text; }
   #__profox_cc button, #__profox_pin button, #__profox_creds button { user-select: none; }
   /* Ausgebreitete Leiste (User Space/Shelf): Hintergrund durchsichtig, sonst wird alles verdeckt. */
   :root.uopen { background: transparent !important; }
@@ -157,10 +159,8 @@
   ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .16); border-radius: 6px;
     border: 2px solid transparent; background-clip: content-box; }
   ::-webkit-scrollbar-thumb:hover { background-color: rgba(255, 255, 255, .28); }
-  @media (prefers-color-scheme: light) {
-    ::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, .2); }
-    ::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, .34); }
-  }
+  :root.light ::-webkit-scrollbar-thumb { background-color: rgba(0, 0, 0, .2); }
+  :root.light ::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, .34); }
 
   /* TV-Fokus im User Space */
   .foc { outline: 2px solid var(--accent) !important; outline-offset: -2px !important;
@@ -253,6 +253,9 @@
   let bmFlash = 0; // nach Move/Umbenennen kurz hervorheben
   let credPasses = {}, credNodes = {}, credBreach = {}; // nur in der Leiste
   let lastData = null, pendingView = null; // Panel-Rebuild ohne Shell-Roundtrip
+  let updateDismissed = false; // "Später" beim Update-Hinweis gilt bis zum Neustart
+  const viewScroll = {}; // Scrollposition pro View, überlebt Rust-Rebuilds
+  let lastFocusKey = '', lastViewTitle = ''; // Fokus-Restore nach einem Rebuild
   // Module lassen sich einzeln deaktivieren – Zustand pro Leisten-Profil gespeichert.
   const MOD_KEY = 'profox.modules';
   const modulesState = () => {
@@ -268,6 +271,53 @@
   if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.classList.add('light');
   const $ = (s) => document.querySelector(s);
   const send = (m) => window.ipc && window.ipc.postMessage(m);
+
+  // Eine Suchmaschine für Leiste und User Space (nicht zweimal hartkodiert).
+  const SEARCH_URL = 'https://www.google.com/search?q=';
+  // Eine Palette für alle Leisten-Panels. Maßgeblich ist die .light-Klasse der Leiste,
+  // nicht das OS-Schema: die Leiste kann hell über einer dunklen Seite liegen.
+  const barLight = () => document.documentElement.classList.contains('light');
+  const panelTheme = () => barLight()
+    ? { bg: 'rgba(249,249,249,.99)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.08)',
+        sub: 'rgba(0,0,0,.62)', hover: 'rgba(0,0,0,.055)', btn: 'rgba(0,0,0,.045)',
+        danger: '#b42318', ok: '#1a7f37' }
+    : { bg: 'rgba(28,28,30,.99)', fg: '#fff', stroke: 'rgba(255,255,255,.08)',
+        sub: 'rgba(255,255,255,.62)', hover: 'rgba(255,255,255,.08)', btn: 'rgba(255,255,255,.05)',
+        danger: '#ff8787', ok: '#69db7c' };
+  const parseHex = (c) => {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec((c || '').trim());
+    if (!m) return null;
+    let v = m[1];
+    if (v.length === 3) v = v.split('').map((x) => x + x).join('');
+    return [0, 2, 4].map((i) => parseInt(v.slice(i, i + 2), 16));
+  };
+  const toHex = (rgb) => '#' + rgb.map((n) => Math.max(0, Math.min(255, Math.round(n)))
+    .toString(16).padStart(2, '0')).join('');
+  const relLum = (rgb) => {
+    const s = rgb.map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+    return .2126 * s[0] + .7152 * s[1] + .0722 * s[2];
+  };
+  const contrast = (a, b) => {
+    const x = relLum(a), y = relLum(b);
+    return (Math.max(x, y) + .05) / (Math.min(x, y) + .05);
+  };
+  const mixRgb = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+  // Akzent so weit abdunkeln/aufhellen, bis er auf der Panel-Fläche >= 3:1 erreicht.
+  const readableAccent = (accent) => {
+    const a = parseHex(accent);
+    if (!a) return accent;
+    const bg = barLight() ? [249, 249, 249] : [28, 28, 30];
+    let out = a;
+    for (let t = .1; t <= .71 && contrast(out, bg) < 3; t += .1) {
+      out = mixRgb(a, barLight() ? [0, 0, 0] : [255, 255, 255], t);
+    }
+    return toHex(out);
+  };
+  // Textfarbe auf einer Akzentfläche (schwarz oder weiß, je nach Kontrast).
+  const onAccent = (accent) => {
+    const a = parseHex(accent) || [96, 205, 255];
+    return contrast(a, [255, 255, 255]) >= contrast(a, [0, 0, 0]) ? '#fff' : '#000';
+  };
 
   function hue(s) {
     let h = 0;
@@ -401,12 +451,11 @@
     ev.preventDefault();
     document.documentElement.classList.add('uopen');
     send('barmenu'); // Leiste expandiert, damit das Menü nicht abgeschnitten wird
-    const dark = !matchMedia('(prefers-color-scheme: light)').matches;
+    const T = panelTheme();
     const box = document.createElement('div');
     Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '260px', padding: '8px',
-      borderRadius: '10px', background: dark ? 'rgba(30,30,32,.97)' : 'rgba(250,250,250,.98)',
-      color: dark ? '#fff' : 'rgba(0,0,0,.9)',
-      border: '1px solid ' + (dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.08)'),
+      borderRadius: '10px', background: T.bg, color: T.fg,
+      border: '1px solid ' + T.stroke,
       boxShadow: '0 12px 32px rgba(0,0,0,.45)',
       font: '14px "Montserrat","Segoe UI",system-ui,sans-serif' });
     const NAV = '#6cc4ff', EDIT = '#b197fc', COPY = 'rgba(160,160,160,.95)', MARK = '#ffd43b',
@@ -594,10 +643,10 @@
     lastData = data;
     removeUspace();
     document.documentElement.classList.add('uopen');
-    const C = matchMedia('(prefers-color-scheme: light)').matches
-      ? { bg: 'rgba(249,249,249,.99)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.0373)', btn: 'rgba(0,0,0,.06)' }
-      : { bg: 'rgba(28,28,30,.99)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.07)', btn: 'rgba(255,255,255,.05)' };
-    const ACCENT = data.accent || '#60cdff';
+    const C = panelTheme();
+    const ACCENT = readableAccent(data.accent ||
+      getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff');
+    const ON_ACCENT = onAccent(ACCENT);
     const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const EASE = 'cubic-bezier(.2,0,0,1)';
     const post = (m) => send(m);
@@ -619,13 +668,14 @@
     back.setAttribute('aria-label', 'User Space');
     back.onclick = (e) => { if (e.target === back) closeUspace(); };
 
-    const card = mk('div', { width: 'min(1300px, 96vw)', height: 'min(840px, calc(100vh - 120px))',
+    const card = mk('div', { width: 'min(1300px, 96vw)',
+      height: 'min(840px, calc(100vh - ' + ((data.barH || 76) + 44) + 'px))',
       display: 'flex', flexDirection: 'column', borderRadius: '16px', position: 'relative',
       background: C.bg, color: C.fg, border: '1px solid ' + C.stroke,
       boxShadow: '0 32px 80px rgba(0,0,0,.55)', overflow: 'hidden',
       transform: REDUCE ? 'none' : 'scale(.96)', transition: REDUCE ? 'none' : 'transform .18s ' + EASE });
     card.addEventListener('mousemove', (e) => {
-      if (REDUCE) return;
+      if (REDUCE || viewOpen || matchMedia('(pointer: coarse)').matches) return;
       const r = card.getBoundingClientRect();
       const px = (e.clientX - r.left) / r.width - 0.5;
       const py = (e.clientY - r.top) / r.height - 0.5;
@@ -638,7 +688,15 @@
     const content = mk('div', { flex: '1', minWidth: '0', overflowY: 'auto', padding: '4px 10px 16px' });
 
     const focusables = [], viewFocus = [];
-    let fi = -1, viewOpen = false;
+    const bgLayers = []; // Leiste, Rail, Content, Footer hinter einem offenen View
+    const viewStack = []; // Sub-View-Historie (Import aus Passwörtern -> zurück zu Passwörtern)
+    let fi = -1, viewOpen = false, viewTrigger = null;
+    const setBackgroundInert = (on) => {
+      for (const el of bgLayers) {
+        if (on) { el.inert = true; el.setAttribute('aria-hidden', 'true'); }
+        else { el.inert = false; el.removeAttribute('aria-hidden'); }
+      }
+    };
     const list = () => (viewOpen ? viewFocus : focusables);
     const setFocus = (i) => {
       const L = list();
@@ -648,6 +706,7 @@
       const el = L[fi];
       el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       if (el.focus) el.focus({ preventScroll: true });
+      if (viewOpen) lastFocusKey = el.getAttribute('aria-label') || el.textContent.trim().slice(0, 60);
     };
     // Geometrie statt DOM-Reihenfolge: nächster Kandidat in Pfeilrichtung (TV-Fokus-Engine).
     const move = (dx, dy) => {
@@ -673,6 +732,8 @@
     // Sub-Views: Aktionen klappen im User Space auf, statt neue Seiten/Tabs zu öffnen.
     const viewPane = mk('div', { position: 'absolute', inset: '0', display: 'none', overflowY: 'auto',
       background: C.bg, borderRadius: '16px', padding: '12px 18px 18px', zIndex: '10' });
+    viewPane.className = 'viewpane';
+    viewPane.setAttribute('role', 'region');
     const vBtn = (label, onAct) => {
       const b = mk('button', { height: '30px', border: '1px solid ' + C.stroke, background: C.btn, color: C.fg,
         borderRadius: '8px', padding: '0 12px', font: 'inherit', fontSize: '12px', cursor: 'pointer', flex: 'none',
@@ -700,20 +761,53 @@
       parent.append(b);
       return b;
     };
-    const vRow = (label, sub, actions) => {
+    // Eine Zeile für alle Views: optional Icon, Titel, Untertitel, Aktionen und Zeilen-Klick.
+    const rowShell = (parent, label, sub, actions, opt) => {
+      opt = opt || {};
       const c = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px',
-        margin: '6px 0', border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, minHeight: '48px' });
-      const mid = mk('div', { flex: '1', minWidth: '0' });
+        margin: opt.compact ? '6px 0' : '0', minHeight: '48px', borderRadius: '10px',
+        background: C.btn, border: '1px solid ' + C.stroke,
+        cursor: opt.primary ? 'pointer' : 'default',
+        transition: REDUCE ? 'none' : 'background .12s ' + EASE + ', transform .16s ' + EASE });
+      if (opt.icon) {
+        const ic = mk('div', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
+          flex: 'none', color: ACCENT });
+        ic.innerHTML = ICON(opt.icon, 16);
+        c.append(ic);
+      }
+      const mid = mk('div', { flex: '1', minWidth: '0', overflow: 'hidden' });
       const lab = mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
         fontSize: '13px' }, label);
       lab.title = label;
       mid.append(lab);
-      if (sub) mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
-        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
-      c.append(mid, ...actions);
-      viewPane.append(c);
+      let subEl = null;
+      if (sub) {
+        subEl = mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
+          overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub);
+        subEl.title = sub;
+        mid.append(subEl);
+      }
+      c.__subEl = subEl;
+      c.append(mid, ...(actions || []));
+      c.onmouseenter = () => { c.style.background = C.hover; };
+      c.onmouseleave = () => { if (focusables[fi] !== c) c.style.background = C.btn; };
+      if (opt.primary) {
+        c.tabIndex = 0;
+        c.setAttribute('role', 'button');
+        c.setAttribute('aria-label', label + (sub ? ' – ' + sub : ''));
+        c.onclick = (e) => { if (e.target.closest('button')) return; if (opt.onPrimary) opt.onPrimary(); };
+        c.onkeydown = (e) => {
+          if (e.target !== c || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          c.click();
+        };
+        (opt.focusList || []).push(c);
+      }
+      parent.append(c);
       return c;
     };
+    const vRow = (label, sub, actions, onRow) => rowShell(viewPane, label, sub, actions, {
+      compact: true, primary: !!onRow, onPrimary: onRow, focusList: viewFocus });
     // Gemeinsame leere Zustände: gestrichelte Karte, Icon, Titel, Erklärung.
     const vEmpty = (icon, title, sub) => {
       const c = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
@@ -734,30 +828,82 @@
       n.setAttribute('aria-label', 'Update-Notizen');
       return n;
     };
-    const closeView = () => {
-      viewOpen = false;
-      viewPane.style.display = 'none';
-      viewFocus.length = 0;
-      setFocus(0);
+    // Zwei-Klick-Bestätigung für destruktive Aktionen: erster Klick fragt, zweiter führt aus.
+    const confirmBtn = (b, question, onYes) => {
+      if (b.dataset.armed === '1') { b.dataset.armed = ''; onYes(); return; }
+      b.dataset.armed = '1';
+      b.__html = b.innerHTML;
+      b.__label = b.getAttribute('aria-label') || b.textContent;
+      b.__width = b.style.width; b.__pad = b.style.padding; b.__color = b.style.color;
+      b.textContent = question;
+      b.setAttribute('aria-label', question);
+      b.title = question;
+      b.style.width = 'auto'; b.style.padding = '0 10px';
+      b.style.color = C.danger;
+      const restore = () => {
+        if (!b.isConnected || b.dataset.armed !== '1') return;
+        b.dataset.armed = '';
+        b.innerHTML = b.__html;
+        b.setAttribute('aria-label', b.__label);
+        b.title = b.__label;
+        b.style.width = b.__width; b.style.padding = b.__pad; b.style.color = b.__color;
+      };
+      setTimeout(restore, 4000);
+      b.addEventListener('blur', restore, { once: true });
     };
-    const openView = (title, build) => {
+    const renderView = (title, build, top) => {
       viewPane.textContent = '';
       viewFocus.length = 0;
       viewOpen = true;
       viewPane.style.display = 'block';
+      viewPane.setAttribute('aria-label', title);
+      setBackgroundInert(true);
       const head = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '4px 2px 10px' });
       const backBtn = vBtn('Zurück', () => closeView());
       backBtn.innerHTML = ICON('arrowleft', 14) + '<span>Zurück</span>';
-      backBtn.setAttribute('aria-label', 'Zurück zur Übersicht');
+      backBtn.setAttribute('aria-label', 'Zurück');
       head.append(backBtn, mk('div', { fontSize: '18px', fontWeight: '700' }, title));
       viewPane.append(head);
       build(head);
-      setFocus(0); // Zurück-Button zuerst
+      viewPane.scrollTop = top || 0;
+      viewPane.onscroll = () => { if (viewPane.__view) viewScroll[viewPane.__view.title] = viewPane.scrollTop; };
+      // Nach einem Rebuild (Rust-Roundtrip) denselben Eintrag wieder fokussieren.
+      const restore = title === lastViewTitle && lastFocusKey
+        ? viewFocus.findIndex((el) => (el.getAttribute('aria-label') || el.textContent.trim().slice(0, 60)) === lastFocusKey)
+        : -1;
+      setFocus(restore >= 0 ? restore : 0);
+      lastViewTitle = title;
+    };
+    const openView = (title, build) => {
+      if (viewOpen && viewPane.__view) viewStack.push({ ...viewPane.__view, top: viewPane.scrollTop });
+      else if (!viewOpen) { viewTrigger = document.activeElement; card.style.transform = ''; }
+      viewPane.__view = { title, build };
+      renderView(title, build, viewScroll[title] || 0);
+    };
+    const closeView = () => {
+      if (viewOpen && viewPane.__view) viewScroll[viewPane.__view.title] = viewPane.scrollTop;
+      const prev = viewStack.pop();
+      if (prev) {
+        viewPane.__view = { title: prev.title, build: prev.build };
+        renderView(prev.title, prev.build, prev.top);
+        return;
+      }
+      viewOpen = false;
+      viewPane.style.display = 'none';
+      viewPane.removeAttribute('aria-label');
+      viewFocus.length = 0;
+      setBackgroundInert(false);
+      const idx = viewTrigger && viewTrigger.isConnected ? focusables.indexOf(viewTrigger) : -1;
+      if (idx >= 0) setFocus(idx);
+      else if (viewTrigger && viewTrigger.isConnected) viewTrigger.focus();
+      else setFocus(0);
+      viewTrigger = null;
+      lastFocusKey = ''; lastViewTitle = '';
     };
     const openSettings = () => openView('Einstellungen', () => {
-      vRow('Startseite', 'Aktuellen Tab zur Startseite machen',
+      vRow('Startseite', 'Öffnet die Startseite im aktuellen Tab',
         [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]);
-      vRow('Vollbild', 'F11',
+      vRow('Vollbild', 'Fenster im Vollbild umschalten (F11)',
         [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]);
       // Torrent-Schutz: SOCKS5-Proxy für Peer-Verbindungen (DHT wird dann abgeschaltet).
       const pBox = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
@@ -767,14 +913,32 @@
       pIn.value = torrentProxy || '';
       pBox.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px', lineHeight: '1.5' },
         'Peer-Verbindungen laufen über den Proxy, DHT wird dabei abgeschaltet. Gilt ab dem nächsten Start. Für echten Schutz zusätzlich ein systemweites VPN (WireGuard) nutzen.'));
-      const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end' });
-      pRow.append(vBtn('Speichern', () => post('cc:torsetproxy ' + pIn.value.trim())));
+      const pErr = mk('div', { color: C.danger, fontSize: '12px', margin: '0 0 8px', lineHeight: '1.4',
+        display: 'none' });
+      pErr.setAttribute('role', 'alert');
+      pBox.append(pErr);
+      const saveProxy = () => {
+        const val = pIn.value.trim();
+        if (val && !/^socks5h?:\/\/([^@\s]+@)?[^\s/:]+:\d{1,5}$/.test(val)) {
+          pErr.textContent = 'Ungültige Adresse – erwartet socks5://host:port oder socks5h://user:pass@host:port';
+          pErr.style.display = 'block';
+          pIn.focus();
+          return;
+        }
+        pErr.style.display = 'none';
+        post('cc:torsetproxy ' + val);
+        window.profox.toast('info', 'Torrent-Proxy',
+          val ? 'Gespeichert – gilt ab dem nächsten Start' : 'Deaktiviert – gilt ab dem nächsten Start');
+      };
+      const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px' });
+      if (torrentProxy) pRow.append(vBtn('Deaktivieren', () => { pIn.value = ''; saveProxy(); }));
+      pRow.append(vBtn('Speichern', saveProxy));
       pBox.append(pRow);
       viewPane.append(pBox);
     });
     const openProfile = () => openView('Profil', () => {
       vRow('Windows-Benutzer', data.user || 'Unbekannt', []);
-      vRow('Datenverzeichnis', data.dataDir, []);
+      vRow('Datenverzeichnis', data.dataDir, [vBtn('Kopieren', () => window.profox.copyText(data.dataDir || ''))]);
       const up = data.update || {};
       // Easter Egg: 5 Klicks auf die Version öffnen das Entwickler-Panel.
       const ver = vRow('Version', 'Glassea ' + (data.version || '') + (up.ready && up.latest ? ' → v' + up.latest : ''), []);
@@ -790,11 +954,13 @@
       };
       ver.onclick = hit;
       ver.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hit(); } };
+      viewFocus.push(ver);
       const upSub = up.ready
-        ? 'v' + up.latest + ' verfügbar' + (up.dev ? ' · Dev-Build' : ' · installiert beim Beenden')
+        ? 'v' + up.latest + ' verfügbar' + (data.version ? ' (installiert: v' + data.version + ')' : '') +
+          (up.dev ? ' · Dev-Build' : ' · installiert beim Beenden')
         : up.error ? 'Fehler: ' + up.error : 'Aktuell';
       vRow('Update', upSub, up.ready && !up.dev ? [vBtn('Installieren', () => post('updateinstall'))] : []);
-      if (up.notes) viewPane.append(vNotes(up.notes.slice(0, 2000)));
+      if (up.notes) viewPane.append(vNotes(up.notes));
       vRow('Aussprache', '[GLASS SEA] · /ˈɡlæs siː/', []);
     });
     // Verstecktes Admin-/Dev-Panel: alles einmal durchtesten.
@@ -816,14 +982,30 @@
         ['Verlauf', openHistory], ['Module', openModules]]
         .map(([l, fn]) => vBtn(l, fn)));
       group('Lokale Daten zurücksetzen');
-      row(...[['Widgets', W_KEY], ['KI-Adresse', AI_KEY], ['Notiz', 'profox.note'], ['Module', MOD_KEY]]
-        .map(([l, k]) => vBtn(l, () => {
+      for (const [l, k] of [['Widgets', W_KEY], ['KI-Adresse', AI_KEY], ['Notiz', 'profox.note'], ['Module', MOD_KEY]]) {
+        const b = vBtn(l, () => {
+          if (b.dataset.armed !== '1') {
+            b.dataset.armed = '1';
+            b.textContent = 'Wirklich löschen?';
+            b.setAttribute('aria-label', l + ' wirklich zurücksetzen?');
+            setTimeout(() => {
+              if (!b.isConnected) return;
+              b.dataset.armed = '';
+              b.textContent = l;
+              b.setAttribute('aria-label', l + ' zurücksetzen');
+            }, 4000);
+            return;
+          }
           localStorage.removeItem(k);
           pendingView = 'dev';
           window.profox.showUserSpace(lastData);
-        })));
+        });
+        b.setAttribute('aria-label', l + ' zurücksetzen');
+        row(b);
+      }
       group('Info');
-      const info = mk('div', { font: '12px ' + FONT, color: C.sub, lineHeight: '1.7', padding: '2px 4px' });
+      const info = mk('div', { font: '12px ' + FONT, color: C.sub, lineHeight: '1.7', padding: '2px 4px',
+        wordBreak: 'break-word' });
       info.textContent = 'Version ' + (data.version || '?') + ' · Daten ' + data.dataDir +
         ' · Tabs ' + tabs.length + ' · Verlauf ' + history.length + ' · Downloads ' + downloads.length +
         ' · Sichtbare Widgets: ' + widgetOrder().filter((id) => !widgetOff(id)).join(', ');
@@ -831,22 +1013,26 @@
     });
     const openModules = () => openView('Module', () => {
       for (const m of MODULES) {
-        vRow(m.label, on(m.id) ? 'Aktiv' : 'Deaktiviert', [
-          vBtn(on(m.id) ? 'Deaktivieren' : 'Aktivieren', () => {
-            moduleSet(m.id, !on(m.id));
-            // Panel lokal neu aufbauen und Module-View wieder öffnen.
-            pendingView = 'modules';
-            window.profox.showUserSpace(lastData);
-          }),
-        ]);
+        let row = null;
+        const b = vBtn(on(m.id) ? 'Deaktivieren' : 'Aktivieren', () => {
+          moduleSet(m.id, !on(m.id));
+          const active = on(m.id);
+          b.textContent = active ? 'Deaktivieren' : 'Aktivieren';
+          if (row.__subEl) row.__subEl.textContent = active ? 'Aktiv' : 'Deaktiviert';
+          const rn = railNodes.get(m.id);
+          if (rn) rn.style.display = active ? '' : 'none';
+          window.profox.toast('info', 'Modul ' + m.label, active ? 'Eingeblendet' : 'Ausgeblendet');
+        });
+        row = vRow(m.label, on(m.id) ? 'Aktiv' : 'Deaktiviert', [b]);
       }
     });
     const openExtensions = () => openView('Extensions', () => {
       const exts = data.extensions || [];
       if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen und Glassea neu starten.');
-      exts.forEach((n) => vRow(n, 'Unpacked Extension', []));
+      exts.forEach((n) => vRow(n, 'Entpackte Extension', []));
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
+      vRow('Verwalten', 'Entfernen oder Aktualisieren: Dateien im Ordner ändern und Glassea neu starten.', []);
     });
     const openApps = () => openView('Apps', () => {
       const cur = tabs.find((t) => t.active) || {};
@@ -854,47 +1040,75 @@
       vRow(cur.title || 'Aktuelle Seite', cur.url || 'Kein aktiver Tab',
         cur.url ? [vBtn('Als App installieren', () => post('cc:installcurrent'))] : []);
       if (!apps.length) vEmpty('grid', 'Keine installierten Apps', 'Auf einer Seite rechtsklick → „Als App installieren“.');
-      apps.forEach((a) => vRow(a.name || a.start_url, a.start_url,
-        [vBtn('Öffnen', () => { closeUspace(); post('cc:appopen ' + a.id); }),
-         vBtn('Entfernen', () => post('cc:appremove ' + a.id))]));
+      apps.forEach((a) => {
+        const del = vBtn('Entfernen', () => confirmBtn(del, 'Wirklich entfernen?', () => post('cc:appremove ' + a.id)));
+        vRow(a.name || a.start_url, a.start_url,
+          [vBtn('Öffnen', () => { closeUspace(); post('cc:appopen ' + a.id); }), del]);
+      });
     });
     const openWidgets = () => openView('Widgets', () => {
-      const order = widgetOrder();
-      vRow('Reihenfolge', 'Ziehen oder ↑/↓ – gilt für Startseite und User Space', []);
-      order.forEach((id, i) => {
-        const w = WIDGETS.find((x) => x.id === id);
-        const acts = [];
-        if (i > 0) {
-          const b = vBtn('↑', () => { widgetMove(id, -1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); });
-          b.setAttribute('aria-label', 'Nach oben');
-          acts.push(b);
-        }
-        if (i < order.length - 1) {
-          const b = vBtn('↓', () => { widgetMove(id, 1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); });
-          b.setAttribute('aria-label', 'Nach unten');
-          acts.push(b);
-        }
-        acts.push(vBtn(widgetOff(id) ? 'Einblenden' : 'Ausblenden', () => {
-          widgetToggle(id);
-          // Panel lokal neu aufbauen und Widgets-View wieder öffnen.
-          pendingView = 'widgets';
-          window.profox.showUserSpace(lastData);
-        }));
-        vRow(w.label, widgetOff(id) ? 'Ausgeblendet' : 'Sichtbar', acts);
-      });
+      vRow('Reihenfolge', 'Ziehen am Griff oder Alt+↑/↓ – gilt für Startseite und User Space', []);
+      const wList = mk('div');
+      viewPane.append(wList);
+      const rows = new Map();
+      const saveOrder = (o) => { const s = widgetState(); s.order = o; localStorage.setItem(W_KEY, JSON.stringify(s)); };
+      const syncRows = () => {
+        for (const id of widgetOrder()) { const r = rows.get(id); if (r) wList.append(r); }
+        for (const id of rows.keys()) updateRow(id);
+      };
+      const updateRow = (id) => {
+        const r = rows.get(id);
+        if (!r) return;
+        const order = widgetOrder(), i = order.indexOf(id);
+        if (r.__subEl) r.__subEl.textContent = widgetOff(id) ? 'Ausgeblendet' : 'Sichtbar';
+        const [up, down, tgl] = r.__acts;
+        up.style.opacity = i > 0 ? '1' : '.35';
+        down.style.opacity = i >= 0 && i < order.length - 1 ? '1' : '.35';
+        tgl.textContent = widgetOff(id) ? 'Einblenden' : 'Ausblenden';
+      };
+      for (const id of widgetOrder()) {
+        const w = WIDGETS.find((x) => x.id === id) || { id, label: id };
+        const grip = mk('button', { width: '26px', height: '26px', display: 'grid', placeItems: 'center',
+          border: '0', background: 'transparent', color: C.sub, cursor: 'grab', borderRadius: '6px',
+          flex: 'none', fontSize: '15px', lineHeight: '1' }, '⠿');
+        grip.setAttribute('aria-label', 'Ziehen zum Sortieren');
+        grip.title = 'Ziehen zum Sortieren (Alt+↑/↓)';
+        viewFocus.push(grip);
+        const up = vBtn('↑', () => { widgetMove(id, -1); syncRows(); grip.focus(); });
+        up.setAttribute('aria-label', 'Nach oben');
+        const down = vBtn('↓', () => { widgetMove(id, 1); syncRows(); grip.focus(); });
+        down.setAttribute('aria-label', 'Nach unten');
+        const tgl = vBtn('', () => { widgetToggle(id); updateRow(id); });
+        const r = vRow(w.label, widgetOff(id) ? 'Ausgeblendet' : 'Sichtbar', [grip, up, down, tgl]);
+        r.__acts = [up, down, tgl];
+        rows.set(id, r);
+        // Gleiche Engine wie Startseite und Tab-Leiste; Pfeil-Buttons bleiben Tastatur-Alternative.
+        stdDnd(r, { type: 'widgetrow', id: () => id, get: widgetOrder, set: saveOrder,
+          apply: syncRows, axis: 'y', handle: grip, keys: grip });
+        updateRow(id);
+      }
       const box = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
         borderRadius: '10px', background: C.btn });
       box.append(mk('div', { fontWeight: '600', fontSize: '13px' }, 'KI-Adresse'));
       const inp = vInput(box, 'https://…?q=');
       inp.value = aiUrl();
+      inp.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); inp.value = aiUrl(); } };
       box.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px', lineHeight: '1.5' },
         'Der eingegebene Text wird als Query-Parameter angehängt, z. B. https://chatgpt.com/?q= oder https://duckduckgo.com/?q='));
-      const row = mk('div', { display: 'flex', justifyContent: 'flex-end' });
-      row.append(vBtn('Speichern', () => {
-        localStorage.setItem(AI_KEY, inp.value.trim() || AI_DEFAULT);
-        pendingView = 'widgets';
-        window.profox.showUserSpace(lastData);
-      }));
+      const row = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px' });
+      const saveAi = () => {
+        const v = inp.value.trim();
+        if (v && !/^https?:\/\/[^\s]+\?q=/.test(v)) {
+          inp.style.borderColor = C.danger;
+          inp.focus();
+          return;
+        }
+        localStorage.setItem(AI_KEY, v || AI_DEFAULT);
+        inp.value = v || AI_DEFAULT;
+        inp.style.borderColor = C.stroke;
+        window.profox.toast('success', 'KI-Adresse', 'Gespeichert');
+      };
+      row.append(vBtn('Standard', () => { inp.value = AI_DEFAULT; saveAi(); }), vBtn('Speichern', saveAi));
       box.append(row);
       viewPane.append(box);
     });
@@ -957,10 +1171,14 @@
         eye.setAttribute('aria-label', show ? 'Passwort verbergen' : 'Passwort anzeigen');
       };
       fPass.parentElement.append(eye);
-      // "example.com" -> vollständige Origin.
+      // "example.com" -> vollständige Origin; nur gültige URLs übernehmen.
       fOrigin.addEventListener('blur', () => {
         const v = fOrigin.value.trim();
-        if (v && !v.includes('://')) fOrigin.value = 'https://' + v;
+        if (!v) return;
+        try {
+          fOrigin.value = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(v) ? v : 'https://' + v).origin;
+          fOrigin.style.borderColor = C.stroke;
+        } catch (err) { fOrigin.style.borderColor = C.danger; }
       });
       let editIndex = -1; // >= 0: Formular bearbeitet diesen Eintrag
       const resetForm = () => {
@@ -987,7 +1205,7 @@
       };
       const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' });
       const cancelBtn = vBtn('Abbrechen', () => resetForm());
-      const addBtn = mk('button', { border: '0', background: ACCENT, color: '#000', borderRadius: '8px',
+      const addBtn = mk('button', { border: '0', background: ACCENT, color: ON_ACCENT, borderRadius: '8px',
         height: '30px', padding: '0 14px', font: 'inherit', fontSize: '12px', fontWeight: '600', cursor: 'pointer', flex: 'none',
         transition: REDUCE ? 'none' : 'filter .12s ' + EASE });
       addBtn.textContent = 'Hinzufügen';
@@ -1013,15 +1231,17 @@
       vIconBtn(head, 'download', data.backup ? 'Backup erneut erstellen' : 'Backup erstellen', () => post('cc:credbackup'));
       vIconBtn(head, 'paste', 'Passwörter importieren', () => openCredImport());
       viewPane.append(form);
-      const credSearch = mk('input', { width: '100%', boxSizing: 'border-box', margin: '2px 0 10px', padding: '8px 12px',
-        border: '1px solid ' + C.stroke, borderRadius: '8px', background: C.btn, color: C.fg,
-        font: 'inherit', fontSize: '13px', outline: 'none' });
-      credSearch.placeholder = 'Logins filtern…';
+      // Gemeinsames Filterfeld (vInput): im Fokusmodus erreichbar, Escape leert.
+      const credSearch = vInput(viewPane, 'Logins filtern…');
+      credSearch.style.margin = '2px 0 10px';
       credSearch.setAttribute('aria-label', 'Logins filtern');
-      credSearch.onfocus = () => credSearch.style.borderColor = ACCENT;
-      credSearch.onblur = () => credSearch.style.borderColor = C.stroke;
+      credSearch.onkeydown = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        if (credSearch.value) { credSearch.value = ''; drawCreds(); }
+      };
       const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px' });
-      viewPane.append(credSearch, grid);
+      viewPane.append(grid);
       const credCard = (cred, i) => {
         const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px',
           borderRadius: '10px', border: '1px solid ' + C.stroke, position: 'relative',
@@ -1041,6 +1261,7 @@
         if (host) {
           const img = document.createElement('img');
           img.width = img.height = 20;
+          img.alt = '';
           img.style.borderRadius = '4px';
           img.onload = () => { dot.textContent = ''; dot.append(img); };
           img.onerror = () => img.remove();
@@ -1062,13 +1283,14 @@
           display: credBreach[i] != null ? 'block' : 'none' },
           credBreach[i] > 0 ? 'In ' + credBreach[i] + ' Datenlecks gefunden' : 'Kein Leak bekannt');
         badge.className = 'breach';
-        if (credBreach[i] != null) badge.style.color = credBreach[i] > 0 ? '#ff8787' : '#69db7c';
+        badge.setAttribute('aria-live', 'polite');
+        if (credBreach[i] != null) badge.style.color = credBreach[i] > 0 ? C.danger : C.ok;
 
         const actions = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: 'auto' });
         const ibtn = (icon, tip, fn, danger) => {
           const b = mk('button', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
             border: '0', background: 'transparent',
-            color: danger ? '#ff8787' : C.fg, cursor: 'pointer', flex: 'none', borderRadius: '7px',
+            color: danger ? C.danger : C.fg, cursor: 'pointer', flex: 'none', borderRadius: '7px',
             transition: REDUCE ? 'none' : 'background .12s ' + EASE });
           b.title = tip;
           b.setAttribute('aria-label', tip);
@@ -1123,7 +1345,7 @@
             openForm();
             fUser.focus();
           }),
-          ibtn('x', 'Löschen', () => post('cc:creddelete ' + i), true),
+          ibtn('x', 'Löschen', (b) => confirmBtn(b, 'Wirklich löschen?', () => post('cc:creddelete ' + i)), true),
         );
         c.append(top, pwLine, badge, actions);
         grid.append(c);
@@ -1165,42 +1387,80 @@
         padding: '8px 10px', border: '1px solid ' + C.stroke, borderRadius: '8px', background: C.bg,
         color: C.fg, font: '12px Consolas, monospace', outline: 'none', resize: 'vertical' });
       ta.placeholder = 'CSV hier einfügen…';
+      ta.maxLength = 200000; // Deckel: der Text geht als ein IPC-String raus
+      ta.setAttribute('aria-label', 'CSV-Inhalt für den Passwort-Import');
       ta.onfocus = () => ta.style.borderColor = ACCENT;
       ta.onblur = () => ta.style.borderColor = C.stroke;
+      // Escape verlässt das Feld, ohne eingefügten Text zu vernichten.
+      ta.onkeydown = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        ta.blur();
+        const first = viewPane.querySelector('button');
+        if (first) first.focus();
+      };
+      // Kopfzeile erkennen, sonst jede nicht-leere Zeile mit Komma zählen.
+      const countCsv = (txt) => {
+        const lines = txt.split(/\r?\n/).filter((l) => l.trim());
+        return lines.filter((l, i) => {
+          if (i === 0 && !/https?:/i.test(l) && /url|website|name|login|user|pass/i.test(l)) return false;
+          return l.includes(',') || l.includes(';');
+        }).length;
+      };
+      const status = mk('div', { color: C.sub, fontSize: '12px', marginTop: '8px', lineHeight: '1.5' });
+      status.setAttribute('aria-live', 'polite');
+      const syncStatus = () => {
+        const n = countCsv(ta.value);
+        status.style.color = C.sub;
+        status.textContent = ta.value.trim()
+          ? n + (n === 1 ? ' Login erkannt' : ' Logins erkannt') + ' · max. 200 KB'
+          : 'Format: eine Zeile pro Login, Felder durch Komma getrennt (z. B. Name,URL,Benutzer,Passwort).';
+      };
+      ta.oninput = syncStatus;
+      syncStatus();
       const file = document.createElement('input');
       file.type = 'file';
       file.accept = '.csv,text/csv,text/plain';
+      file.setAttribute('aria-label', 'CSV-Datei wählen');
       file.style.color = C.sub;
       file.onchange = () => {
         const f = file.files && file.files[0];
         if (!f) return;
         const rd = new FileReader();
-        rd.onload = () => { ta.value = String(rd.result || ''); };
+        rd.onload = () => { ta.value = String(rd.result || '').slice(0, ta.maxLength); syncStatus(); };
         rd.readAsText(f);
       };
       const row = mk('div', { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' });
       row.append(file, mk('div', { flex: '1' }), vBtn('CSV importieren', () => {
-        if (!ta.value.trim()) { ta.focus(); return; }
+        const n = countCsv(ta.value);
+        if (!ta.value.trim()) { status.style.color = C.danger; status.textContent = 'Kein CSV-Inhalt – Datei wählen oder einfügen.'; ta.focus(); return; }
+        if (!n) { status.style.color = C.danger; status.textContent = 'Keine Login-Zeilen erkannt – Format prüfen.'; ta.focus(); return; }
+        status.style.color = C.sub;
+        status.textContent = n + (n === 1 ? ' Login wird' : ' Logins werden') + ' importiert…';
         post('cc:credimportcsv ' + JSON.stringify(ta.value));
       }));
-      box.append(ta, row);
+      box.append(ta, status, row);
       viewPane.append(box);
       viewFocus.push(ta);
     });
 
-    const railItem = (icon, label, target) => {
+    const railNodes = new Map(); // Modul-ID -> Rail-Button (für In-place-Ausblenden)
+    const railItem = (icon, label, target, modId) => {
       const b = mk('button', { display: 'flex', alignItems: 'center', gap: '8px', border: '0',
         background: 'transparent', color: C.sub, textAlign: 'left', padding: '8px 10px',
-        borderRadius: '8px', font: '13px inherit', cursor: 'pointer',
+        borderRadius: '8px', fontSize: '13px', fontFamily: 'inherit', cursor: 'pointer',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', color .15s ' + EASE });
       b.innerHTML = '<span style="display:grid">' + ICON(icon, 16) + '</span><span>' + label + '</span>';
       b.onclick = () => {
+        rail.querySelectorAll('[aria-current]').forEach((n) => n.removeAttribute('aria-current'));
+        b.setAttribute('aria-current', 'page');
         if (typeof target === 'function') { target(); return; }
         const t = content.querySelector('#' + target);
         if (t) t.scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' });
       };
       b.onmouseenter = () => { b.style.background = C.hover; b.style.color = C.fg; };
       b.onmouseleave = () => { b.style.background = 'transparent'; b.style.color = C.sub; };
+      if (modId) railNodes.set(modId, b);
       focusables.push(b);
       rail.append(b);
     };
@@ -1229,11 +1489,11 @@
       grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '8px' });
       content.append(grid);
     };
-    const iact = (icon, msg, disabled) => {
+    const iact = (icon, msg, disabled, label) => {
       const b = mk('button', { border: '0', background: 'none', color: C.fg, width: '28px', height: '28px',
         borderRadius: '7px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
         opacity: disabled ? '.35' : '1' });
-      b.setAttribute('aria-label', icon === 'x' ? 'Tab schließen' : icon);
+      b.setAttribute('aria-label', label || (icon === 'x' ? 'Tab schließen' : icon));
       b.innerHTML = ICON(icon, 14);
       b.onmouseenter = () => { if (!disabled) b.style.background = C.hover; };
       b.onmouseleave = () => b.style.background = 'none';
@@ -1241,34 +1501,9 @@
       return b;
     };
     const cardRow = (icon, label, sub, actions, primary) => {
-      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px',
-        minHeight: '48px', borderRadius: '10px', background: C.btn, border: '1px solid ' + C.stroke,
-        cursor: primary ? 'pointer' : 'default',
-        transition: REDUCE ? 'none' : 'background .12s ' + EASE + ', transform .16s ' + EASE });
-      c.onmouseenter = () => { c.style.background = C.hover; };
-      c.onmouseleave = () => { if (focusables[fi] !== c) c.style.background = C.btn; };
-      const ic = mk('div', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
-        flex: 'none', color: ACCENT });
-      ic.innerHTML = ICON(icon, 16);
-      const mid = mk('div', { flex: '1', minWidth: '0', overflow: 'hidden' });
-      mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px' }, label));
-      if (sub) mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
-        overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
-      c.append(ic, mid, ...actions);
-      if (primary) {
-        c.dataset.primary = primary;
-        c.tabIndex = 0;
-        c.setAttribute('role', 'button');
-        c.setAttribute('aria-label', label + (sub ? ' – ' + sub : ''));
-        c.onclick = (e) => { if (e.target.closest('button')) return; post(primary); closeUspace(); };
-        c.onkeydown = (e) => {
-          if (e.target !== c || (e.key !== 'Enter' && e.key !== ' ')) return;
-          e.preventDefault();
-          c.click();
-        };
-        focusables.push(c);
-      }
-      grid.append(c);
+      const c = rowShell(grid, label, sub, actions, { icon, primary: !!primary,
+        onPrimary: () => { post(primary); closeUspace(); }, focusList: focusables });
+      if (primary) c.dataset.primary = primary;
       return c;
     };
 
@@ -1558,11 +1793,12 @@
 
     const openDownloads = () => openView('Downloads', () => {
       const active = downloads.filter((d) => d.state === 'progress');
+      const paused = downloads.filter((d) => d.state === 'paused');
       const done = downloads.filter((d) => d.state === 'done');
       const failed = downloads.filter((d) => d.state === 'failed');
       const group = (t) => viewPane.append(mk('div', { margin: '14px 0 6px', fontSize: '11px', fontWeight: '600', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
-      if (!downloads.length) {
+      if (!downloads.length && !torrents.length) {
         vEmpty('download', 'Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.');
         return;
       }
@@ -1578,9 +1814,9 @@
           mk('div', { fontSize: '12px', color: C.sub, marginTop: '2px' }, label));
         strip.append(c);
       };
-      stat('Geladen gesamt', fmt(loaded));
+      stat('Übertragen gesamt', fmt(loaded));
       stat('Abgeschlossen', String(done.length));
-      stat('Aktiv', String(active.length));
+      stat('Aktiv', String(active.length + paused.length));
       if (failed.length) stat('Fehlgeschlagen', String(failed.length));
       viewPane.append(strip);
       if (last) {
@@ -1616,6 +1852,15 @@
           viewPane.append(c);
         }
       }
+      if (paused.length) {
+        group('Pausiert (' + paused.length + ')');
+        for (const d of paused) {
+          const pct = d.total ? Math.round(d.received / d.total * 100) : 0;
+          vRow(d.name || d.url, 'Pausiert · ' + (d.total ? pct + '% · ' : '') + fmt(d.received),
+            [vBtn('Fortsetzen', () => post('cc:dlresume ' + d.id)),
+             vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id))]);
+        }
+      }
       if (done.length) {
         group('Abgeschlossen (' + done.length + ')');
         for (const d of done) {
@@ -1625,10 +1870,11 @@
       }
       if (failed.length) {
         group('Fehlgeschlagen (' + failed.length + ')');
-        for (const d of failed) vRow(d.name || d.url, 'Fehlgeschlagen', []);
+        for (const d of failed) vRow(d.name || d.url, 'Fehlgeschlagen',
+          [vBtn('Ordner', () => post('cc:dlshow ' + d.id))]);
       }
-      if (torrents.length || !torrentProxy) {
-        group('Torrents' + (torrents.length ? ' (' + torrents.length + ')' : ''));
+      if (torrents.length) {
+        group('Torrents (' + torrents.length + ')');
         if (!torrentProxy) {
           vRow('Kein SOCKS5-Proxy', 'Deine IP ist im Torrent-Swarm sichtbar. Proxy unter Einstellungen setzen oder ein VPN nutzen.', []);
         }
@@ -1652,8 +1898,39 @@
         vEmpty('clock', 'Kein Verlauf', 'Besuchte Seiten erscheinen hier.');
         return;
       }
-      history.forEach(([t, u]) => vRow(t || u, u.replace(/^https?:\/\//, ''),
-        [vBtn('Öffnen', () => { closeUspace(); post('cc:nav ' + u); })]));
+      const filter = vInput(viewPane, 'Verlauf durchsuchen…');
+      filter.setAttribute('aria-label', 'Verlauf durchsuchen');
+      const listBox = mk('div');
+      viewPane.append(listBox);
+      const base = viewFocus.length;
+      const draw = () => {
+        viewFocus.length = base;
+        listBox.textContent = '';
+        const q = filter.value.trim().toLowerCase();
+        const hits = history.filter(([t, u]) => !q || ((t || '') + ' ' + (u || '')).toLowerCase().includes(q));
+        if (!hits.length) {
+          listBox.append(mk('div', { padding: '18px 8px', color: C.sub, fontSize: '12px' }, 'Keine Treffer.'));
+          return;
+        }
+        // Flache Liste: der Payload liefert keine Zeitstempel, daher keine Tagesgruppen.
+        for (const [t, u] of hits.slice(0, 150)) {
+          const acts = /^https?:/i.test(u) ? [vBtn('Neuer Tab', () => post('cc:navnewtab ' + u))] : [];
+          const r = vRow(t || u, String(u).replace(/^https?:\/\//, ''), acts,
+            () => { closeUspace(); post('cc:nav ' + u); });
+          listBox.append(r);
+        }
+        if (hits.length > 150) {
+          listBox.append(mk('div', { padding: '10px 8px', color: C.sub, fontSize: '12px' },
+            (hits.length - 150) + ' ältere Einträge ausgeblendet – Suche eingrenzen.'));
+        }
+      };
+      filter.oninput = draw;
+      filter.onkeydown = (e) => {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+        if (filter.value) { filter.value = ''; draw(); }
+      };
+      draw();
     });
     const scrollSection = (id) => {
       const t = content.querySelector('#' + id);
@@ -1724,6 +2001,7 @@
       const a = mk('button', { border: '0', padding: '0', background: 'none', color: ACCENT,
         fontSize: '12px', cursor: 'pointer', marginTop: 'auto', font: 'inherit', textAlign: 'left' }, label);
       a.onclick = fn;
+      focusables.push(a);
       return a;
     };
     const wLine = (label, sub, fn) => {
@@ -1737,6 +2015,7 @@
         r.onclick = fn;
         r.onmouseenter = () => r.style.background = C.hover;
         r.onmouseleave = () => r.style.background = 'transparent';
+        focusables.push(r);
       }
       return r;
     };
@@ -1760,6 +2039,7 @@
         goBtn.onmouseenter = () => goBtn.style.background = C.hover;
         goBtn.onmouseleave = () => goBtn.style.background = C.btn;
         row.append(inp, goBtn);
+        focusables.push(inp, goBtn);
         c.append(row, wLink('KI-Adresse ändern', openWidgets));
       } },
       { id: 'downloads', label: 'Downloads', icon: 'download', build: (c) => {
@@ -1806,6 +2086,7 @@
         ta.onblur = () => ta.style.borderColor = '';
         ta.value = localStorage.getItem('profox.note') || '';
         ta.oninput = () => localStorage.setItem('profox.note', ta.value);
+        focusables.push(ta);
         c.append(ta);
       } },
       { id: 'apps', label: 'Apps', icon: 'grid', build: (c) => {
@@ -1847,7 +2128,7 @@
 
     // Rail
     railItem('home', 'Start', 'sec-top');
-    for (const m of mods('rail')) railItem(m.icon, m.label, m.open);
+    for (const m of mods('rail')) railItem(m.icon, m.label, m.open, m.id);
 
     // Kopf + Suche
     const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'baseline', gap: '10px', padding: '10px 6px 0' });
@@ -1855,7 +2136,7 @@
     content.append(head);
     const search = mk('input', { width: '100%', boxSizing: 'border-box', margin: '10px 0 4px', padding: '10px 14px',
       border: '1px solid ' + C.stroke, borderRadius: '10px',
-      background: C.btn, color: C.fg, font: '13px inherit', outline: 'none',
+      background: C.btn, color: C.fg, fontFamily: 'inherit', fontSize: '13px', outline: 'none',
       transition: REDUCE ? 'none' : 'border-color .15s ' + EASE });
     search.placeholder = 'Suchen oder Adresse eingeben…';
     search.setAttribute('aria-label', 'Suchen oder Adresse eingeben');
@@ -1871,7 +2152,7 @@
       if (hit) { hit[2](); search.value = ''; hits.textContent = ''; return; }
       let v = search.value.trim();
       if (!v) return;
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : 'https://duckduckgo.com/?q=' + encodeURIComponent(v);
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : SEARCH_URL + encodeURIComponent(v);
       post('cc:nav ' + v);
       closeUspace();
     };
@@ -1919,8 +2200,13 @@
 
     if (on('tabs')) {
       section('Tabs', 'sec-tabs');
+      if (!tabs.length) {
+        grid.append(mk('div', { padding: '18px 12px', color: C.sub, fontSize: '12px' }, 'Keine Tabs offen.'));
+      }
       for (const t of tabs) {
-        cardRow('globe', t.title, t.active ? 'Aktiv' : '', [iact('x', 'cc:close ' + t.id)],
+        const close = iact('x', 'cc:close ' + t.id, false, 'Tab schließen');
+        focusables.push(close);
+        cardRow('globe', t.title, t.active ? 'Aktiv' : '', [close],
           t.active ? null : 'cc:activate ' + t.id);
       }
     }
@@ -1933,16 +2219,18 @@
 
     // Update-Hinweis: sichtbar im User Space; Installation beim Beenden oder per Klick.
     const up = data.update || {};
-    if (up.ready || up.error) {
+    if ((up.ready || up.error) && !updateDismissed) {
       const banner = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px',
         margin: '0 0 10px', borderRadius: '10px', border: '1px solid ' + (up.ready ? ACCENT : C.stroke),
         background: up.ready ? 'color-mix(in srgb, ' + ACCENT + ' 16%, transparent)' : C.btn });
       banner.setAttribute('role', up.error ? 'alert' : 'status');
       const ic = mk('div', { display: 'grid', flex: 'none', color: up.ready ? ACCENT : C.sub });
       ic.innerHTML = ICON(up.ready ? 'download' : 'shield', 16);
-      banner.append(ic, mk('div', { flex: '1', minWidth: '0', fontSize: '12px', lineHeight: '1.5' },
-        up.ready ? 'Update v' + up.latest + (up.dev ? ' verfügbar (Dev-Build – keine Installation)' : ' bereit – installiert beim Beenden')
-          : 'Update-Prüfung fehlgeschlagen: ' + up.error));
+      const txt = up.ready
+        ? 'Update v' + up.latest + (data.version ? ' (installiert: v' + data.version + ')' : '') +
+          (up.dev ? ' verfügbar (Dev-Build – keine Installation)' : ' bereit – installiert beim Beenden')
+        : 'Update-Prüfung fehlgeschlagen: ' + up.error;
+      banner.append(ic, mk('div', { flex: '1', minWidth: '0', fontSize: '12px', lineHeight: '1.5' }, txt));
       if (up.ready && !up.dev) {
         const b = mk('button', { height: '30px', border: '1px solid ' + ACCENT, background: 'transparent', color: C.fg,
           borderRadius: '8px', padding: '0 12px', font: 'inherit', fontSize: '12px', cursor: 'pointer', flex: 'none' },
@@ -1951,14 +2239,22 @@
         focusables.push(b);
         banner.append(b);
       }
+      const dismiss = mk('button', { width: '28px', height: '28px', border: '0', background: 'none',
+        color: C.sub, cursor: 'pointer', borderRadius: '7px', display: 'grid', placeItems: 'center', flex: 'none' });
+      dismiss.innerHTML = ICON('x', 14);
+      dismiss.setAttribute('aria-label', 'Update-Hinweis schließen');
+      dismiss.title = 'Später';
+      dismiss.onclick = () => { updateDismissed = true; banner.remove(); };
+      focusables.push(dismiss);
+      banner.append(dismiss);
       if (up.ready && up.notes) {
         banner.style.flexWrap = 'wrap';
-        const notes = vNotes(up.notes.slice(0, 2000));
+        const notes = vNotes(up.notes);
         notes.style.flexBasis = '100%';
         notes.style.margin = '6px 0 0';
         banner.append(notes);
       }
-      content.prepend(banner);
+      hits.after(banner);
     }
 
     // Aufbau wie im Startseiten-Editor: Kopfleiste, Hauptbereich, Fußleiste.
@@ -1979,10 +2275,14 @@
     focusables.push(closeBtn);
     foot.append(mk('span', { color: C.sub, fontSize: '12px' }, 'Klick außerhalb oder Esc zum Schließen'), closeBtn);
     card.append(bar, mainRow, foot);
+    bgLayers.push(bar, rail, content, foot); // hinter einem View inert
     back.append(card);
     document.body.append(back);
     uspaceEl = back;
-    back.addEventListener('mousedown', (e) => { if (card.contains(e.target)) post('cc:pin'); }, true);
+    back.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return; // Rechtsklick/Mittelklick pinnt nicht
+      if (card.contains(e.target)) post('cc:pin');
+    }, true);
     search.focus();
     requestAnimationFrame(() => { back.style.opacity = '1'; card.style.transform = ''; });
     uspaceKeys = (e) => {
@@ -1991,14 +2291,16 @@
       // In Textfeldern (Suche, Widget-Eingaben, View-Formulare) keine Pfeil-/Enter-Navigation kapern.
       const inField = inSearch || /^(INPUT|TEXTAREA)$/.test(ae.tagName || '') ||
         !!(ae.closest && ae.closest('.hit'));
-      // Fokus-Falle: Tab darf den Dialog nicht verlassen.
+      // Fokus-Falle: Tab darf den Dialog nicht verlassen; bei offenem View nur dieser.
       if (e.key === 'Tab') {
-        const els = [...back.querySelectorAll('button, input, textarea, select, [tabindex]:not([tabindex="-1"])')]
-          .filter((el) => el.offsetParent !== null && !el.disabled);
+        const scope = viewOpen ? viewPane : back;
+        const els = [...scope.querySelectorAll('button, input, textarea, select, [tabindex]:not([tabindex="-1"])')]
+          .filter((el) => el.offsetParent !== null && !el.disabled && !el.closest('[inert]'));
+        if (!els.length) return;
         const first = els[0], last = els[els.length - 1];
         if (!e.shiftKey && ae === last) { e.preventDefault(); first.focus(); return; }
-        if (e.shiftKey && (ae === first || !back.contains(ae))) { e.preventDefault(); last.focus(); return; }
-        if (!back.contains(ae)) { e.preventDefault(); first.focus(); return; }
+        if (e.shiftKey && (ae === first || !scope.contains(ae))) { e.preventDefault(); last.focus(); return; }
+        if (!scope.contains(ae)) { e.preventDefault(); first.focus(); return; }
         if (inField) return; // normales Tab im Formular
       }
       if (e.key === 'Escape') {
@@ -2045,10 +2347,9 @@
   document.querySelectorAll('#newtab, .btn, .nav, .wbtn, #searchbtn, #star').forEach(magnetize);
 
   // Login-Panel (Ctrl+Shift+P) – lebt in der Leiste, sieht nie die Seite.
-  window.profox.showCreds = (users, host) => {    document.getElementById('__profox_creds')?.remove();
-    const T = matchMedia('(prefers-color-scheme: light)').matches
-      ? { bg: '#f9f9f9', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.06)', hover: 'rgba(0,0,0,.0373)', sub: 'rgba(0,0,0,.4458)' }
-      : { bg: '#202020', fg: '#fff', stroke: 'rgba(255,255,255,.08)', hover: '#2d2d2d', sub: 'rgba(255,255,255,.544)' };
+  window.profox.showCreds = (users, host) => {
+    document.getElementById('__profox_creds')?.remove();
+    const T = panelTheme();
     const box = document.createElement('div');
     box.id = '__profox_creds';
     Object.assign(box.style, { position: 'fixed', top: '82px', right: '8px', zIndex: '2147483647',
@@ -2120,12 +2421,9 @@
   };
   window.profox.showPinPrompt = (set) => {
     window.profox.hidePinPrompt();
-    const light = matchMedia('(prefers-color-scheme: light)').matches;
-    const T = light
-      ? { bg: 'rgba(249,249,249,.99)', fg: 'rgba(0,0,0,.8956)', stroke: 'rgba(0,0,0,.08)', sub: 'rgba(0,0,0,.4458)', hover: 'rgba(0,0,0,.07)', btn: 'rgba(0,0,0,.045)' }
-      : { bg: 'rgba(28,28,30,.99)', fg: '#fff', stroke: 'rgba(255,255,255,.08)', sub: 'rgba(255,255,255,.544)', hover: 'rgba(255,255,255,.08)', btn: 'rgba(255,255,255,.055)' };
+    const T = panelTheme();
     const FONT = '"Montserrat","Segoe UI",system-ui,sans-serif';
-    const ACCENT = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff';
+    const ACCENT = readableAccent(getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#60cdff');
     const mk = (tag, css) => { const e = document.createElement(tag); Object.assign(e.style, css); return e; };
 
     const back = mk('div', { position: 'fixed', inset: '0', zIndex: '2147483647',
@@ -2184,7 +2482,7 @@
     mkKey('0', () => press('0'));
     mkKey('&#10140;', () => commit(), true).setAttribute('aria-label', 'PIN bestätigen'); // ➜
 
-    const err = mk('div', { color: '#ff8787', fontSize: '12px', minHeight: '16px', marginTop: '10px' });
+    const err = mk('div', { color: T.danger, fontSize: '12px', minHeight: '16px', marginTop: '10px' });
     err.setAttribute('aria-live', 'assertive');
     const cancel = mk('button', { border: '0', background: 'none', color: T.sub, font: '12.5px ' + FONT,
       cursor: 'pointer', padding: '6px 10px', borderRadius: '8px' });
@@ -2278,7 +2576,7 @@
       card.lastChild.append(b);
     }
     b.style.display = 'block';
-    b.style.color = count > 0 ? '#ff8787' : '#69db7c';
+    b.style.color = panelTheme()[count > 0 ? 'danger' : 'ok'];
     b.textContent = count > 0 ? 'In ' + count + ' Datenlecks gefunden' : 'Kein Leak bekannt';
   };
 
@@ -2311,7 +2609,7 @@
       layout: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
       puzzle: '<path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/>',
     };
-    const ICON = (name, size) => '<svg style="width:' + (size || 18) + 'px;height:' + (size || 18) +
+    const ICON = (name, size) => '<svg aria-hidden="true" focusable="false" style="width:' + (size || 18) + 'px;height:' + (size || 18) +
     'px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24">' + (P[name] || '') + '</svg>';
   /* ---- Lesezeichen-Shelf am unteren Rand ---- */
   let shelfEl = null, shelfCloseTimer = null, shelfKeys = null;
@@ -2638,7 +2936,7 @@
     let v = raw.trim();
     if (!v) return;
     if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) {
-      v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : 'https://www.google.com/search?q=' + encodeURIComponent(v);
+      v = /^[^\s]+\.[^\s]+$/.test(v) ? 'https://' + v : SEARCH_URL + encodeURIComponent(v);
     }
     send('nav ' + v);
   }
