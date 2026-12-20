@@ -171,6 +171,21 @@ mod tests {
     }
 
     #[test]
+    fn apply_replaces_exe_and_cleans_up() {
+        let dir = std::env::temp_dir().join(format!("glassea-update-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("update")).unwrap();
+        let exe = dir.join("glassea.exe");
+        std::fs::write(&exe, b"old").unwrap();
+        std::fs::write(dir.join("update").join("glassea.exe"), b"new-exe").unwrap();
+        super::apply(&exe, &dir).unwrap();
+        assert_eq!(std::fs::read(&exe).unwrap(), b"new-exe");
+        assert!(!dir.join("update").join("glassea.exe").exists());
+        assert!(dir.join("glassea.old.exe").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn changelog_section_parsed() {
         let sec = super::changelog_for("0.2.0");
         assert!(sec.contains("Self-update"), "Abschnitt 0.2.0: {sec}");
