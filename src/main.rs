@@ -744,6 +744,27 @@ fn dwm_set(hwnd: isize, attr: u32, value: u32) -> i32 {
 }
 
 /// Entfernt Caption-Stile, damit DWM keine eigenen Fenster-Buttons über unsere Chrome-Leiste malt.
+/// Startet den nativen Fenster-Move direkt im Maus-Event (zuverlässiger als der IPC-Umweg).
+#[cfg(windows)]
+fn start_window_drag(window: &Window) {
+    use tao::platform::windows::WindowExtWindows;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn ReleaseCapture() -> i32;
+        fn SendMessageW(hwnd: isize, msg: u32, wparam: usize, lparam: isize) -> isize;
+    }
+    const WM_NCLBUTTONDOWN: u32 = 0xA1;
+    const HTCAPTION: usize = 2;
+    unsafe {
+        ReleaseCapture();
+        SendMessageW(window.hwnd() as isize, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+    }
+}
+#[cfg(not(windows))]
+fn start_window_drag(window: &Window) {
+    let _ = window.drag_window();
+}
+
 #[cfg(windows)]
 fn strip_caption_styles(window: &Window) {
     use tao::platform::windows::WindowExtWindows;
@@ -849,6 +870,14 @@ fn breach_hits(body: &str, suffix: &str) -> Option<u32> {
     })
 }
 
+/// Diagnose für Tear-off/Subwindow-Aufbau (wird wieder entfernt, wenn es läuft).
+fn tear_log(s: &str) {
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true)
+        .open(data_dir().join("tearoff.log")) {
+        let _ = writeln!(f, "{s}");
+    }
+}
 fn data_dir() -> PathBuf {
     // Ordnername bewusst "profox-data": bestehende Profile (Lesezeichen, Passwörter,
     // Cookies) bleiben beim Umbenennen des Produkts erhalten.
@@ -2141,7 +2170,7 @@ impl Browser {
         let icon =
             tao::window::Icon::from_rgba(tint_icon(include_bytes!("../assets/glassea-64.rgba"), &self.accent), 64, 64).ok();
         builder = builder.with_window_icon(icon);
-        let window = builder.build(elwt).ok()?;
+        let window = match builder.build(elwt) { Ok(w) => w, Err(e) => { tear_log(&format!("window: {e}")); return None; } };
         window.set_outer_position(Position::Physical(PhysicalPosition::new(pos.0.max(0), pos.1.max(0))));
         apply_backdrop(&window, &self.accent);
         #[cfg(windows)]
@@ -2164,6 +2193,7 @@ impl Browser {
                 let _ = proxy.send_event(UserEvent::ChromeAt(id, req.body().clone()));
             })
             .build_as_child(&window)
+            .map_err(|e| tear_log(&format!("chrome: {e}")))
             .ok()?;
         let s = window.inner_size();
         let scale = window.scale_factor();
@@ -2208,9 +2238,17 @@ impl Browser {
         let built = {
             let Self { windows, ctx, proxy, downloads, .. } = self;
             let win = windows.get_mut(w - 1)?;
-            build_tab(&win.window, ctx, id, proxy, downloads, &html, "", false).ok()
+            build_tab(&win.window, ctx, id, proxy, downloads, &html, "", false)
         };
-        let mut tab = built?;
+        let mut tab = match built {
+            Ok(t) => t,
+            Err(e) => {
+                use std::io::Write;
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true)
+                    .open(data_dir().join("tearoff.log")) { let _ = writeln!(f, "build_tab err: {e}"); }
+                return None;
+            }
+        };
         if start {
             tab.is_start = true;
             let _ = tab.webview.set_background_color((0, 0, 0, 0));
@@ -2294,20 +2332,27 @@ impl Browser {
     /// Tab aus dem Fenster ziehen: neues Fenster an der Drop-Position mit derselben URL.
     /// Webviews lassen sich nicht umhängen -> neue Webview im selben Profil.
     fn tear_off(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, tab_id: u64, pos: (i32, i32)) {
-        let Some(src) = self.tab_owner(tab_id) else { return };
-        let Some((url, is_start, internal)) = self.tab_info(tab_id) else { return };
+        let log = |s: &str| {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true)
+                .open(data_dir().join("tearoff.log")) { let _ = writeln!(f, "{s}"); }
+        };
+        let Some(src) = self.tab_owner(tab_id) else { log("no owner"); return };
+        let Some((url, is_start, internal)) = self.tab_info(tab_id) else { log("no info"); return };
         let size = self.window_of(src).map(|w| {
             let s = w.inner_size();
             (s.width, s.height)
         });
-        let Some(dst) = self.spawn_window(elwt, pos, size) else { return };
+        let Some(dst) = self.spawn_window(elwt, pos, size) else { log("spawn none"); return };
         let dst_id = self.windows[dst].id;
         // spawn_window liefert 0-basiert, open_tab_in erwartet 1-basiert (0 = Hauptfenster).
         if self.open_tab_in(dst + 1, &url, is_start, internal).is_none() {
             // Anlegen fehlgeschlagen: Fenster wieder schließen, Quell-Tab bleibt.
+            log("open_tab_in none");
             self.close_window(dst);
             return;
         }
+        log("tear ok");
         self.remove_tab_keep_alive(tab_id);
         // Nach dem Entfernen neu suchen: Indizes verschieben sich.
         if let Some(d) = self.window_by_id(dst_id) {
@@ -2406,9 +2451,7 @@ impl Browser {
             "drag" | "min" | "maxtoggle" | "closewin" => {
                 let win = &mut self.windows[w - 1];
                 match cmd {
-                    "drag" => {
-                        let _ = win.window.drag_window();
-                    }
+                    "drag" => start_window_drag(&win.window),
                     "min" => win.window.set_minimized(true),
                     "maxtoggle" => win.window.set_maximized(!win.window.is_maximized()),
                     _ => {}
@@ -3341,9 +3384,7 @@ impl Browser {
     ) {
         let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
         match cmd {
-            "drag" => {
-                let _ = self.window.drag_window();
-            }
+            "drag" => start_window_drag(&self.window),
             "min" => self.window.set_minimized(true),
             "maxtoggle" => self.window.set_maximized(!self.window.is_maximized()),
             "closewin" => *cf = ControlFlow::Exit,
