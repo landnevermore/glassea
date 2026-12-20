@@ -238,6 +238,7 @@
   </div>
 </div>
 <script>__TOAST_JS__</script>
+<script>__WIDGETS__</script>
 <script>__DND__</script><script>
   let tabs = [], active = 0, groups = [];
   let barH = 76; // Höhe der sichtbaren Leiste in CSS-px (kommt mit setTabs)
@@ -1814,6 +1815,12 @@
         c.append(wLink('Alle Apps', openApps));
       } },
     ];
+    // Gemeinsame Widgets (ui/widgets.js) ergänzen, was es hier noch nicht gibt.
+    for (const d of GWidgets.list('uspace')) {
+      if (WIDGETS.some((w) => w.id === d.id)) continue;
+      WIDGETS.push({ id: d.id, label: d.label, icon: d.icon || 'grid',
+        build: (c) => { const n = d.render({ config: {} }); if (n) c.append(n); } });
+    }
     const wCard = (w) => {
       const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px',
         position: 'relative',

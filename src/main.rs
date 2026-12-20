@@ -27,6 +27,7 @@ const APP_CONTROLS_W: f64 = 152.0; // rechte Zone der App-Titelleiste: User-Spac
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
 const TOAST_JS: &str = include_str!("../ui/toast.js");
 const DND_JS: &str = include_str!("../ui/dnd.js");
+const WIDGETS_JS: &str = include_str!("../ui/widgets.js");
 const THEME_CSS: &str = include_str!("../ui/theme.css");
 // wry-Defaults ohne msSmartScreenProtection: SmartScreen bleibt aktiv.
 // Alle Webviews im selben Datenverzeichnis müssen dieselben Args nutzen.
@@ -2629,7 +2630,7 @@ fn main() -> wry::Result<()> {
 
     // Chrome-Leiste (Tabs + Toolbar). Extensions werden nur hier einmal geladen (Profil-weit).
     let chrome_ipc = proxy.clone();
-    let chrome_html = CHROME_HTML.replace("__THEME__", THEME_CSS).replace("__TOAST_JS__", TOAST_JS).replace("__DND__", DND_JS);
+    let chrome_html = CHROME_HTML.replace("__THEME__", THEME_CSS).replace("__TOAST_JS__", TOAST_JS).replace("__DND__", DND_JS).replace("__WIDGETS__", WIDGETS_JS);
     let chrome = WebViewBuilder::new_with_web_context(&mut ctx)
         .with_html(&chrome_html)
         .with_focused(true)
