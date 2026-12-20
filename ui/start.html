@@ -202,7 +202,8 @@
   .marks { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
   .marks h2 { flex: none; margin-bottom: 10px; }
   .marks .grid { flex: 1 1 auto; min-height: 0; overflow-y: auto;
-    align-content: start; padding-right: 4px; }
+    align-content: start; scrollbar-width: none; }
+  .marks .grid::-webkit-scrollbar { width: 0; height: 0; }
   h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 0 12px; font-size: 13px;
     font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
   h2 .count { color: var(--accent); }
