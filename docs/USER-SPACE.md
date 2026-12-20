@@ -81,6 +81,20 @@ nur noch eingehängt werden müssen.
 - **Update-Kanal:** stable/beta umschaltbar.
 - **Start-Layout-Presets-View:** Presets verwalten statt nur im Editor.
 
+## TV-First Skala (verbindlich)
+
+Der User Space ist ein TV-UI: große Karten, große Panels, große Buttons. Kein kompakter Desktop-Stil.
+
+- **Panel:** wächst mit – fast bildschirmfüllend unter der Leiste (mind. ~92vw × ~88vh), Rand 24px (Overscan).
+- **Typo:** Basis 16px, View-Titel 28–34px, Karten-Titel 20–24px, Meta 14–16px, nie unter 13px.
+- **Ziele:** interaktive Elemente ≥ 56px hoch, Cards ≥ 240px breit (`grid minmax(260px, 1fr)`),
+  Rail-Einträge 56px, Rail 220px breit.
+- **Abstände:** 16–24px, Panels und Dialoge großzügig (min. 900px).
+- **Fokus:** 3–4px Ring + leichte Skalierung (1.02), ohne Layout-Shift; immer genau ein Fokus sichtbar.
+- **Dichte:** bewusst weniger – max. ~5–6 Karten pro Reihe, Listenzeilen 56px statt 32px.
+- **Hints:** Fußzeile mit Tastenlegende (OK / Zurück / Menü).
+- **Kein Compact-Fallback:** die TV-Skala ist der Standard, auch im Desktop-Fenster.
+
 ## Audit-Stand (20.12.2026)
 
 - UX-Audit aller Views außer Lesezeichen: **5× P1, 28× P2, 45× P3**
