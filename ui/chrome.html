@@ -764,6 +764,9 @@
         last = now;
         if (clicks >= 5) { clicks = 0; openDev(); }
       };
+      const up = data.update || {};
+      vRow('Update', up.ready ? 'v' + up.latest + ' verfügbar' : up.error ? 'Fehler: ' + up.error : 'Aktuell',
+        up.ready && !up.dev ? [vBtn('Installieren', () => post('updateinstall'))] : []);
       vRow('Aussprache', '[GLASS SEA] · /ˈɡlæs siː/', []);
     });
     // Verstecktes Admin-/Dev-Panel: alles einmal durchtesten.
@@ -1888,6 +1891,26 @@
       section('Passwörter für diese Seite', 'sec-creds');
       if (!users.length) cardRow('key', 'Keine gespeicherten Logins', '', [], null);
       users.forEach((u, i) => cardRow('key', u || '(ohne Benutzername)', 'Ausfüllen', [], 'cc:credfill ' + i));
+    }
+
+    // Update-Hinweis: sichtbar im User Space; Installation beim Beenden oder per Klick.
+    const up = data.update || {};
+    if (up.ready || up.error) {
+      const banner = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px',
+        margin: '0 0 12px', borderRadius: '12px', border: '1px solid ' + (up.ready ? ACCENT : C.stroke),
+        background: up.ready ? 'color-mix(in srgb, ' + ACCENT + ' 16%, transparent)' : C.btn });
+      banner.append(mk('div', { flex: '1', minWidth: '0' },
+        up.ready ? 'Update v' + up.latest + (up.dev ? ' verfügbar (Dev-Build – keine Installation)' : ' bereit – installiert beim Beenden')
+          : 'Update-Prüfung fehlgeschlagen: ' + up.error));
+      if (up.ready && !up.dev) {
+        const b = mk('button', { border: '1px solid ' + ACCENT, background: 'transparent', color: C.fg,
+          borderRadius: '10px', padding: '8px 14px', font: 'inherit', cursor: 'pointer', flex: 'none' },
+          'Jetzt installieren & neu starten');
+        b.onclick = () => post('updateinstall');
+        focusables.push(b);
+        banner.append(b);
+      }
+      content.prepend(banner);
     }
 
     card.append(rail, content, viewPane);

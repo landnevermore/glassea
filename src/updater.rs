@@ -1,0 +1,138 @@
+//! Selbst-Update über GitHub Releases: prüfen, herunterladen, beim Beenden ersetzen.
+//! Das Repo ist öffentlich, daher reicht die GitHub-API ohne Token.
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+pub const REPO: &str = "landnevermore/glassea";
+const ASSET: &str = "glassea.exe";
+const UA: &str = "Glassea-Updater";
+
+#[derive(Clone, Default)]
+pub struct State {
+    pub latest: String,
+    pub ready: bool,
+    pub error: String,
+}
+
+/// "1.2.10" > "1.2.9"; Vorab-Suffixe (-rc.1) zählen als kleiner.
+pub fn is_newer(latest: &str, current: &str) -> bool {
+    fn parts(v: &str) -> Vec<u64> {
+        v.split(['-', '+'])
+            .next()
+            .unwrap_or("")
+            .split('.')
+            .map(|p| p.parse().unwrap_or(0))
+            .collect()
+    }
+    let (a, b) = (parts(latest), parts(current));
+    for i in 0..a.len().max(b.len()) {
+        let (x, y) = (a.get(i).copied().unwrap_or(0), b.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x > y;
+        }
+    }
+    !latest.contains('-') && current.contains('-')
+}
+
+fn http_get(url: &str) -> Result<Vec<u8>, String> {
+    let resp = ureq::get(url)
+        .set("User-Agent", UA)
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| e.to_string())?;
+    let mut buf = Vec::new();
+    resp.into_reader().read_to_end(&mut buf).map_err(|e| e.to_string())?;
+    Ok(buf)
+}
+
+/// Prüft GitHub auf eine neuere Version und lädt die exe nach `<data>/update`.
+/// `Ok(version)` = Update bereit · `Err("")` = alles aktuell · `Err(text)` = Fehler.
+pub fn check_and_stage(data: &Path) -> Result<String, String> {
+    let body = http_get(&format!("https://api.github.com/repos/{REPO}/releases/latest"))?;
+    let v: serde_json::Value = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+    let tag = v["tag_name"].as_str().unwrap_or("").trim_start_matches('v').to_string();
+    if tag.is_empty() || !is_newer(&tag, env!("CARGO_PKG_VERSION")) {
+        return Err(String::new());
+    }
+    let url = v["assets"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(ASSET)))
+        .and_then(|x| x["browser_download_url"].as_str())
+        .ok_or("Kein exe-Asset im Release")?;
+    let exe = http_get(url)?;
+    if exe.len() < 1_000_000 || !exe.starts_with(b"MZ") {
+        return Err("Heruntergeladene Datei ist keine exe".into());
+    }
+    let dir = data.join("update");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let tmp = dir.join("glassea.exe.new");
+    std::fs::write(&tmp, &exe).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, dir.join(ASSET)).map_err(|e| e.to_string())?;
+    let _ = std::fs::write(dir.join("version.txt"), &tag);
+    Ok(tag)
+}
+
+fn staged(data: &Path) -> Option<PathBuf> {
+    let p = data.join("update").join(ASSET);
+    p.exists().then_some(p)
+}
+
+/// Ersetzt die laufende exe durch das gestagte Update. Windows erlaubt das Umbenennen
+/// der laufenden Datei; danach kann die neue exe an den alten Platz kopiert werden.
+pub fn apply(exe: &Path, data: &Path) -> Result<(), String> {
+    if exe.parent().map(|p| p.to_string_lossy().contains("\\target\\")).unwrap_or(false) {
+        return Err("Entwicklungs-Build: Update wird nicht installiert".into());
+    }
+    let Some(staged) = staged(data) else { return Err("Kein Update heruntergeladen".into()) };
+    let old = exe.with_file_name("glassea.old.exe");
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(exe, &old).map_err(|e| format!("Umbenennen fehlgeschlagen: {e}"))?;
+    if let Err(e) = std::fs::copy(&staged, exe) {
+        let _ = std::fs::rename(&old, exe); // Rollback
+        return Err(format!("Kopieren fehlgeschlagen: {e}"));
+    }
+    let _ = std::fs::remove_file(&staged);
+    let _ = std::fs::remove_file(data.join("update").join("version.txt"));
+    Ok(())
+}
+
+/// Beim Beenden: gestagtes Update still installieren (ohne Neustart).
+pub fn apply_at_exit(data: &Path) {
+    if staged(data).is_none() {
+        return;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = apply(&exe, data);
+    }
+}
+
+/// Sofort installieren und neu starten.
+pub fn apply_now(data: &Path) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    apply(&exe, data)?;
+    std::process::Command::new(&exe).spawn().map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Alte exe vom letzten Update entfernen (läuft beim nächsten Start).
+pub fn cleanup_old() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::fs::remove_file(exe.with_file_name("glassea.old.exe"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_newer;
+
+    #[test]
+    fn version_compare() {
+        assert!(is_newer("0.2.0", "0.1.0"));
+        assert!(is_newer("0.1.10", "0.1.9"));
+        assert!(is_newer("1.0.0", "0.9.9"));
+        assert!(!is_newer("0.1.0", "0.1.0"));
+        assert!(!is_newer("0.1.0", "0.2.0"));
+        assert!(!is_newer("1.0.0-rc.1", "1.0.0"));
+        assert!(is_newer("1.0.0", "1.0.0-rc.1"));
+    }
+}

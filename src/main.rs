@@ -6,6 +6,7 @@ mod extensions;
 mod firefox;
 mod pwa;
 mod torrents;
+mod updater;
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -406,6 +407,8 @@ enum UserEvent {
     /// Fertiger/fehlgeschlagener Download für den Toast: (Name, "done" | "failed").
     DownloadDone(String, &'static str),
     CredBreach(usize, u32),
+    /// Update-Prüfung: Ok(version) = heruntergeladen, Err("") = aktuell, Err(text) = Fehler.
+    Update(Result<String, String>),
 }
 
 /// Passwort-Aktion, die erst nach der PIN-Eingabe laufen darf.
@@ -456,6 +459,7 @@ struct Browser {
     next_id: u64,
     start_html: String,
     start_cfg: serde_json::Value, // Einstellungen der Startseite (profox-data/start.json)
+    update: updater::State,      // Hintergrund-Update: gefundene Version, Fehler
     ff: Option<firefox::FirefoxData>, // zuletzt importierte Firefox-Daten (Verlauf/beliebt)
     ff_note: String,             // Hinweis des letzten Imports (Startseite zeigt ihn)
     downloads: Arc<Mutex<downloads::Downloads>>,
@@ -1766,6 +1770,12 @@ impl Browser {
             "user": std::env::var("USERNAME").unwrap_or_default(),
             "dataDir": data_dir().display().to_string(),
             "version": env!("CARGO_PKG_VERSION"),
+            "update": {
+                "latest": self.update.latest,
+                "ready": self.update.ready,
+                "error": self.update.error,
+                "dev": cfg!(debug_assertions),
+            },
             "extensions": extensions_list(),
             "allCreds": self
                 .creds
@@ -1937,6 +1947,31 @@ impl Browser {
 
     fn cred_notice(&mut self, text: &str) {
         self.toast("key", "Passwörter", text);
+    }
+
+    /// Ergebnis der Hintergrund-Update-Prüfung: Toast + User-Space-Karte aktualisieren.
+    fn update_result(&mut self, res: Result<String, String>) {
+        match res {
+            Ok(v) => {
+                let dev = cfg!(debug_assertions);
+                self.update = updater::State { latest: v.clone(), ready: true, error: String::new() };
+                self.toast(
+                    "download",
+                    if dev { "Update verfügbar" } else { "Update bereit" },
+                    &format!("v{v}{}", if dev { " – Dev-Build: keine Installation" } else { " – wird beim Beenden installiert" }),
+                );
+                if self.uspace {
+                    self.show_user_space();
+                }
+            }
+            Err(e) if !e.is_empty() => {
+                self.update = updater::State { latest: String::new(), ready: false, error: e };
+                if self.uspace {
+                    self.show_user_space();
+                }
+            }
+            Err(_) => {} // alles aktuell
+        }
     }
 
     fn cred_after_change(&mut self) {
@@ -2146,6 +2181,12 @@ impl Browser {
             "min" => self.window.set_minimized(true),
             "maxtoggle" => self.window.set_maximized(!self.window.is_maximized()),
             "closewin" => *cf = ControlFlow::Exit,
+            "updateinstall" => {
+                // Neustart: neue exe starten, alte Instanz beenden.
+                if updater::apply_now(&data_dir()).is_ok() {
+                    *cf = ControlFlow::Exit;
+                }
+            }
             "nav" => {
                 self.close_suggest();
                 self.active_load(arg);
@@ -2623,6 +2664,7 @@ fn main() -> wry::Result<()> {
         next_id: 2,
         start_html: std::mem::take(&mut start_html),
         start_cfg,
+        update: updater::State::default(),
         ff: None,
         ff_note: String::new(),
         downloads,
@@ -2697,6 +2739,16 @@ fn main() -> wry::Result<()> {
                 }
             }
             let _ = proxy.send_event(UserEvent::FirefoxImport(ff, creds, note, bm));
+        });
+    }
+
+    // Update-Prüfung im Hintergrund (GitHub Releases): lädt die neue exe nach profox-data\update.
+    updater::cleanup_old();
+    {
+        let proxy = browser.proxy.clone();
+        let dir = data_dir();
+        std::thread::spawn(move || {
+            let _ = proxy.send_event(UserEvent::Update(updater::check_and_stage(&dir)));
         });
     }
 
@@ -2809,7 +2861,9 @@ fn main() -> wry::Result<()> {
                         }
                     }
                 }
+                UserEvent::Update(res) => browser.update_result(res),
             },
+            Event::LoopDestroyed => updater::apply_at_exit(&data_dir()),
             _ => {}
         }
     });
