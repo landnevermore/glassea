@@ -518,6 +518,7 @@
     tiles: [],
     hidden: [],
     header: { greet: '', showGreet: true, showClock: true, showDate: true, font: 'default' },
+    presets: {},
   };
   const saved = window.START_CFG || {};
   const CFG = {
@@ -531,6 +532,7 @@
     layout: Array.isArray(saved.layout) ? saved.layout : null,
     layoutVersion: Number.isFinite(saved.layoutVersion) ? saved.layoutVersion : 0,
     header: Object.assign({}, DEFAULTS.header, saved.header),
+    presets: (saved.presets && typeof saved.presets === 'object' && !Array.isArray(saved.presets)) ? saved.presets : {},
   };
   if (!Array.isArray(CFG.news.sources)) CFG.news.sources = DEFAULTS.news.sources.slice();
   CFG.searches = CFG.searches.slice();
@@ -543,12 +545,18 @@
     mono: 'Consolas, "Cascadia Mono", monospace',
     serif: 'Georgia, "Times New Roman", serif',
   };
-  function applyHeader() {
+  function paintTop(scope) {
     const h = CFG.header;
-    document.querySelector('.top').style.fontFamily = HEADER_FONTS[h.font] || HEADER_FONTS.default;
-    $('greet').style.display = h.showGreet === false ? 'none' : '';
-    $('clock').style.display = h.showClock === false ? 'none' : '';
-    $('today').style.display = h.showDate === false ? 'none' : '';
+    const top = scope.querySelector('.top');
+    if (!top) return;
+    top.style.fontFamily = HEADER_FONTS[h.font] || HEADER_FONTS.default;
+    const set = (sel, on) => { const n = scope.querySelector(sel); if (n) n.style.display = on === false ? 'none' : ''; };
+    set('#greet', h.showGreet); set('#clock', h.showClock); set('#today', h.showDate);
+  }
+  function applyHeader() {
+    paintTop(document);
+    // Der Editor zeigt einen Klon: Änderungen dort ebenfalls sichtbar machen.
+    if (typeof edState !== 'undefined' && edState) paintTop(edState.stage);
   }
   function tick() {
     const d = new Date();
@@ -1797,6 +1805,38 @@
       tpl.append(b);
     }
     box.append(tpl);
+    // Eigene Layout-Presets: aktuelle Anordnung benennen, speichern, wieder laden.
+    box.append(mk('h4', '', 'Presets'));
+    const pre = mk('div', 'ed-form');
+    const nameIn = mk('input', 'cfginput');
+    nameIn.placeholder = 'Name des Presets';
+    const saveBtn = mk('button', 'btn ghost', 'Aktuelles Layout speichern');
+    saveBtn.type = 'button';
+    saveBtn.addEventListener('click', () => {
+      const name = nameIn.value.trim() || 'Layout ' + (Object.keys(CFG.presets).length + 1);
+      CFG.presets[name] = JSON.parse(JSON.stringify(edState.layout));
+      saveCfg();
+      renderPalette();
+    });
+    pre.append(nameIn, saveBtn);
+    for (const [name, list] of Object.entries(CFG.presets)) {
+      const row = mk('div', 'ed-formrow');
+      row.style.justifyContent = 'space-between';
+      row.append(mk('span', '', name));
+      const load = mk('button', 'btn ghost', 'Laden');
+      load.type = 'button';
+      load.addEventListener('click', () => {
+        pushUndo();
+        edState.layout = JSON.parse(JSON.stringify(list));
+        placeFrames();
+      });
+      const del = mk('button', 'btn ghost', '✕');
+      del.type = 'button'; del.setAttribute('aria-label', 'Preset löschen');
+      del.addEventListener('click', () => { delete CFG.presets[name]; saveCfg(); renderPalette(); });
+      row.append(load, del);
+      pre.append(row);
+    }
+    box.append(pre);
     // Ausgeblendete Sektionen/Widgets direkt im Editor zurückholen.
     const hidden = CFG.hidden.filter((k) => document.querySelector(
       k.startsWith('sections:') ? '[data-section="' + k.slice(9) + '"]' : '#widgets [data-widget="' + k.slice(8) + '"]'));
