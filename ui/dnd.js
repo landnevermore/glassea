@@ -2,6 +2,8 @@
 // Semantik: Rand = einsetzen, Mitte = tauschen. Ghost folgt dem Cursor per Feder.
 // Wird über den Platzhalter __DND__ in ui/start.html und ui/chrome.html eingebettet.
 let dnd = null;
+const dndByType = new Map(); // type -> registrierte Elemente (für FLIP ohne Voll-DOM-Scan)
+let hitRaf = 0, hitLast = null;
 const DND_REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const dndLine = document.createElement('div');
 dndLine.className = 'dropline';
@@ -105,8 +107,6 @@ function stdDnd(el, opt) {
     }
     document.addEventListener('keydown', onEsc, true);
   };
-  const dndByType = new Map(); // type -> registrierte Elemente (für FLIP ohne Voll-DOM-Scan)
-  let hitRaf = 0, hitLast = null;
   const follow = (e) => {
     const tx = e.clientX - dnd.dx - dnd.rect.left;
     const ty = e.clientY - dnd.dy - dnd.rect.top;
