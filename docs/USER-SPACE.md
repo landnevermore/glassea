@@ -95,6 +95,19 @@ Der User Space ist eine eigenständige Shell, nicht nur ein Panel über dem Brow
 - **Trennung:** Die Browser-Startseite (neuer Tab) bleibt die Web-Einstiegsseite; die User-Space-Home
   ist die Shell-Übersicht darüber – zwei verschiedene Dinge, aber dieselbe Widget-Registry.
 
+### Profil (unten links)
+
+- **Profil-Chip** in der unteren linken Ecke der Shell: Avatar + Name, Fokus-fähig wie alles andere.
+- Klick/OK öffnet die Profil-View (bestehende View, aber vollständig):
+  - **Name** frei setzbar (Textfeld, gespeichert).
+  - **Profilbild** aus einer Bilddatei wählen (PNG/JPG/SVG) oder Emoji + Farbe als Alternative.
+  - Vorschau des Avatars, „Entfernen“ und „Zurücksetzen“.
+- **Persistenz:** `profox-data/profile.json` (`{ name, avatar }`), Avatar als Datei im Datenverzeichnis
+  (kein Base64-Blob im JSON); im User-Space-Payload als `profile` enthalten.
+- **Commands:** `cc:profilset <name>` und `cc:profileavatar` (Dateiauswahl über Rust-Dialog),
+  Ergebnis kommt als neuer Payload zurück.
+- Default: Windows-Benutzername, Avatar = Initial in Akzentfarbe.
+
 ## TV-First Skala (verbindlich)
 
 Der User Space ist ein TV-UI: große Karten, große Panels, große Buttons. Kein kompakter Desktop-Stil.
