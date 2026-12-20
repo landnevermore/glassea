@@ -98,14 +98,19 @@ const probe = () => {
   const p = m[1].split(',').map(Number);
   // Nichts Deckendes gefunden (alpha 0) -> weißer Seitenhintergrund, nicht schwarz.
   const rgb = p.length > 3 && p[3] === 0 ? [255, 255, 255] : p;
-  const key = rgb.join(',');
+  const a = rgb.length > 3 ? rgb[3] : 1;
+  // Alpha behalten: die Startseite ist zu 74 % deckend über Mica – ohne Alpha wirkt die Leiste zu dunkel.
+  const col = a < 1
+    ? 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + a + ')'
+    : 'rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')';
+  const key = col;
   const now = Date.now();
   // Nur bei echter Änderung melden, aber alle 2 s trotzdem wiederholen
   // (eine verlorene Erstmeldung darf die Leiste nicht dauerhaft einfrieren).
   if (key === probe.last && now - (probe.lastAt || 0) < 2000) return;
   probe.last = key; probe.lastAt = now;
   const light = 0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2] > 140;
-  if (window.ipc) window.ipc.postMessage('pagebg ' + (light ? 1 : 0) + ' rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')');
+  if (window.ipc) window.ipc.postMessage('pagebg ' + (light ? 1 : 0) + ' ' + col);
 };
 // Späte Farbwechsel (SPA-Routen, Theme-Umschalter, nachgeladene Header) nachziehen.
 let probeTimer = 0;
