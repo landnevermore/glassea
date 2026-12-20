@@ -183,6 +183,10 @@
   /* Shelf + Lesezeichen-View: Fokusringe wie in der Leiste */
   .bm-crumb:focus-visible, .bm-add:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
   .viewpane { animation: bmIn .18s cubic-bezier(.2,0,0,1) both; }
+  /* User Space: ein Fokusring für alles, was per Tastatur erreichbar ist. */
+  #__profox_cc button:focus-visible, #__profox_cc [role="button"]:focus-visible,
+  #__profox_cc input:focus-visible, #__profox_cc textarea:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: -2px; }
   @media (prefers-reduced-motion: reduce) {
     .bm-row, .viewpane { animation: none; }
     .bm-row.drop, .bm-row.dragging { transform: none; }
@@ -669,8 +673,9 @@
     const viewPane = mk('div', { position: 'absolute', inset: '0', display: 'none', overflowY: 'auto',
       background: C.bg, borderRadius: '16px', padding: '12px 18px 18px', zIndex: '10' });
     const vBtn = (label, onAct) => {
-      const b = mk('button', { border: '1px solid ' + C.stroke, background: C.btn, color: C.fg,
-        borderRadius: '10px', padding: '10px 16px', font: 'inherit', cursor: 'pointer', flex: 'none',
+      const b = mk('button', { height: '30px', border: '1px solid ' + C.stroke, background: C.btn, color: C.fg,
+        borderRadius: '8px', padding: '0 12px', font: 'inherit', fontSize: '12px', cursor: 'pointer', flex: 'none',
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE }, label);
       b.onclick = onAct;
       b.onmouseenter = () => b.style.background = C.hover;
@@ -680,12 +685,13 @@
     };
     // Glas-Icon-Button (gleiche Island-Optik wie in der Leiste).
     const vIconBtn = (parent, icon, title, onAct) => {
-      const b = mk('button', { width: '38px', height: '38px', display: 'grid', placeItems: 'center',
-        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, borderRadius: '10px',
+      const b = mk('button', { width: '30px', height: '30px', display: 'grid', placeItems: 'center',
+        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, borderRadius: '8px',
         cursor: 'pointer', flex: 'none',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
       b.title = title;
-      b.innerHTML = ICON(icon, 18);
+      b.setAttribute('aria-label', title);
+      b.innerHTML = ICON(icon, 16);
       b.onclick = onAct;
       b.onmouseenter = () => { b.style.background = C.hover; b.style.transform = 'translateY(-1px)'; };
       b.onmouseleave = () => { b.style.background = C.btn; b.style.transform = 'none'; };
@@ -694,15 +700,38 @@
       return b;
     };
     const vRow = (label, sub, actions) => {
-      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '14px 16px',
-        margin: '8px 0', border: '1px solid ' + C.stroke, borderRadius: '12px', background: C.btn, minHeight: '58px' });
+      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px',
+        margin: '6px 0', border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, minHeight: '48px' });
       const mid = mk('div', { flex: '1', minWidth: '0' });
-      mid.append(mk('div', {}, label));
+      const lab = mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+        fontSize: '13px' }, label);
+      lab.title = label;
+      mid.append(lab);
       if (sub) mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
       c.append(mid, ...actions);
       viewPane.append(c);
       return c;
+    };
+    // Gemeinsame leere Zustände: gestrichelte Karte, Icon, Titel, Erklärung.
+    const vEmpty = (icon, title, sub) => {
+      const c = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
+        padding: '26px 16px', margin: '8px 0', border: '1px dashed ' + C.stroke, borderRadius: '10px',
+        color: C.sub, textAlign: 'center' });
+      const ic = mk('div', { opacity: '.8' });
+      ic.innerHTML = ICON(icon, 22);
+      c.append(ic, mk('div', { color: C.fg, fontSize: '13px', fontWeight: '600' }, title));
+      if (sub) c.append(mk('div', { fontSize: '12px', maxWidth: '420px' }, sub));
+      viewPane.append(c);
+      return c;
+    };
+    // Release-Notizen (Update-Banner und Profil) – gleiche Box, gleiche Lesbarkeit.
+    const vNotes = (text) => {
+      const n = mk('div', { padding: '10px 12px', margin: '2px 0 8px', border: '1px solid ' + C.stroke,
+        borderRadius: '10px', background: C.btn, color: C.sub, fontSize: '12px', lineHeight: '1.5',
+        maxHeight: '150px', overflowY: 'auto', whiteSpace: 'pre-wrap' }, text);
+      n.setAttribute('aria-label', 'Update-Notizen');
+      return n;
     };
     const closeView = () => {
       viewOpen = false;
@@ -715,26 +744,27 @@
       viewFocus.length = 0;
       viewOpen = true;
       viewPane.style.display = 'block';
-      const head = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '6px 2px 12px' });
+      const head = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '4px 2px 10px' });
       const backBtn = vBtn('Zurück', () => closeView());
-      backBtn.innerHTML = ICON('arrowleft', 15) + '<span style="margin-left:6px">Zurück</span>';
-      head.append(backBtn, mk('div', { fontSize: '20px', fontWeight: '700' }, title));
+      backBtn.innerHTML = ICON('arrowleft', 14) + '<span>Zurück</span>';
+      backBtn.setAttribute('aria-label', 'Zurück zur Übersicht');
+      head.append(backBtn, mk('div', { fontSize: '18px', fontWeight: '700' }, title));
       viewPane.append(head);
       build(head);
       setFocus(0); // Zurück-Button zuerst
     };
     const openSettings = () => openView('Einstellungen', () => {
-    vRow('Startseite', 'Aktuellen Tab zur Startseite machen',
+      vRow('Startseite', 'Aktuellen Tab zur Startseite machen',
         [vBtn('Öffnen', () => { closeUspace(); post('cc:home'); })]);
       vRow('Vollbild', 'F11',
         [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]);
       // Torrent-Schutz: SOCKS5-Proxy für Peer-Verbindungen (DHT wird dann abgeschaltet).
-      const pBox = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
-        borderRadius: '12px', background: C.btn });
-      pBox.append(mk('div', { fontWeight: '600' }, 'SOCKS5-Proxy für Torrents'));
+      const pBox = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
+        borderRadius: '10px', background: C.btn });
+      pBox.append(mk('div', { fontWeight: '600', fontSize: '13px' }, 'SOCKS5-Proxy für Torrents'));
       const pIn = vInput(pBox, 'socks5://host:port oder socks5h://user:pass@host:port');
       pIn.value = torrentProxy || '';
-      pBox.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px' },
+      pBox.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px', lineHeight: '1.5' },
         'Peer-Verbindungen laufen über den Proxy, DHT wird dabei abgeschaltet. Gilt ab dem nächsten Start. Für echten Schutz zusätzlich ein systemweites VPN (WireGuard) nutzen.'));
       const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end' });
       pRow.append(vBtn('Speichern', () => post('cc:torsetproxy ' + pIn.value.trim())));
@@ -744,23 +774,31 @@
     const openProfile = () => openView('Profil', () => {
       vRow('Windows-Benutzer', data.user || 'Unbekannt', []);
       vRow('Datenverzeichnis', data.dataDir, []);
+      const up = data.update || {};
       // Easter Egg: 5 Klicks auf die Version öffnen das Entwickler-Panel.
-      const ver = vRow('Version', 'Glassea ' + (data.version || ''), []);
+      const ver = vRow('Version', 'Glassea ' + (data.version || '') + (up.ready && up.latest ? ' → v' + up.latest : ''), []);
+      ver.tabIndex = 0;
+      ver.setAttribute('role', 'button');
+      ver.setAttribute('aria-label', 'Version');
       let clicks = 0, last = 0;
-      ver.onclick = () => {
+      const hit = () => {
         const now = Date.now();
         clicks = now - last < 1500 ? clicks + 1 : 1;
         last = now;
         if (clicks >= 5) { clicks = 0; openDev(); }
       };
-      const up = data.update || {};
-      vRow('Update', up.ready ? 'v' + up.latest + ' verfügbar' : up.error ? 'Fehler: ' + up.error : 'Aktuell',
-        up.ready && !up.dev ? [vBtn('Installieren', () => post('updateinstall'))] : []);
+      ver.onclick = hit;
+      ver.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hit(); } };
+      const upSub = up.ready
+        ? 'v' + up.latest + ' verfügbar' + (up.dev ? ' · Dev-Build' : ' · installiert beim Beenden')
+        : up.error ? 'Fehler: ' + up.error : 'Aktuell';
+      vRow('Update', upSub, up.ready && !up.dev ? [vBtn('Installieren', () => post('updateinstall'))] : []);
+      if (up.notes) viewPane.append(vNotes(up.notes.slice(0, 2000)));
       vRow('Aussprache', '[GLASS SEA] · /ˈɡlæs siː/', []);
     });
     // Verstecktes Admin-/Dev-Panel: alles einmal durchtesten.
     const openDev = () => openView('Entwickler', () => {
-      const group = (t) => viewPane.append(mk('div', { margin: '14px 0 6px', fontSize: '12px', color: C.sub,
+      const group = (t) => viewPane.append(mk('div', { margin: '14px 0 6px', fontSize: '11px', fontWeight: '600', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       const row = (...btns) => {
         const r = mk('div', { display: 'flex', gap: '8px', flexWrap: 'wrap' });
@@ -804,28 +842,37 @@
     });
     const openExtensions = () => openView('Extensions', () => {
       const exts = data.extensions || [];
-      if (!exts.length) vRow('Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen und Glassea neu starten', []);
-      exts.forEach((n) => vRow(n, 'unpacked extension', []));
+      if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen und Glassea neu starten.');
+      exts.forEach((n) => vRow(n, 'Unpacked Extension', []));
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
     });
     const openApps = () => openView('Apps', () => {
       const cur = tabs.find((t) => t.active) || {};
       // Jede Seite ist installierbar, nicht nur solche mit Manifest.
-      vRow(cur.title || 'Aktuelle Seite', cur.url || '',
-        [vBtn('Als App installieren', () => post('cc:installcurrent'))]);
-      if (!apps.length) vRow('Keine installierten Apps', 'Rechtsklick auf einer Seite -> "Als App installieren"', []);
+      vRow(cur.title || 'Aktuelle Seite', cur.url || 'Kein aktiver Tab',
+        cur.url ? [vBtn('Als App installieren', () => post('cc:installcurrent'))] : []);
+      if (!apps.length) vEmpty('grid', 'Keine installierten Apps', 'Auf einer Seite rechtsklick → „Als App installieren“.');
       apps.forEach((a) => vRow(a.name || a.start_url, a.start_url,
         [vBtn('Öffnen', () => { closeUspace(); post('cc:appopen ' + a.id); }),
          vBtn('Entfernen', () => post('cc:appremove ' + a.id))]));
     });
     const openWidgets = () => openView('Widgets', () => {
       const order = widgetOrder();
+      vRow('Reihenfolge', 'Ziehen oder ↑/↓ – gilt für Startseite und User Space', []);
       order.forEach((id, i) => {
         const w = WIDGETS.find((x) => x.id === id);
         const acts = [];
-        if (i > 0) acts.push(vBtn('↑', () => { widgetMove(id, -1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); }));
-        if (i < order.length - 1) acts.push(vBtn('↓', () => { widgetMove(id, 1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); }));
+        if (i > 0) {
+          const b = vBtn('↑', () => { widgetMove(id, -1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); });
+          b.setAttribute('aria-label', 'Nach oben');
+          acts.push(b);
+        }
+        if (i < order.length - 1) {
+          const b = vBtn('↓', () => { widgetMove(id, 1); pendingView = 'widgets'; window.profox.showUserSpace(lastData); });
+          b.setAttribute('aria-label', 'Nach unten');
+          acts.push(b);
+        }
         acts.push(vBtn(widgetOff(id) ? 'Einblenden' : 'Ausblenden', () => {
           widgetToggle(id);
           // Panel lokal neu aufbauen und Widgets-View wieder öffnen.
@@ -834,12 +881,12 @@
         }));
         vRow(w.label, widgetOff(id) ? 'Ausgeblendet' : 'Sichtbar', acts);
       });
-      const box = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
-        borderRadius: '12px', background: C.btn });
-      box.append(mk('div', { fontWeight: '600' }, 'KI-Adresse'));
+      const box = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
+        borderRadius: '10px', background: C.btn });
+      box.append(mk('div', { fontWeight: '600', fontSize: '13px' }, 'KI-Adresse'));
       const inp = vInput(box, 'https://…?q=');
       inp.value = aiUrl();
-      box.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px' },
+      box.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px', lineHeight: '1.5' },
         'Der eingegebene Text wird als Query-Parameter angehängt, z. B. https://chatgpt.com/?q= oder https://duckduckgo.com/?q='));
       const row = mk('div', { display: 'flex', justifyContent: 'flex-end' });
       row.append(vBtn('Speichern', () => {
@@ -851,9 +898,10 @@
       viewPane.append(box);
     });
     const vInput = (parent, ph, type) => {
-      const i = mk('input', { width: '100%', boxSizing: 'border-box', padding: '10px 14px', margin: '6px 0',
-        border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, color: C.fg,
-        font: 'inherit', outline: 'none' });
+      const i = mk('input', { width: '100%', boxSizing: 'border-box', padding: '8px 12px', margin: '6px 0',
+        border: '1px solid ' + C.stroke, borderRadius: '8px', background: C.btn, color: C.fg,
+        font: 'inherit', fontSize: '13px', outline: 'none',
+        transition: REDUCE ? 'none' : 'border-color .15s ' + EASE });
       i.placeholder = ph;
       i.setAttribute('aria-label', ph);
       i.type = type || 'text';
@@ -866,12 +914,12 @@
     const openCredentials = () => openView('Passwörter', (head) => {
       head.append(mk('div', { flex: '1' }));
       // Formular als Karte - gleiche Optik für Anlegen und Bearbeiten.
-      const form = mk('div', { display: 'none', padding: '14px 16px', margin: '2px 0 10px',
-        border: '1px solid ' + C.stroke, borderRadius: '14px',
+      const form = mk('div', { display: 'none', padding: '12px 14px', margin: '2px 0 10px',
+        border: '1px solid ' + C.stroke, borderRadius: '10px',
         background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
         boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)' });
       const formHead = mk('div', { display: 'flex', alignItems: 'center', gap: '10px' });
-      const formTitle = mk('div', { flex: '1', fontSize: '14px', fontWeight: '600' }, 'Neuer Login');
+      const formTitle = mk('div', { flex: '1', fontSize: '13px', fontWeight: '600' }, 'Neuer Login');
       formHead.append(formTitle);
       form.append(formHead);
       const field = (parent, label, ph, type) => {
@@ -938,8 +986,8 @@
       };
       const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' });
       const cancelBtn = vBtn('Abbrechen', () => resetForm());
-      const addBtn = mk('button', { border: '0', background: ACCENT, color: '#000', borderRadius: '10px',
-        padding: '9px 16px', font: 'inherit', fontWeight: '600', cursor: 'pointer', flex: 'none',
+      const addBtn = mk('button', { border: '0', background: ACCENT, color: '#000', borderRadius: '8px',
+        height: '30px', padding: '0 14px', font: 'inherit', fontSize: '12px', fontWeight: '600', cursor: 'pointer', flex: 'none',
         transition: REDUCE ? 'none' : 'filter .12s ' + EASE });
       addBtn.textContent = 'Hinzufügen';
       addBtn.onclick = submit;
@@ -964,27 +1012,28 @@
       vIconBtn(head, 'download', data.backup ? 'Backup erneut erstellen' : 'Backup erstellen', () => post('cc:credbackup'));
       vIconBtn(head, 'paste', 'Passwörter importieren', () => openCredImport());
       viewPane.append(form);
-      const credSearch = mk('input', { width: '100%', boxSizing: 'border-box', margin: '2px 0 10px', padding: '10px 14px',
-        border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, color: C.fg,
-        font: 'inherit', outline: 'none' });
+      const credSearch = mk('input', { width: '100%', boxSizing: 'border-box', margin: '2px 0 10px', padding: '8px 12px',
+        border: '1px solid ' + C.stroke, borderRadius: '8px', background: C.btn, color: C.fg,
+        font: 'inherit', fontSize: '13px', outline: 'none' });
       credSearch.placeholder = 'Logins filtern…';
+      credSearch.setAttribute('aria-label', 'Logins filtern');
       credSearch.onfocus = () => credSearch.style.borderColor = ACCENT;
       credSearch.onblur = () => credSearch.style.borderColor = C.stroke;
       const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px' });
       viewPane.append(credSearch, grid);
       const credCard = (cred, i) => {
-        const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '10px', padding: '12px',
-          borderRadius: '14px', border: '1px solid ' + C.stroke, position: 'relative',
+        const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px',
+          borderRadius: '10px', border: '1px solid ' + C.stroke, position: 'relative',
           background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', minHeight: '92px',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', minHeight: '88px',
           transition: REDUCE ? 'none' : 'transform .15s ' + EASE });
         c.dataset.credid = i;
         c.onmouseenter = () => c.style.transform = 'translateY(-1px)';
         c.onmouseleave = () => c.style.transform = 'none';
         const top = mk('div', { display: 'flex', alignItems: 'center', gap: '6px' });
-        const dot = mk('div', { width: '34px', height: '34px', borderRadius: '10px', flex: 'none',
+        const dot = mk('div', { width: '30px', height: '30px', borderRadius: '8px', flex: 'none',
           display: 'grid', placeItems: 'center', overflow: 'hidden', fontWeight: '700',
-          fontSize: '15px', color: ACCENT, background: 'rgba(255,255,255,.06)' });
+          fontSize: '14px', color: ACCENT, background: 'rgba(255,255,255,.06)' });
         let host = '';
         try { host = new URL(cred.origin).host; } catch (e) { host = (cred.origin || '').replace(/^https?:\/\//, ''); }
         dot.textContent = (host || '?')[0].toUpperCase();
@@ -1016,11 +1065,12 @@
 
         const actions = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: 'auto' });
         const ibtn = (icon, tip, fn, danger) => {
-          const b = mk('button', { width: '32px', height: '30px', display: 'grid', placeItems: 'center',
+          const b = mk('button', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
             border: '0', background: 'transparent',
-            color: danger ? '#ff8787' : C.fg, cursor: 'pointer', flex: 'none',
+            color: danger ? '#ff8787' : C.fg, cursor: 'pointer', flex: 'none', borderRadius: '7px',
             transition: REDUCE ? 'none' : 'background .12s ' + EASE });
           b.title = tip;
+          b.setAttribute('aria-label', tip);
           b.innerHTML = ICON(icon, 14);
           b.onclick = (ev) => { ev.stopPropagation(); fn(b); };
           b.onmouseenter = () => b.style.background = C.hover;
@@ -1030,7 +1080,7 @@
         };
         // Zusammengehörige Aktionen als eine Pill-Gruppe mit Trennlinien.
         const group = (...btns) => {
-          const g = mk('div', { display: 'inline-flex', alignItems: 'center', borderRadius: '999px',
+          const g = mk('div', { display: 'inline-flex', alignItems: 'center', borderRadius: '8px',
             border: '1px solid ' + C.stroke, background: C.btn, overflow: 'hidden', flex: 'none' });
           btns.forEach((b, idx) => {
             if (idx) b.style.borderLeft = '1px solid ' + C.stroke;
@@ -1085,8 +1135,9 @@
           .map((c, i) => ({ c, i }))
           .filter(({ c }) => !q || (c.origin + ' ' + c.user).toLowerCase().includes(q));
         if (!hits.length) {
-          grid.append(mk('div', { padding: '18px 8px', color: C.sub },
-            q ? 'Keine Treffer' : 'Keine gespeicherten Logins – oben rechts mit + anlegen.'));
+          grid.append(mk('div', { gridColumn: '1 / -1', padding: '26px 16px', color: C.sub, textAlign: 'center',
+            border: '1px dashed ' + C.stroke, borderRadius: '10px', fontSize: '12px' },
+          q ? 'Keine Treffer' : 'Keine gespeicherten Logins – oben rechts mit + anlegen.'));
         }
         hits.forEach(({ c, i }) => credCard(c, i));
       };
@@ -1104,13 +1155,13 @@
       }
       browsers.forEach((b) => vRow(b.label, 'Gespeicherte Passwörter übernehmen',
         [vBtn('Importieren', () => post('cc:credimport ' + b.id))]));
-      const box = mk('div', { margin: '8px 0', padding: '14px 16px', border: '1px solid ' + C.stroke,
-        borderRadius: '12px', background: C.btn });
-      box.append(mk('div', { fontWeight: '600' }, 'CSV-Import'));
-      box.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px' },
+      const box = mk('div', { margin: '6px 0', padding: '12px 14px', border: '1px solid ' + C.stroke,
+        borderRadius: '10px', background: C.btn });
+      box.append(mk('div', { fontWeight: '600', fontSize: '13px' }, 'CSV-Import'));
+      box.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px', lineHeight: '1.5' },
         'Export aus Chrome/Edge/Brave, Bitwarden, 1Password, KeePass … – Datei wählen oder Inhalt einfügen.'));
       const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '110px', marginTop: '10px',
-        padding: '10px 12px', border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.bg,
+        padding: '8px 10px', border: '1px solid ' + C.stroke, borderRadius: '8px', background: C.bg,
         color: C.fg, font: '12px Consolas, monospace', outline: 'none', resize: 'vertical' });
       ta.placeholder = 'CSV hier einfügen…';
       ta.onfocus = () => ta.style.borderColor = ACCENT;
@@ -1137,29 +1188,29 @@
     });
 
     const railItem = (icon, label, target) => {
-      const b = mk('button', { display: 'flex', alignItems: 'center', gap: '10px', border: '0',
-        background: 'transparent', color: C.fg, textAlign: 'left', padding: '10px 12px',
-        borderRadius: '10px', font: '14px inherit', cursor: 'pointer',
-        transition: REDUCE ? 'none' : 'background .15s ' + EASE });
-      b.innerHTML = '<span style="display:grid;color:' + ACCENT + '">' + ICON(icon, 18) + '</span><span>' + label + '</span>';
+      const b = mk('button', { display: 'flex', alignItems: 'center', gap: '8px', border: '0',
+        background: 'transparent', color: C.sub, textAlign: 'left', padding: '8px 10px',
+        borderRadius: '8px', font: '13px inherit', cursor: 'pointer',
+        transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', color .15s ' + EASE });
+      b.innerHTML = '<span style="display:grid">' + ICON(icon, 16) + '</span><span>' + label + '</span>';
       b.onclick = () => {
         if (typeof target === 'function') { target(); return; }
         const t = content.querySelector('#' + target);
         if (t) t.scrollIntoView({ block: 'start', behavior: REDUCE ? 'auto' : 'smooth' });
       };
-      b.onmouseenter = () => b.style.background = C.hover;
-      b.onmouseleave = () => b.style.background = 'transparent';
+      b.onmouseenter = () => { b.style.background = C.hover; b.style.color = C.fg; };
+      b.onmouseleave = () => { b.style.background = 'transparent'; b.style.color = C.sub; };
       focusables.push(b);
       rail.append(b);
     };
 
     const tile = (icon, label, sub, action) => {
-      const t = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '6px',
-        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, padding: '14px', minHeight: '92px',
-        borderRadius: '12px', cursor: 'pointer', textAlign: 'left', font: 'inherit',
+      const t = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px',
+        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, padding: '12px', minHeight: '84px',
+        borderRadius: '10px', cursor: 'pointer', textAlign: 'left', font: 'inherit',
         transition: REDUCE ? 'none' : 'transform .16s ' + EASE + ', background .15s ' + EASE });
-      t.innerHTML = '<span style="color:' + ACCENT + '">' + ICON(icon, 24) + '</span>';
-      t.append(mk('div', { fontSize: '15px', fontWeight: '600' }, label));
+      t.innerHTML = '<span style="color:' + ACCENT + '">' + ICON(icon, 22) + '</span>';
+      t.append(mk('div', { fontSize: '13px', fontWeight: '600' }, label));
       if (sub) t.append(mk('div', { fontSize: '12px', color: C.sub }, sub));
       t.onclick = () => { if (typeof action === 'function') action(); else { post(action); closeUspace(); } };
       t.onmouseenter = () => t.style.background = C.hover;
@@ -1170,7 +1221,7 @@
 
     let grid = null;
     const section = (title, sid) => {
-      const h = mk('div', { padding: '16px 6px 8px', color: C.sub, fontSize: '12px', fontWeight: '600',
+      const h = mk('div', { padding: '14px 4px 6px', color: C.sub, fontSize: '11px', fontWeight: '600',
         letterSpacing: '.6px', textTransform: 'uppercase' }, title);
       if (sid) h.id = sid;
       content.append(h);
@@ -1178,34 +1229,42 @@
       content.append(grid);
     };
     const iact = (icon, msg, disabled) => {
-      const b = mk('button', { border: '0', background: 'none', color: C.fg, width: '32px', height: '32px',
-        borderRadius: '8px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
+      const b = mk('button', { border: '0', background: 'none', color: C.fg, width: '28px', height: '28px',
+        borderRadius: '7px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
         opacity: disabled ? '.35' : '1' });
-      b.setAttribute('aria-label', icon === 'x' ? 'Schließen' : icon);
-      b.innerHTML = ICON(icon, 16);
-      b.onmouseenter = () => b.style.background = C.hover;
+      b.setAttribute('aria-label', icon === 'x' ? 'Tab schließen' : icon);
+      b.innerHTML = ICON(icon, 14);
+      b.onmouseenter = () => { if (!disabled) b.style.background = C.hover; };
       b.onmouseleave = () => b.style.background = 'none';
       b.onclick = (e) => { e.stopPropagation(); if (!disabled) { post(msg); closeUspace(); } };
       return b;
     };
     const cardRow = (icon, label, sub, actions, primary) => {
-      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 14px',
-        minHeight: '58px', borderRadius: '10px', background: C.btn, border: '1px solid ' + C.stroke,
+      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px',
+        minHeight: '48px', borderRadius: '10px', background: C.btn, border: '1px solid ' + C.stroke,
         cursor: primary ? 'pointer' : 'default',
         transition: REDUCE ? 'none' : 'background .12s ' + EASE + ', transform .16s ' + EASE });
       c.onmouseenter = () => { c.style.background = C.hover; };
       c.onmouseleave = () => { if (focusables[fi] !== c) c.style.background = C.btn; };
-      const ic = mk('div', { width: '30px', height: '30px', display: 'grid', placeItems: 'center',
+      const ic = mk('div', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
         flex: 'none', color: ACCENT });
-      ic.innerHTML = ICON(icon, 18);
-      const mid = mk('div', { flex: '1', overflow: 'hidden' });
-      mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '14px' }, label));
+      ic.innerHTML = ICON(icon, 16);
+      const mid = mk('div', { flex: '1', minWidth: '0', overflow: 'hidden' });
+      mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px' }, label));
       if (sub) mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
         overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
       c.append(ic, mid, ...actions);
       if (primary) {
         c.dataset.primary = primary;
+        c.tabIndex = 0;
+        c.setAttribute('role', 'button');
+        c.setAttribute('aria-label', label + (sub ? ' – ' + sub : ''));
         c.onclick = (e) => { if (e.target.closest('button')) return; post(primary); closeUspace(); };
+        c.onkeydown = (e) => {
+          if (e.target !== c || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          c.click();
+        };
         focusables.push(c);
       }
       grid.append(c);
@@ -1363,6 +1422,7 @@
             border: '0', background: 'none', color: C.fg, borderRadius: '8px', cursor: 'pointer',
             flex: 'none', opacity: '.85' });
           b.title = tip;
+          b.setAttribute('aria-label', tip);
           b.innerHTML = ICON(iconName, 14);
           b.onclick = (ev) => { ev.stopPropagation(); fn(); };
           b.onmouseenter = () => b.style.background = C.hover;
@@ -1499,10 +1559,10 @@
       const active = downloads.filter((d) => d.state === 'progress');
       const done = downloads.filter((d) => d.state === 'done');
       const failed = downloads.filter((d) => d.state === 'failed');
-      const group = (t) => viewPane.append(mk('div', { margin: '16px 0 4px', fontSize: '12px', color: C.sub,
+      const group = (t) => viewPane.append(mk('div', { margin: '14px 0 6px', fontSize: '11px', fontWeight: '600', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       if (!downloads.length) {
-        vRow('Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.', []);
+        vEmpty('download', 'Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.');
         return;
       }
       // Stats aus den Feldern, die der Download-Manager ohnehin liefert – nichts extra gespeichert.
@@ -1511,9 +1571,9 @@
       const strip = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
         gap: '8px', margin: '4px 0 10px' });
       const stat = (label, value) => {
-        const c = mk('div', { padding: '12px 14px', borderRadius: '12px',
+        const c = mk('div', { padding: '10px 12px', borderRadius: '10px',
           border: '1px solid ' + C.stroke, background: C.btn });
-        c.append(mk('div', { fontSize: '20px', fontWeight: '700' }, value),
+        c.append(mk('div', { fontSize: '18px', fontWeight: '700' }, value),
           mk('div', { fontSize: '12px', color: C.sub, marginTop: '2px' }, label));
         strip.append(c);
       };
@@ -1531,8 +1591,8 @@
         group('Aktiv (' + active.length + ')');
         for (const d of active) {
           const pct = d.total ? Math.round(d.received / d.total * 100) : 0;
-          const c = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
-            borderRadius: '12px', background: C.btn, display: 'flex', flexDirection: 'column', gap: '10px' });
+          const c = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
+            borderRadius: '10px', background: C.btn, display: 'flex', flexDirection: 'column', gap: '8px' });
           const row = mk('div', { display: 'flex', alignItems: 'center', gap: '12px' });
           const ic = mk('div', { color: ACCENT, display: 'grid', flex: 'none' });
           ic.innerHTML = ICON('download', 20);
@@ -1588,7 +1648,7 @@
     });
     const openHistory = () => openView('Verlauf', () => {
       if (!history.length) {
-        vRow('Kein Verlauf', 'Besuchte Seiten erscheinen hier.', []);
+        vEmpty('clock', 'Kein Verlauf', 'Besuchte Seiten erscheinen hier.');
         return;
       }
       history.forEach(([t, u]) => vRow(t || u, u.replace(/^https?:\/\//, ''),
@@ -1652,8 +1712,8 @@
     };
     const aiUrl = () => localStorage.getItem(AI_KEY) || AI_DEFAULT;
     const wInput = (ph) => {
-      const i = mk('input', { flex: '1', minWidth: '0', padding: '9px 12px', borderRadius: '10px',
-        border: '1px solid ' + C.stroke, background: 'transparent', color: C.fg, font: 'inherit', outline: 'none' });
+      const i = mk('input', { flex: '1', minWidth: '0', padding: '8px 10px', borderRadius: '8px',
+        border: '1px solid ' + C.stroke, background: 'transparent', color: C.fg, font: 'inherit', fontSize: '13px', outline: 'none' });
       i.placeholder = ph;
       i.onfocus = () => i.style.borderColor = ACCENT;
       i.onblur = () => i.style.borderColor = C.stroke;
@@ -1690,10 +1750,11 @@
           closeUspace();
         };
         inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
-        const goBtn = mk('button', { width: '36px', height: '36px', display: 'grid', placeItems: 'center',
+        const goBtn = mk('button', { width: '32px', height: '32px', display: 'grid', placeItems: 'center',
           flex: 'none', border: '1px solid ' + C.stroke, background: C.btn, color: ACCENT,
-          borderRadius: '10px', cursor: 'pointer' });
+          borderRadius: '8px', cursor: 'pointer' });
         goBtn.innerHTML = ICON('chevronright', 16);
+        goBtn.setAttribute('aria-label', 'Frage absenden');
         goBtn.onclick = go;
         goBtn.onmouseenter = () => goBtn.style.background = C.hover;
         goBtn.onmouseleave = () => goBtn.style.background = C.btn;
@@ -1754,9 +1815,9 @@
       } },
     ];
     const wCard = (w) => {
-      const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '14px',
+      const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px',
         position: 'relative',
-        border: '1px solid ' + C.stroke, borderRadius: '14px', background: C.btn, minHeight: '112px',
+        border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, minHeight: '100px',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE });
       const h = mk('div', { display: 'flex', alignItems: 'center', gap: '8px', color: C.sub,
         fontSize: '11px', fontWeight: '600', letterSpacing: '.6px', textTransform: 'uppercase' });
@@ -1785,11 +1846,12 @@
     const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'baseline', gap: '10px', padding: '10px 6px 0' });
     head.append(mk('div', { fontSize: '20px', fontWeight: '700' }, 'User Space'));
     content.append(head);
-    const search = mk('input', { width: '100%', boxSizing: 'border-box', margin: '10px 0 4px', padding: '13px 16px',
+    const search = mk('input', { width: '100%', boxSizing: 'border-box', margin: '10px 0 4px', padding: '10px 14px',
       border: '1px solid ' + C.stroke, borderRadius: '10px',
-      background: C.btn, color: C.fg, font: '16px inherit', outline: 'none',
+      background: C.btn, color: C.fg, font: '13px inherit', outline: 'none',
       transition: REDUCE ? 'none' : 'border-color .15s ' + EASE });
     search.placeholder = 'Suchen oder Adresse eingeben…';
+    search.setAttribute('aria-label', 'Suchen oder Adresse eingeben');
     search.onfocus = () => { search.style.borderColor = ACCENT; search.style.boxShadow = '0 0 0 3px color-mix(in srgb, ' + ACCENT + ' 30%, transparent)'; };
     search.onblur = () => { search.style.borderColor = C.stroke; search.style.boxShadow = 'none'; };
     search.onkeydown = (e) => {
@@ -1817,8 +1879,8 @@
         .filter(([label, keys]) => (label + ' ' + keys).toLowerCase().includes(q))
         .slice(0, 4)
         .forEach(([label, , run]) => {
-          const h = mk('button', { padding: '10px 14px', borderRadius: '10px', background: C.btn,
-            border: '1px solid ' + C.stroke, cursor: 'pointer', color: C.fg, font: 'inherit',
+          const h = mk('button', { padding: '8px 12px', borderRadius: '8px', background: C.btn,
+            border: '1px solid ' + C.stroke, cursor: 'pointer', color: C.fg, font: 'inherit', fontSize: '12px',
             textAlign: 'left', width: '100%' }, label);
           h.className = 'hit';
           h.onclick = () => run();
@@ -1865,15 +1927,18 @@
     // Update-Hinweis: sichtbar im User Space; Installation beim Beenden oder per Klick.
     const up = data.update || {};
     if (up.ready || up.error) {
-      const banner = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px',
-        margin: '0 0 12px', borderRadius: '12px', border: '1px solid ' + (up.ready ? ACCENT : C.stroke),
+      const banner = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px',
+        margin: '0 0 10px', borderRadius: '10px', border: '1px solid ' + (up.ready ? ACCENT : C.stroke),
         background: up.ready ? 'color-mix(in srgb, ' + ACCENT + ' 16%, transparent)' : C.btn });
-      banner.append(mk('div', { flex: '1', minWidth: '0' },
+      banner.setAttribute('role', up.error ? 'alert' : 'status');
+      const ic = mk('div', { display: 'grid', flex: 'none', color: up.ready ? ACCENT : C.sub });
+      ic.innerHTML = ICON(up.ready ? 'download' : 'shield', 16);
+      banner.append(ic, mk('div', { flex: '1', minWidth: '0', fontSize: '12px', lineHeight: '1.5' },
         up.ready ? 'Update v' + up.latest + (up.dev ? ' verfügbar (Dev-Build – keine Installation)' : ' bereit – installiert beim Beenden')
           : 'Update-Prüfung fehlgeschlagen: ' + up.error));
       if (up.ready && !up.dev) {
-        const b = mk('button', { border: '1px solid ' + ACCENT, background: 'transparent', color: C.fg,
-          borderRadius: '10px', padding: '8px 14px', font: 'inherit', cursor: 'pointer', flex: 'none' },
+        const b = mk('button', { height: '30px', border: '1px solid ' + ACCENT, background: 'transparent', color: C.fg,
+          borderRadius: '8px', padding: '0 12px', font: 'inherit', fontSize: '12px', cursor: 'pointer', flex: 'none' },
           'Jetzt installieren & neu starten');
         b.onclick = () => post('updateinstall');
         focusables.push(b);
@@ -1881,27 +1946,29 @@
       }
       if (up.ready && up.notes) {
         banner.style.flexWrap = 'wrap';
-        banner.append(mk('div', { flexBasis: '100%', maxHeight: '150px', overflowY: 'auto', fontSize: '12px',
-          color: C.sub, whiteSpace: 'pre-wrap', marginTop: '6px', paddingTop: '8px', borderTop: '1px solid ' + C.stroke },
-          up.notes.slice(0, 2000)));
+        const notes = vNotes(up.notes.slice(0, 2000));
+        notes.style.flexBasis = '100%';
+        notes.style.margin = '6px 0 0';
+        banner.append(notes);
       }
       content.prepend(banner);
     }
 
     // Aufbau wie im Startseiten-Editor: Kopfleiste, Hauptbereich, Fußleiste.
-    const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '10px 20px',
+    const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px',
       borderBottom: '1px solid ' + C.stroke });
-    bar.append(mk('strong', { fontSize: '15px', letterSpacing: '.3px' }, 'User Space'),
+    bar.append(mk('strong', { fontSize: '14px', letterSpacing: '.3px' }, 'User Space'),
       mk('span', { color: C.sub, fontSize: '12px' }, 'Strg+K · Esc schließt · Pfeile navigieren'));
     const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '10px',
-      padding: '12px', position: 'relative' });
+      padding: '10px 12px', position: 'relative' });
     mainRow.append(rail, content, viewPane);
-    const foot = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '10px 20px',
+    const foot = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px',
       borderTop: '1px solid ' + C.stroke });
-    const closeBtn = mk('button', { marginLeft: 'auto', padding: '8px 18px', borderRadius: '999px',
-      border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '13px',
+    const closeBtn = mk('button', { marginLeft: 'auto', height: '30px', padding: '0 14px', borderRadius: '8px',
+      border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '12px',
       cursor: 'pointer' }, 'Schließen');
     closeBtn.onclick = () => closeUspace();
+    closeBtn.setAttribute('aria-label', 'User Space schließen');
     focusables.push(closeBtn);
     foot.append(mk('span', { color: C.sub, fontSize: '12px' }, 'Klick außerhalb oder Esc zum Schließen'), closeBtn);
     card.append(bar, mainRow, foot);
@@ -2106,9 +2173,9 @@
       return b;
     };
     for (const d of ['1', '2', '3', '4', '5', '6', '7', '8', '9']) mkKey(d, () => press(d));
-    mkKey('&#9003;', () => backspace(), false); // ⌫
+    mkKey('&#9003;', () => backspace(), false).setAttribute('aria-label', 'Ziffer löschen'); // ⌫
     mkKey('0', () => press('0'));
-    mkKey('&#10140;', () => commit(), true); // ➜
+    mkKey('&#10140;', () => commit(), true).setAttribute('aria-label', 'PIN bestätigen'); // ➜
 
     const err = mk('div', { color: '#ff8787', fontSize: '12px', minHeight: '16px', marginTop: '10px' });
     err.setAttribute('aria-live', 'assertive');
