@@ -55,3 +55,32 @@ Skeleton-Nachbau, mit Grid, Resize, freier Anordnung und eigenen Widgets aus Kat
 - Jede Anordnung ist symmetrisch: Zeilen zentriert, Breiten links/rechts der Mitte ausgeglichen.
 - Layout überlebt Neustart (`profox-data/start.json`).
 - Bestehende Layouts werden migriert, nichts geht verloren.
+
+## Design-Sprache: Startseite = Main-Leiste
+
+Verbindlich: Die Startseite sieht aus wie die Buttons der Main-Leiste – das ist das Hauptdesign.
+Die Leisten-Optik ist in `ui/chrome.html` definiert und wandert als gemeinsame Komponenten in `ui/theme.css`.
+
+- **Islands statt Karten:** `background: var(--layer); border: 1px solid var(--stroke); border-radius: 10px;
+  backdrop-filter: blur(22px) saturate(1.35); box-shadow: 0 2px 10px rgba(0,0,0,.18), inset 0 1px 0 rgba(255,255,255,.05)`.
+- **Radien:** 8px für Buttons/Controls, 10px für Islands. Keine 18–24px-Karten mehr.
+- **Größen:** Controls 28–32px hoch, Icons 14–16px, Basisschrift 12–13px (wie `#url` und Tabs).
+- **Zustände:** transparent → `--layer` (Hover) → `--layer-press` (Aktiv); Akzent nur für aktiven Zustand, Favoriten und Fokus.
+- **Gruppierung:** zusammengehörige Controls in einem Island (`#actions`, `#winbtns`, `#navpill`-Muster), nicht jedes Element einzeln.
+- **Selektoren:** aktives Element mit Akzent-Linie oben (wie `.tab.active::after`).
+- Konkret: Hero-Suche im `#bar`-Makeup (radius 10px statt 999px), Kacheln/Widgets als Islands,
+  Sektions-Titel wie die Tab-Leiste, Buttons wie `.btn` / `.nav`.
+
+## Roadmap zur perfekten Startseite
+
+1. **Design-Angleichung:** Islands, Radien, Größen, Zustände aus der Main-Leiste übernehmen
+   (gemeinsame Klassen in `theme.css`), Startseite komplett umstellen.
+2. **Layout-Modell + Editor:** Registry, Migration, Grid, Skeleton-Editor, Resize, Symmetrie (Issue #1).
+3. **Widget-Katalog:** Notizen, Links, RSS, Uhr, Wetter, Lesezeichen, Nachrichten, Meistbesucht, Zuletzt gesucht
+   – alle über Katalog + Konfiguration, kein freies HTML/JS.
+4. **Suche & Vorschläge:** Verlauf, Lesezeichen und Such-Kürzel (`!g`, `!w`) in einer Vorschlagsliste,
+   KI-Adresse wie im User Space.
+5. **Presets & Profile:** mehrere Layouts speichern/wechseln, Layout pro Profil, Zurücksetzen.
+6. **Politur:** Performance (lange Listen), Kontrast, Fokus, Reduced Motion, leere Zustände.
+
+Reihenfolge: 1 vor 2, weil der Editor die Design-Komponenten direkt mitbenutzt.
