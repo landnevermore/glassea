@@ -504,12 +504,16 @@ fn reg_value(key: &str, name: &str) -> Option<String> {
 }
 
 fn dark_mode() -> bool {
-    reg_value(
-        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-        "AppsUseLightTheme",
-    )
-    .map(|v| v != "0x1")
-    .unwrap_or(true)
+    // reg query spawnt reg.exe (~20-50 ms) und wird pro Navigation abgefragt - einmal cachen.
+    static DARK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *DARK.get_or_init(|| {
+        reg_value(
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+            "AppsUseLightTheme",
+        )
+        .map(|v| v != "0x1")
+        .unwrap_or(true)
+    })
 }
 
 /// Windows-Akzentfarbe: Explorer-Accent (ABGR) bevorzugt, sonst DWM-Tint (ARGB).
