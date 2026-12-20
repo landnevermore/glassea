@@ -279,6 +279,10 @@
   .ed-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px;
     background: var(--surface-3); border: 1px solid var(--stroke); }
   .ed-form[hidden] { display: none; }
+  /* Konfiguration schwebt über dem Widget statt rechts in der Palette zu hängen. */
+  .ed-pop { position: fixed; z-index: 90; width: min(420px, 92vw); max-height: min(70vh, 560px); overflow: auto;
+    background: var(--bg); border: 1px solid var(--stroke); border-radius: 14px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, .55); padding: 14px; }
   .ed-form h4 { color: var(--text); }
   .ed-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
   .ed-field .cfginput { padding: 9px 12px; border-radius: 8px; font-size: 13px; }
@@ -1700,6 +1704,8 @@
     if (!st) return;
     if (e.key === 'Escape') {
       if (dnd) return; /* laufendes Ziehen wird von stdDnd abgebrochen */
+      const pop = st.overlay.querySelector('.ed-pop');
+      if (pop) { e.preventDefault(); e.stopPropagation(); pop.remove(); return; }
       e.preventDefault(); e.stopPropagation(); closeEditor(); return;
     }
     if (e.target.matches && e.target.matches('input, textarea, select')) return;
@@ -1763,17 +1769,12 @@
     create.type = 'button';
     create.addEventListener('click', () => openConfig(null));
     box.append(create);
-    const form = mk('div', 'ed-form');
-    form.hidden = true;
-    box.append(form);
   }
   function openConfig(item) {
     const st = edState;
     if (!st) return;
-    const box = st.overlay.querySelector('.ed-form');
-    if (!box) return;
-    box.hidden = false;
-    box.textContent = '';
+    const box = mk('div', 'ed-form ed-pop');
+    st.overlay.append(box);
     const isNew = !item;
     const draft = item ? JSON.parse(JSON.stringify(item)) : { id: '', type: 'note', cell: nextFree(4, 2), config: {} };
     draft.config = draft.config || {};
@@ -1840,7 +1841,7 @@
     const row = mk('div', 'ed-formrow');
     const cancel = mk('button', 'btn ghost', 'Zurück');
     cancel.type = 'button';
-    cancel.addEventListener('click', () => { box.hidden = true; });
+    cancel.addEventListener('click', () => { box.remove(); });
     const ok = mk('button', 'btn', isNew ? 'Hinzufügen' : 'Speichern');
     ok.type = 'button';
     ok.addEventListener('click', () => {
@@ -1859,11 +1860,22 @@
         if (cur) { cur.config = draft.config; cur.cell = draft.cell; refreshFrame(cur); }
       }
       placeFrames();
-      box.hidden = true;
+      box.remove();
     });
     row.append(cancel, ok);
     box.append(row);
-    box.scrollIntoView({ block: 'nearest', behavior: reduce ? 'auto' : 'smooth' });
+    // Über dem Widget schweben; bei Platzmangel darunter, sonst zentriert.
+    const br = box.getBoundingClientRect();
+    const anchor = isNew ? null : st.frames.get(item.id);
+    if (anchor) {
+      const r = anchor.getBoundingClientRect();
+      box.style.left = Math.max(8, Math.min(innerWidth - br.width - 8, r.left + (r.width - br.width) / 2)) + 'px';
+      const above = r.top - br.height - 10;
+      box.style.top = (above > 8 ? above : Math.min(innerHeight - br.height - 8, r.bottom + 10)) + 'px';
+    } else {
+      box.style.left = ((innerWidth - br.width) / 2) + 'px';
+      box.style.top = ((innerHeight - br.height) / 2) + 'px';
+    }
   }
 
   $('editBtn').addEventListener('click', openEditor);
