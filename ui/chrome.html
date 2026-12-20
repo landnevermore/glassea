@@ -897,8 +897,6 @@
       // Rail-Markierung: aktive Seite erkennbar (Start = Home).
       const navM = MODULES.find((x) => x.label === title);
       setRailCurrent(navM ? railNodes.get(navM.id) : null);
-      // In Unterseiten gibt es den Zurück-Weg - der Schließen-Button stört dort nur.
-      if (closeBtn) closeBtn.style.display = 'none';
       if (viewOpen && viewPane.__view) viewStack.push({ ...viewPane.__view, top: viewPane.scrollTop });
       else if (!viewOpen) { viewTrigger = document.activeElement; card.style.transform = ''; }
       viewPane.__view = { title, build };
@@ -918,7 +916,6 @@
       viewFocus.length = 0;
       setBackgroundInert(false);
       setRailCurrent(railHome);
-      if (closeBtn) closeBtn.style.display = '';
       const idx = viewTrigger && viewTrigger.isConnected ? focusables.indexOf(viewTrigger) : -1;
       if (idx >= 0) setFocus(idx);
       else if (viewTrigger && viewTrigger.isConnected) viewTrigger.focus();
