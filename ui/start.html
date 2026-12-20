@@ -294,10 +294,6 @@
     background: color-mix(in srgb, var(--accent) 4%, transparent); }
   .ed-frame.unbalanced { border-color: color-mix(in srgb, #e0a23c 80%, transparent); border-style: dashed; }
   .ed-frame.sel, .ed-frame:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .ed-sizes { display: flex; gap: 4px; }
-  .ed-sizes button { padding: 2px 8px; border-radius: 6px; border: 1px solid var(--stroke);
-    background: var(--surface); color: var(--text); font: inherit; font-size: 11px; cursor: pointer; }
-  .ed-sizes button:hover { border-color: var(--accent); }
   .ed-fhead { display: flex; align-items: center; gap: 8px; padding: 4px 8px; cursor: grab; user-select: none;
     border-radius: 10px 10px 0 0; font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
     color: var(--muted); background: color-mix(in srgb, var(--accent) 20%, var(--bg)); }
@@ -346,7 +342,7 @@
 <main>
   <header class="top">
     <h1 id="greet">Willkommen</h1>
-    <div class="clock"><span class="time" id="clock">--:--</span><span class="date" id="today"></span><button class="gear" type="button" id="layoutCfg" aria-label="Layout anpassen">⠿</button></div>
+    <div class="clock"><span class="time" id="clock">--:--</span><span class="date" id="today"></span></div>
   </header>
 
   <section class="hero" data-section="hero">
@@ -572,12 +568,6 @@
   /* Standard-DnD für alle sortierbaren Flächen (docs/UI-CONVENTIONS.md):
      Linie an den Rändern = einsetzen, Outline in der Mitte = tauschen.
      opt = { type, id, get, set, apply, axis: 'x'|'y', handle?, keys? } */
-  function hideItem(key, id) {
-    const k = key + ':' + id;
-    if (!CFG.hidden.includes(k)) CFG.hidden.push(k);
-    CFG[key] = CFG[key].filter((x) => x !== id);
-    saveCfg();
-  }
   function showItem(key, id) {
     CFG.hidden = CFG.hidden.filter((x) => x !== key + ':' + id);
     saveCfg();
@@ -956,12 +946,10 @@
     sheet.dataset.back = back;
     sheet.hidden = false;
     document.querySelector('main').inert = true;
-    $('sheetTitle').textContent = kind === 'wx' ? 'Wetter' : kind === 'news' ? 'Nachrichten' : 'Layout';
+    $('sheetTitle').textContent = kind === 'wx' ? 'Wetter' : 'Nachrichten';
     $('sheetSub').textContent = kind === 'wx'
       ? 'Anbieter wählen und Ort suchen – alle Angaben werden gespeichert.'
-      : kind === 'news'
-        ? 'Quellen wählen – die Schlagzeilen wechseln ausgewogen zwischen ihnen.'
-        : 'Sektionen und Widgets ein- oder ausblenden – Reihenfolge per Ziehen am Griff oder Alt+Pfeil.';
+      : 'Quellen wählen – die Schlagzeilen wechseln ausgewogen zwischen ihnen.';
     renderSheet();
   }
   function closeSheet() {
@@ -1089,46 +1077,17 @@
       );
       body.append(quick);
       $('sheetNow').textContent = count.textContent;
-    } else {
-      const groups = [
-        ['sections', '[data-section]', 'Sektionen'],
-        ['widgets', '#widgets [data-widget]', 'Widgets'],
-      ];
-      for (const [key, sel, label] of groups) {
-        body.append(heading(label));
-        const opts = document.createElement('div'); opts.className = 'opts';
-        for (const e of document.querySelectorAll(sel)) {
-          const id = key === 'sections' ? e.dataset.section : e.dataset.widget;
-          const name = key === 'sections' ? (e.getAttribute('aria-label') || id)
-            : (e.querySelector('.lbl')?.textContent || id).trim().split(/\s+/).slice(0, 2).join(' ');
-          const visible = !CFG.hidden.includes(key + ':' + id);
-          opts.append(optBtn(name, visible ? 'sichtbar' : 'ausgeblendet', visible, () => {
-            if (visible) hideItem(key, id); else showItem(key, id);
-            if (key === 'sections') applySectionOrder(); else applyWidgetOrder();
-            renderSheet();
-          }));
-        }
-        body.append(opts);
-      }
-      $('sheetNow').textContent = 'Reihenfolge: ziehen oder Alt+Pfeil';
     }
     focusEl(body.querySelector('[data-f]'));
   }
   $('wxCard').addEventListener('click', () => openSheet('wx', 'wxCard'));
   $('newsCfg').addEventListener('click', () => openSheet('news', 'newsCfg'));
-  $('layoutCfg').addEventListener('click', () => openSheet('widgets', 'layoutCfg'));
 
   /* ---- Startseiten-Layout: Registry, Migration, 12-Spalten-Grid (docs/START-EDITOR.md) ---- */
   const GRID = { cols: 12, row: 88, gap: 16 };
   /* Standard-Größen (Apple-artig): bewusst beschränkte Ladder, immer gerade Breite.
      Zeilen werden beim Übernehmen zentriert, damit Symmetrie garantiert bleibt. */
   const SIZE_STEPS = [[2, 1], [2, 2], [4, 1], [4, 2], [4, 4], [6, 2], [6, 4], [12, 1], [12, 2], [12, 4]];
-  const SIZE_LEVELS = { s: [2, 2], m: [4, 2], l: [6, 4], xl: [12, 4] };
-  const levelSize = (type, lvl) => {
-    const min = type === 'hero' ? { w: 12, h: 1 } : (WIDGETS[type].min || { w: 2, h: 1 });
-    const [w, h] = SIZE_LEVELS[lvl] || SIZE_LEVELS.m;
-    return { w: Math.max(min.w, w), h: Math.max(min.h, h) };
-  };
   const sizeClass = (c) => (c.w <= 2 ? 'xs' : c.w <= 4 ? (c.h <= 1 ? 'xs' : 's') : c.w <= 6 ? 'm' : c.w <= 8 ? 'l' : 'xl');
   const LAYOUT_VERSION = 1;
   const layoutNodes = new Map();
@@ -1495,16 +1454,11 @@
     bdup.addEventListener('click', () => duplicateItem(f.dataset.id));
     bdel.addEventListener('click', () => removeItem(f.dataset.id));
     btns.append(bcfg, bdup, bdel);
-    const sizes = mk('span', 'ed-sizes');
-    for (const lvl of ['s', 'm', 'l', 'xl']) {
-      const sb = mk('button', '', lvl.toUpperCase());
-      sb.type = 'button';
-      sb.title = 'Größe ' + lvl.toUpperCase();
-      sb.addEventListener('pointerdown', (e) => e.stopPropagation());
-      sb.addEventListener('click', () => setLevel(f.dataset.id, lvl));
-      sizes.append(sb);
-    }
-    head.append(mk('span', 'ed-name'), sizes, mk('span', 'ed-size'), btns);
+    head.append(mk('span', 'ed-name'), mk('span', 'ed-size'), btns);
+    const rs = mk('div', 'ed-h se');
+    rs.title = 'Ziehen zum Größe ändern';
+    rs.addEventListener('pointerdown', (ev) => startResize(ev, f));
+    f.append(rs);
     const body = mk('div', 'ed-fbody');
     body.inert = true;
     const node = st.clone.querySelector('[data-layout-id="' + f.dataset.id + '"]');
@@ -1669,19 +1623,37 @@
     st.layout.push({ id: type + '-' + (++layoutSeq), type, cell: nextFree(reg.defaultSize.w, reg.defaultSize.h), config: {} });
     placeFrames();
   }
-  /* Größe direkt wählen statt an Ecken ziehen: s/m/l/xl, danach automatisch anordnen. */
-  function setLevel(id, lvl) {
+  /* Einfaches Resize: an der Ecke unten rechts ziehen, rastet in Zellen ein. */
+  function startResize(ev, frame) {
+    ev.preventDefault(); ev.stopPropagation();
     const st = edState;
-    if (!st) return;
-    const item = st.layout.find((i) => i.id === id);
+    const item = st.layout.find((i) => i.id === frame.dataset.id);
     if (!item) return;
-    const sz = levelSize(item.type, lvl);
-    if (item.cell.w === sz.w && item.cell.h === sz.h) return;
-    pushUndo();
-    item.cell.w = sz.w; item.cell.h = sz.h;
-    item.cell.x = clampInt(item.cell.x, 0, GRID.cols - sz.w, 0);
-    resolveLayout(st.layout); centerRows(st.layout); resolveLayout(st.layout);
-    placeFrames();
+    const main = st.stage.querySelector('main');
+    const rect = main.getBoundingClientRect();
+    const cs = getComputedStyle(main);
+    const inner = rect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const colW = (inner - (GRID.cols - 1) * GRID.gap) / GRID.cols;
+    const rowH = GRID.row + GRID.gap;
+    const start = { x: ev.clientX, y: ev.clientY, cell: { ...item.cell } };
+    let pushed = false;
+    const move = (e) => {
+      if (!pushed) { pushUndo(); pushed = true; }
+      const min = WIDGETS[item.type]?.min || { w: 2, h: 1 };
+      item.cell.w = Math.max(min.w, evenW(start.cell.w + Math.round((e.clientX - start.x) / colW)));
+      item.cell.h = Math.max(min.h, start.cell.h + Math.round((e.clientY - start.y) / rowH));
+      item.cell.x = Math.min(item.cell.x, GRID.cols - item.cell.w);
+      placeFrames();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      if (pushed) { resolveLayout(st.layout); centerRows(st.layout); resolveLayout(st.layout); placeFrames(); }
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   }
   /* Alles in einem Rutsch ordnen: Reihenfolge behalten, Zeilen zentrieren. */
   function autoArrange() {
@@ -1746,6 +1718,26 @@
       tpl.append(b);
     }
     box.append(tpl);
+    // Ausgeblendete Sektionen/Widgets direkt im Editor zurückholen.
+    const hidden = CFG.hidden.filter((k) => document.querySelector(
+      k.startsWith('sections:') ? '[data-section="' + k.slice(9) + '"]' : '#widgets [data-widget="' + k.slice(8) + '"]'));
+    if (hidden.length) {
+      box.append(mk('h4', '', 'Ausgeblendet'));
+      const hg = mk('div', 'ed-pal');
+      for (const k of hidden) {
+        const [key, id] = k.split(':');
+        const b = mk('button', 'ed-pal-item');
+        b.type = 'button';
+        b.append(mk('b', '', id), mk('small', '', 'einblenden'));
+        b.addEventListener('click', () => {
+          showItem(key, id);
+          if (key === 'sections') applySectionOrder(); else applyWidgetOrder();
+          renderPalette();
+        });
+        hg.append(b);
+      }
+      box.append(hg);
+    }
     box.append(mk('h4', '', 'Widget-Katalog'));
     const list = mk('div', 'ed-pal');
     for (const [type, reg] of Object.entries(WIDGETS)) {
@@ -1756,6 +1748,17 @@
       b.append(mk('b', '', reg.label), mk('small', '', reg.defaultSize.w + ' × ' + reg.defaultSize.h));
       b.addEventListener('click', () => addItem(type));
       b.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', type));
+      list.append(b);
+    }
+    if (!edState.layout.some((i) => i.type === 'hero')) {
+      const b = mk('button', 'ed-pal-item');
+      b.type = 'button';
+      b.append(mk('b', '', 'Suche'), mk('small', '', '12 × 1'));
+      b.addEventListener('click', () => {
+        pushUndo();
+        edState.layout.unshift({ id: 'hero-' + (++layoutSeq), type: 'hero', cell: nextFree(12, 1), config: {} });
+        placeFrames();
+      });
       list.append(b);
     }
     box.append(list);
