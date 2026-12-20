@@ -98,6 +98,12 @@ const probe = () => {
   const p = m[1].split(',').map(Number);
   // Nichts Deckendes gefunden (alpha 0) -> weißer Seitenhintergrund, nicht schwarz.
   const rgb = p.length > 3 && p[3] === 0 ? [255, 255, 255] : p;
+  const key = rgb.join(',');
+  const now = Date.now();
+  // Nur bei echter Änderung melden, aber alle 2 s trotzdem wiederholen
+  // (eine verlorene Erstmeldung darf die Leiste nicht dauerhaft einfrieren).
+  if (key === probe.last && now - (probe.lastAt || 0) < 2000) return;
+  probe.last = key; probe.lastAt = now;
   const light = 0.2126*rgb[0] + 0.7152*rgb[1] + 0.0722*rgb[2] > 140;
   if (window.ipc) window.ipc.postMessage('pagebg ' + (light ? 1 : 0) + ' rgb(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ')');
 };
@@ -107,9 +113,11 @@ const reprobe = () => { clearTimeout(probeTimer); probeTimer = setTimeout(probe,
 // documentElement existiert beim Init-Script noch nicht immer -> nachziehen.
 const watch = () => {
   if (!document.documentElement) { setTimeout(watch, 0); return; }
-  new MutationObserver(reprobe).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['style', 'class'] });
+  new MutationObserver(reprobe).observe(document.documentElement, { attributes: true, subtree: true, attributeFilter: ['style', 'class'], childList: true });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) reprobe(); });
   window.addEventListener('pageshow', reprobe);
+  window.addEventListener('resize', reprobe);
+  document.addEventListener('scroll', reprobe, { passive: true, capture: true });
   if (document.readyState === 'complete') probe();
   else window.addEventListener('load', probe, { once: true });
 };
