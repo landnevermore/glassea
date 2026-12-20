@@ -82,13 +82,14 @@
   .widget[data-sz="xs"] { padding: 8px 10px; justify-content: center; }
   .widget[data-sz="xl"] { padding: 16px 18px; }
 
-  /* Wetter: xs = nur Icon + Temperatur, s = + Beschreibung, m = + Anbieter, xl = große Anzeige */
+  /* Wetter: xs = nur Icon + Temperatur, s = + Beschreibung, m = + Anbieter, xl = + Spanne */
   .widget.wx[data-sz="xs"] { align-items: center; text-align: center; }
   .widget.wx[data-sz="xs"] .wxrow { margin: 0; }
   .widget.wx[data-sz="xs"] .wxtemp { font-size: 28px; }
   .widget.wx[data-sz="xs"] .wxicon { font-size: 24px; }
-  .widget.wx[data-sz="s"] .wxfoot { display: none; }
-  .widget.wx[data-sz="m"] .wxprov { display: none; }
+  .widget.wx[data-sz="xs"] .lbl, .widget.wx[data-sz="xs"] .wxfoot { display: none; }
+  .widget.wx[data-sz="s"] .wxrange, .widget.wx[data-sz="s"] .wxprov { display: none; }
+  .widget.wx[data-sz="m"] .wxrange { display: none; }
   .widget.wx[data-sz="xl"] .wxtemp { font-size: clamp(56px, 7vw, 96px); }
   .widget.wx[data-sz="xl"] .wxicon { font-size: 64px; }
 
@@ -128,6 +129,8 @@
   .wxtemp { font-size: clamp(38px, 4.4vw, 62px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   .wxfoot { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
   .wxdesc { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wxrange { color: var(--muted); font-size: 12px; margin-left: auto; font-variant-numeric: tabular-nums; }
+  .wxrange:empty { display: none; }
   .wxprov { color: var(--muted); font-size: 10px; letter-spacing: 1px; text-transform: uppercase; flex: none; }
 
   /* Kleine Widgets neben dem Wetter: Meistbesucht + Zuletzt gesucht */
@@ -408,7 +411,7 @@
       <button class="wxopen" type="button" data-f aria-label="Wetter und Ort einstellen"></button>
       <div class="lbl">Wetter <b id="wxCity">Berlin</b></div>
       <div class="wxrow"><div class="wxicon" id="wxIcon">🌡️</div><div class="wxtemp" id="wxTemp">…°</div></div>
-      <div class="wxfoot"><span class="wxdesc" id="wxDesc" aria-live="polite">Lade Wetter…</span><span class="wxprov" id="wxProvider"></span></div>
+      <div class="wxfoot"><span class="wxdesc" id="wxDesc" aria-live="polite">Lade Wetter…</span><span class="wxrange" id="wxRange"></span><span class="wxprov" id="wxProvider"></span></div>
     </div>
     <div class="widget small" data-widget="popular">
       <div class="lbl">Meistbesucht</div>
@@ -538,7 +541,9 @@
   };
   if (!Array.isArray(CFG.news.sources)) CFG.news.sources = DEFAULTS.news.sources.slice();
   CFG.searches = CFG.searches.slice();
-  const saveCfg = () => ipc('startcfg ' + JSON.stringify(CFG));
+  /* Unbekannte Felder aus start.json beim Speichern erhalten (Rust ersetzt die Datei sonst komplett). */
+  const EXTRA = Object.fromEntries(Object.entries(saved).filter(([k]) => !(k in CFG)));
+  const saveCfg = () => ipc('startcfg ' + JSON.stringify(Object.assign({}, EXTRA, CFG)));
 
   /* ---- Uhr + Gruß ---- */
   const HEADER_FONTS = {
@@ -585,7 +590,8 @@
     const a = document.createElement('a');
     a.className = 'qrow'; a.href = tile.href; a.dataset.f = ''; a.draggable = false;
     const ava = document.createElement('span'); ava.className = 'qava';
-    ava.style.setProperty('--h', tile.style.getPropertyValue('--h'));
+    const label = tile.querySelector('.ttl')?.textContent || '';
+    ava.style.setProperty('--h', tile.style.getPropertyValue('--h') || String(hueOf(label)));
     ava.textContent = tile.querySelector('.ava')?.textContent || '';
     const meta = document.createElement('span'); meta.className = 'qmeta';
     const title = document.createElement('span'); title.className = 'qtitle';
@@ -608,19 +614,26 @@
     }
     for (const t of tiles) box.append(miniRow(t, withHost));
   }
-  function fillQuick() {
-    fillList($('quickList'), [...document.querySelectorAll('.grid a.tile.hot')].slice(0, 4),
-      'Noch keine meistbesuchten Seiten');
+  function fillQuick(node) {
+    const el = node || document.querySelector('[data-widget="popular"]');
+    const rows = SZ_ROWS[(el && el.dataset.sz) || 'm'];
+    const box = el ? el.querySelector('.qlist') : $('quickList');
+    if (!box) return;
+    fillList(box, [...document.querySelectorAll('.grid a.tile.hot')].slice(0, rows),
+      'Noch keine meistbesuchten Seiten', rows > 4);
   }
-  function fillSearches() {
-    const box = $('searchChips');
+  function fillSearches(node) {
+    const el = node || document.querySelector('[data-widget="searches"]');
+    const rows = SZ_ROWS[(el && el.dataset.sz) || 'm'];
+    const box = el ? el.querySelector('.chips') : $('searchChips');
+    if (!box) return;
     box.textContent = '';
     if (!CFG.searches.length) {
       const p = document.createElement('p'); p.className = 'empty'; p.textContent = 'Noch nichts gesucht';
       box.append(p);
       return;
     }
-    for (const s of CFG.searches.slice(0, 4)) {
+    for (const s of CFG.searches.slice(0, rows)) {
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'chip'; b.dataset.f = ''; b.textContent = s;
       b.addEventListener('click', () => { q.focus(); q.value = s; renderSugg(); });
@@ -896,8 +909,9 @@
         : await wxOpenMeteo(lat, lon);
       $('wxIcon').textContent = w.icon;
       $('wxTemp').textContent = Math.round(w.temp) + '°';
-      $('wxDesc').textContent = w.label + (w.min != null && w.max != null
-        ? ' · ' + Math.round(w.min) + '° bis ' + Math.round(w.max) + '°' : '');
+      $('wxDesc').textContent = w.label;
+      $('wxRange').textContent = w.min != null && w.max != null
+        ? Math.round(w.min) + '° – ' + Math.round(w.max) + '°' : '';
     } catch (_) {
       $('wxDesc').textContent = 'Wetter im Moment nicht erreichbar';
     }
@@ -952,6 +966,7 @@
   let newsPool = [], carTimer = null, carPaused = false, newsSeq = 0;
   function renderCarousel() {
     const track = $('newsTrack');
+    const keep = track.scrollLeft; /* Neuladen behält die Leseposition */
     track.textContent = '';
     const items = newsPool.slice(0, 30);
     if (!items.length) {
@@ -978,6 +993,7 @@
       body.append(src, t); a.append(body);
       track.append(a);
     }
+    track.scrollLeft = keep;
     startCar();
   }
   function carStep(dir) {
@@ -1186,6 +1202,15 @@
      Zeilen werden beim Übernehmen zentriert, damit Symmetrie garantiert bleibt. */
   const SIZE_STEPS = [[2, 1], [2, 2], [4, 1], [4, 2], [4, 4], [6, 2], [6, 4], [12, 1], [12, 2], [12, 4]];
   const sizeClass = (c) => (c.w <= 2 ? 'xs' : c.w <= 4 ? (c.h <= 1 ? 'xs' : 's') : c.w <= 6 ? 'm' : c.w <= 8 ? 'l' : 'xl');
+  /* Wie viel Inhalt eine Größe zeigt – echte Inhalte, nicht nur CSS-Ausblenden. */
+  const SZ_ROWS = { xs: 1, s: 2, m: 4, l: 6, xl: 8 };
+  const SZ_LINES = { xs: 1, s: 2, m: 4, l: 6, xl: 9 };
+  const szOf = (item) => sizeClass((item && item.cell) || { w: 4, h: 2 });
+  /* Zeilen nicht löschen, sondern aus-/einblenden: größer werden holt sie zurück. */
+  const fitRows = (box, n) => {
+    if (!box) return;
+    [...box.children].forEach((c, i) => { c.style.display = i < n ? '' : 'none'; });
+  };
   const LAYOUT_VERSION = 1;
   const layoutNodes = new Map();
   let layoutSeq = 0;
@@ -1223,24 +1248,48 @@
       if (!document.contains(list)) return;
       list.textContent = '';
       if (!items.length) { list.append(mk('p', 'empty', 'Keine Einträge')); return; }
-      for (const it of items) list.append(linkRow(it.title, it.url));
+      for (const it of items.slice(0, SZ_ROWS.xl)) list.append(linkRow(it.title, it.url));
+      fitRows(list, SZ_ROWS[(list.parentElement && list.parentElement.dataset.sz) || 'm']);
     };
     if (!url) list.append(mk('p', 'empty', 'Feed-Adresse fehlt'));
     else loadFeed({ name: (item.config && item.config.title) || 'RSS', feed: url })
-      .then((items) => show(items.slice(0, 6))).catch(() => show([]));
+      .then((items) => show(items)).catch(() => show([]));
     return island((item.config && item.config.title) || 'RSS', list);
   }
 
   // Gemeinsame Widgets (ui/widgets.js), dazu die startseiten-spezifischen hier.
   const WIDGETS = {};
-  for (const d of GWidgets.list('start')) WIDGETS[d.id] = d;
+  /* Geteilte Widgets bekommen ihre Größen-Variante von der Startseite:
+     Notiz klemmt Zeilen, Listen zeigen nur so viele Zeilen wie passen, Uhr blendet das Datum aus. */
+  for (const d of GWidgets.list('start')) {
+    WIDGETS[d.id] = Object.assign({}, d, { fit: (n, sz) => {
+      const note = n.querySelector('.gw-note');
+      if (note) {
+        note.style.display = '-webkit-box';
+        note.style.webkitBoxOrient = 'vertical';
+        note.style.webkitLineClamp = String(SZ_LINES[sz]);
+        note.style.overflow = 'hidden';
+      }
+      fitRows(n.querySelector('.gw-list'), SZ_ROWS[sz]);
+      const date = n.querySelector('.gw-date');
+      if (date) date.style.display = sz === 'xs' ? 'none' : '';
+    } });
+  }
   Object.assign(WIDGETS, {
-    weather: { label: 'Wetter', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => $('wxCard') },
-    popular: { label: 'Meistbesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => document.querySelector('[data-widget="popular"]') },
-    searches: { label: 'Zuletzt gesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => document.querySelector('[data-widget="searches"]') },
+    weather: { label: 'Wetter', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [],
+      render: () => $('wxCard'),
+      fit: (n, sz) => {
+        const lbl = n.querySelector('.lbl');
+        if (lbl) lbl.style.display = sz === 'xs' ? 'none' : ''; /* xs: nur Icon + Temperatur */
+      } },
+    popular: { label: 'Meistbesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [],
+      render: () => document.querySelector('[data-widget="popular"]'), fit: (n) => fillQuick(n) },
+    searches: { label: 'Zuletzt gesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [],
+      render: () => document.querySelector('[data-widget="searches"]'), fit: (n) => fillSearches(n) },
     news: { label: 'Nachrichten', defaultSize: { w: 12, h: 3 }, min: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('.newscar') },
     bookmarks: { label: 'Lesezeichen', defaultSize: { w: 12, h: 3 }, min: { w: 4, h: 2 }, configFields: () => ['view'], render: () => document.querySelector('.marks') },
-    rss: { label: 'RSS', defaultSize: { w: 6, h: 2 }, min: { w: 4, h: 1 }, configFields: () => ['url'], custom: true, render: renderRss },
+    rss: { label: 'RSS', defaultSize: { w: 6, h: 2 }, min: { w: 4, h: 1 }, configFields: () => ['url'], custom: true, render: renderRss,
+      fit: (n, sz) => fitRows(n.querySelector('.qlist'), SZ_ROWS[sz]) },
   });
   const PAGE_NODES = { hero: '.hero' };
   /* Layout-Vorlagen: symmetrische Raster, Zeilen zentriert. */
@@ -1389,6 +1438,13 @@
     const l = LEGACY_NODE[item.type];
     return !!l && CFG.hidden.includes(l[0] + ':' + l[1]);
   }
+  /* Größen-Variante anwenden: data-sz für die CSS-Ladder, reg.fit für den Inhalt. */
+  function paintSize(node, item) {
+    const sz = szOf(item);
+    node.dataset.sz = sz;
+    const reg = WIDGETS[item.type];
+    if (reg && reg.fit) reg.fit(node, sz, item);
+  }
   function applyLayout() {
     const claimed = new Set();
     for (const item of CFG.layout) {
@@ -1401,7 +1457,7 @@
       node.style.minWidth = '0';
       node.style.minHeight = '0';
       node.dataset.layoutId = item.id;
-      node.dataset.sz = sizeClass(item.cell);
+      paintSize(node, item);
       if (item.type === 'bookmarks') node.dataset.view = item.config.view === 'icons' ? 'icons' : 'cards';
     }
     for (const [id, node] of [...layoutNodes]) {
@@ -1435,8 +1491,9 @@
     if (!reg) return mk('div', 'widget', item.type);
     const n = reg.render(item);
     if (!n) return mk('div', 'widget', reg.label);
-    if (reg.custom) return n;
+    if (reg.custom) { paintSize(n, item); return n; }
     const copy = prepClone(n.cloneNode(true));
+    paintSize(copy, item);
     copy.dataset.view = (item.config && item.config.view) === 'icons' ? 'icons' : 'cards';
     return copy;
   }
@@ -1808,9 +1865,11 @@
       pre.append(row);
     }
     box.append(pre);
-    // Ausgeblendete Sektionen/Widgets direkt im Editor zurückholen.
-    const hidden = CFG.hidden.filter((k) => document.querySelector(
-      k.startsWith('sections:') ? '[data-section="' + k.slice(9) + '"]' : '#widgets [data-widget="' + k.slice(8) + '"]'));
+    // Ausgeblendete Sektionen/Widgets/Kacheln direkt im Editor zurückholen.
+    const hiddenSel = (k) => k.startsWith('sections:') ? '[data-section="' + k.slice(9) + '"]'
+      : k.startsWith('tiles:') ? '.marks .tile[data-key="' + k.slice(6) + '"]'
+      : '#widgets [data-widget="' + k.slice(8) + '"]';
+    const hidden = CFG.hidden.filter((k) => document.querySelector(hiddenSel(k)));
     if (hidden.length) {
       box.append(mk('h4', '', 'Ausgeblendet'));
       const hg = mk('div', 'ed-pal');
@@ -1821,7 +1880,9 @@
         b.append(mk('b', '', id), mk('small', '', 'einblenden'));
         b.addEventListener('click', () => {
           showItem(key, id);
-          if (key === 'sections') applySectionOrder(); else applyWidgetOrder();
+          if (key === 'sections') applySectionOrder();
+          else if (key === 'tiles') applyTileOrder();
+          else applyWidgetOrder();
           renderPalette();
         });
         hg.append(b);
