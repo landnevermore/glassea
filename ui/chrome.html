@@ -163,8 +163,8 @@
   :root.light ::-webkit-scrollbar-thumb:hover { background-color: rgba(0, 0, 0, .34); }
 
   /* TV-Fokus im User Space */
-  .foc { outline: 2px solid var(--accent) !important; outline-offset: -2px !important;
-    transform: scale(1.04); z-index: 5; position: relative; }
+  .foc { outline: 3px solid var(--accent) !important; outline-offset: -3px !important;
+    transform: scale(1.02); z-index: 5; position: relative; }
   @media (prefers-reduced-motion: reduce) { .foc { transform: none; } }
 
   /* Lesezeichen-View: Einblenden, Drag-Reaktion, Drop-Feedback */
@@ -186,7 +186,7 @@
   /* User Space: ein Fokusring für alles, was per Tastatur erreichbar ist. */
   #__profox_cc button:focus-visible, #__profox_cc [role="button"]:focus-visible,
   #__profox_cc input:focus-visible, #__profox_cc textarea:focus-visible {
-    outline: 2px solid var(--accent); outline-offset: -2px; }
+    outline: 3px solid var(--accent); outline-offset: -3px; }
   @media (prefers-reduced-motion: reduce) {
     .bm-row, .viewpane { animation: none; }
     .bm-row.drop, .bm-row.dragging { transform: none; }
@@ -657,10 +657,17 @@
     const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s'; };
     const mk = (tag, css, text) => { const e = document.createElement(tag); Object.assign(e.style, css); if (text != null) e.textContent = text; return e; };
     const FONT = '"Montserrat","Segoe UI",system-ui,sans-serif';
+    // TV-Skala: ein Satz Größen für den ganzen User Space – Desktop ist kein Compact-Fallback.
+    const U = {
+      W: 'min(1800px, 96vw)', H: 'min(1100px, calc(100vh - ' + ((data.barH || 76) + 48) + 'px))',
+      RAIL: '220px', ROW: '56px', ICO: '48px', CARD: '260px',
+      FS: '16px', FS_META: '14px', FS_TITLE: '30px',
+      GAP: '16px', R: '12px',
+    };
 
     const back = mk('div', { position: 'fixed', top: ((data.barH || 76)) + 'px', left: '0', right: '0', bottom: '0',
       zIndex: '2147483647', background: 'rgba(0,0,0,.45)',
-      display: 'flex', alignItems: 'center', justifyContent: 'center', font: '14px ' + FONT,
+      display: 'flex', alignItems: 'center', justifyContent: 'center', font: '16px ' + FONT,
       opacity: '0', transition: REDUCE ? 'none' : 'opacity .18s ' + EASE });
     back.id = '__profox_cc';
     back.setAttribute('role', 'dialog');
@@ -668,8 +675,8 @@
     back.setAttribute('aria-label', 'User Space');
     back.onclick = (e) => { if (e.target === back) closeUspace(); };
 
-    const card = mk('div', { width: 'min(1300px, 96vw)',
-      height: 'min(840px, calc(100vh - ' + ((data.barH || 76) + 44) + 'px))',
+    const card = mk('div', { width: U.W,
+      height: U.H,
       display: 'flex', flexDirection: 'column', borderRadius: '16px', position: 'relative',
       background: C.bg, color: C.fg, border: '1px solid ' + C.stroke,
       boxShadow: '0 32px 80px rgba(0,0,0,.55)', overflow: 'hidden',
@@ -683,9 +690,9 @@
     });
     card.addEventListener('mouseleave', () => { card.style.transform = ''; });
 
-    const rail = mk('div', { width: '178px', flex: 'none', display: 'flex', flexDirection: 'column', gap: '2px',
-      padding: '8px 4px', overflowY: 'auto', borderRight: '1px solid ' + C.stroke });
-    const content = mk('div', { flex: '1', minWidth: '0', overflowY: 'auto', padding: '4px 10px 16px' });
+    const rail = mk('div', { width: U.RAIL, flex: 'none', display: 'flex', flexDirection: 'column', gap: '8px',
+      padding: '12px 10px', overflowY: 'auto', borderRight: '1px solid ' + C.stroke });
+    const content = mk('div', { flex: '1', minWidth: '0', overflowY: 'auto', padding: '8px 20px 24px' });
 
     const focusables = [], viewFocus = [];
     const bgLayers = []; // Leiste, Rail, Content, Footer hinter einem offenen View
@@ -731,13 +738,13 @@
 
     // Sub-Views: Aktionen klappen im User Space auf, statt neue Seiten/Tabs zu öffnen.
     const viewPane = mk('div', { position: 'absolute', inset: '0', display: 'none', overflowY: 'auto',
-      background: C.bg, borderRadius: '16px', padding: '12px 18px 18px', zIndex: '10' });
+      background: C.bg, borderRadius: '16px', padding: '20px 28px 28px', zIndex: '10' });
     viewPane.className = 'viewpane';
     viewPane.setAttribute('role', 'region');
     const vBtn = (label, onAct) => {
-      const b = mk('button', { height: '30px', border: '1px solid ' + C.stroke, background: C.btn, color: C.fg,
-        borderRadius: '8px', padding: '0 12px', font: 'inherit', fontSize: '12px', cursor: 'pointer', flex: 'none',
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '6px',
+      const b = mk('button', { height: U.ROW, border: '1px solid ' + C.stroke, background: C.btn, color: C.fg,
+        borderRadius: U.R, padding: '0 20px', font: 'inherit', fontSize: '15px', cursor: 'pointer', flex: 'none',
+        display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE }, label);
       b.onclick = onAct;
       b.onmouseenter = () => b.style.background = C.hover;
@@ -747,13 +754,13 @@
     };
     // Glas-Icon-Button (gleiche Island-Optik wie in der Leiste).
     const vIconBtn = (parent, icon, title, onAct) => {
-      const b = mk('button', { width: '30px', height: '30px', display: 'grid', placeItems: 'center',
-        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, borderRadius: '8px',
+      const b = mk('button', { width: U.ICO, height: U.ICO, display: 'grid', placeItems: 'center',
+        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, borderRadius: U.R,
         cursor: 'pointer', flex: 'none',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', transform .15s ' + EASE });
       b.title = title;
       b.setAttribute('aria-label', title);
-      b.innerHTML = ICON(icon, 16);
+      b.innerHTML = ICON(icon, 20);
       b.onclick = onAct;
       b.onmouseenter = () => { b.style.background = C.hover; b.style.transform = 'translateY(-1px)'; };
       b.onmouseleave = () => { b.style.background = C.btn; b.style.transform = 'none'; };
@@ -764,25 +771,25 @@
     // Eine Zeile für alle Views: optional Icon, Titel, Untertitel, Aktionen und Zeilen-Klick.
     const rowShell = (parent, label, sub, actions, opt) => {
       opt = opt || {};
-      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 12px',
-        margin: opt.compact ? '6px 0' : '0', minHeight: '48px', borderRadius: '10px',
+      const c = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '14px 18px',
+        margin: opt.compact ? '10px 0' : '0', minHeight: U.ROW, borderRadius: U.R,
         background: C.btn, border: '1px solid ' + C.stroke,
         cursor: opt.primary ? 'pointer' : 'default',
         transition: REDUCE ? 'none' : 'background .12s ' + EASE + ', transform .16s ' + EASE });
       if (opt.icon) {
-        const ic = mk('div', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
+        const ic = mk('div', { width: '44px', height: '44px', display: 'grid', placeItems: 'center',
           flex: 'none', color: ACCENT });
-        ic.innerHTML = ICON(opt.icon, 16);
+        ic.innerHTML = ICON(opt.icon, 22);
         c.append(ic);
       }
       const mid = mk('div', { flex: '1', minWidth: '0', overflow: 'hidden' });
       const lab = mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-        fontSize: '13px' }, label);
+        fontSize: '17px' }, label);
       lab.title = label;
       mid.append(lab);
       let subEl = null;
       if (sub) {
-        subEl = mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px',
+        subEl = mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '4px',
           overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub);
         subEl.title = sub;
         mid.append(subEl);
@@ -810,21 +817,21 @@
       compact: true, primary: !!onRow, onPrimary: onRow, focusList: viewFocus });
     // Gemeinsame leere Zustände: gestrichelte Karte, Icon, Titel, Erklärung.
     const vEmpty = (icon, title, sub) => {
-      const c = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px',
-        padding: '26px 16px', margin: '8px 0', border: '1px dashed ' + C.stroke, borderRadius: '10px',
+      const c = mk('div', { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px',
+        padding: '40px 24px', margin: '16px 0', border: '1px dashed ' + C.stroke, borderRadius: U.R,
         color: C.sub, textAlign: 'center' });
       const ic = mk('div', { opacity: '.8' });
-      ic.innerHTML = ICON(icon, 22);
-      c.append(ic, mk('div', { color: C.fg, fontSize: '13px', fontWeight: '600' }, title));
-      if (sub) c.append(mk('div', { fontSize: '12px', maxWidth: '420px' }, sub));
+      ic.innerHTML = ICON(icon, 32);
+      c.append(ic, mk('div', { color: C.fg, fontSize: '18px', fontWeight: '600' }, title));
+      if (sub) c.append(mk('div', { fontSize: '15px', maxWidth: '560px' }, sub));
       viewPane.append(c);
       return c;
     };
     // Release-Notizen (Update-Banner und Profil) – gleiche Box, gleiche Lesbarkeit.
     const vNotes = (text) => {
-      const n = mk('div', { padding: '10px 12px', margin: '2px 0 8px', border: '1px solid ' + C.stroke,
-        borderRadius: '10px', background: C.btn, color: C.sub, fontSize: '12px', lineHeight: '1.5',
-        maxHeight: '150px', overflowY: 'auto', whiteSpace: 'pre-wrap' }, text);
+      const n = mk('div', { padding: '16px 18px', margin: '6px 0 12px', border: '1px solid ' + C.stroke,
+        borderRadius: U.R, background: C.btn, color: C.sub, fontSize: U.FS_META, lineHeight: '1.5',
+        maxHeight: '240px', overflowY: 'auto', whiteSpace: 'pre-wrap' }, text);
       n.setAttribute('aria-label', 'Update-Notizen');
       return n;
     };
@@ -858,11 +865,11 @@
       viewPane.style.display = 'block';
       viewPane.setAttribute('aria-label', title);
       setBackgroundInert(true);
-      const head = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '4px 2px 10px' });
+      const head = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '8px 4px 16px' });
       const backBtn = vBtn('Zurück', () => closeView());
-      backBtn.innerHTML = ICON('arrowleft', 14) + '<span>Zurück</span>';
+      backBtn.innerHTML = ICON('arrowleft', 18) + '<span>Zurück</span>';
       backBtn.setAttribute('aria-label', 'Zurück');
-      head.append(backBtn, mk('div', { fontSize: '18px', fontWeight: '700' }, title));
+      head.append(backBtn, mk('div', { fontSize: U.FS_TITLE, fontWeight: '700' }, title));
       viewPane.append(head);
       build(head);
       viewPane.scrollTop = top || 0;
@@ -906,14 +913,14 @@
       vRow('Vollbild', 'Fenster im Vollbild umschalten (F11)',
         [vBtn('Umschalten', () => { closeUspace(); post('fullscreen'); })]);
       // Torrent-Schutz: SOCKS5-Proxy für Peer-Verbindungen (DHT wird dann abgeschaltet).
-      const pBox = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
-        borderRadius: '10px', background: C.btn });
-      pBox.append(mk('div', { fontWeight: '600', fontSize: '13px' }, 'SOCKS5-Proxy für Torrents'));
+      const pBox = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
+        borderRadius: U.R, background: C.btn });
+      pBox.append(mk('div', { fontWeight: '600', fontSize: '17px' }, 'SOCKS5-Proxy für Torrents'));
       const pIn = vInput(pBox, 'socks5://host:port oder socks5h://user:pass@host:port');
       pIn.value = torrentProxy || '';
-      pBox.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px', lineHeight: '1.5' },
+      pBox.append(mk('div', { color: C.sub, fontSize: U.FS_META, margin: '6px 0 14px', lineHeight: '1.5' },
         'Peer-Verbindungen laufen über den Proxy, DHT wird dabei abgeschaltet. Gilt ab dem nächsten Start. Für echten Schutz zusätzlich ein systemweites VPN (WireGuard) nutzen.'));
-      const pErr = mk('div', { color: C.danger, fontSize: '12px', margin: '0 0 8px', lineHeight: '1.4',
+      const pErr = mk('div', { color: C.danger, fontSize: U.FS_META, margin: '0 0 10px', lineHeight: '1.4',
         display: 'none' });
       pErr.setAttribute('role', 'alert');
       pBox.append(pErr);
@@ -930,7 +937,7 @@
         window.profox.toast('info', 'Torrent-Proxy',
           val ? 'Gespeichert – gilt ab dem nächsten Start' : 'Deaktiviert – gilt ab dem nächsten Start');
       };
-      const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px' });
+      const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px' });
       if (torrentProxy) pRow.append(vBtn('Deaktivieren', () => { pIn.value = ''; saveProxy(); }));
       pRow.append(vBtn('Speichern', saveProxy));
       pBox.append(pRow);
@@ -965,10 +972,10 @@
     });
     // Verstecktes Admin-/Dev-Panel: alles einmal durchtesten.
     const openDev = () => openView('Entwickler', () => {
-      const group = (t) => viewPane.append(mk('div', { margin: '14px 0 6px', fontSize: '11px', fontWeight: '600', color: C.sub,
+      const group = (t) => viewPane.append(mk('div', { margin: '20px 0 10px', fontSize: U.FS_META, fontWeight: '600', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       const row = (...btns) => {
-        const r = mk('div', { display: 'flex', gap: '8px', flexWrap: 'wrap' });
+        const r = mk('div', { display: 'flex', gap: '12px', flexWrap: 'wrap' });
         r.append(...btns);
         viewPane.append(r);
       };
@@ -1004,7 +1011,7 @@
         row(b);
       }
       group('Info');
-      const info = mk('div', { font: '12px ' + FONT, color: C.sub, lineHeight: '1.7', padding: '2px 4px',
+      const info = mk('div', { font: U.FS_META + ' ' + FONT, color: C.sub, lineHeight: '1.7', padding: '2px 4px',
         wordBreak: 'break-word' });
       info.textContent = 'Version ' + (data.version || '?') + ' · Daten ' + data.dataDir +
         ' · Tabs ' + tabs.length + ' · Verlauf ' + history.length + ' · Downloads ' + downloads.length +
@@ -1068,9 +1075,9 @@
       };
       for (const id of widgetOrder()) {
         const w = WIDGETS.find((x) => x.id === id) || { id, label: id };
-        const grip = mk('button', { width: '26px', height: '26px', display: 'grid', placeItems: 'center',
-          border: '0', background: 'transparent', color: C.sub, cursor: 'grab', borderRadius: '6px',
-          flex: 'none', fontSize: '15px', lineHeight: '1' }, '⠿');
+        const grip = mk('button', { width: U.ICO, height: U.ICO, display: 'grid', placeItems: 'center',
+          border: '0', background: 'transparent', color: C.sub, cursor: 'grab', borderRadius: U.R,
+          flex: 'none', fontSize: '22px', lineHeight: '1' }, '⠿');
         grip.setAttribute('aria-label', 'Ziehen zum Sortieren');
         grip.title = 'Ziehen zum Sortieren (Alt+↑/↓)';
         viewFocus.push(grip);
@@ -1087,15 +1094,15 @@
           apply: syncRows, axis: 'y', handle: grip, keys: grip });
         updateRow(id);
       }
-      const box = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
-        borderRadius: '10px', background: C.btn });
-      box.append(mk('div', { fontWeight: '600', fontSize: '13px' }, 'KI-Adresse'));
+      const box = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
+        borderRadius: U.R, background: C.btn });
+      box.append(mk('div', { fontWeight: '600', fontSize: '17px' }, 'KI-Adresse'));
       const inp = vInput(box, 'https://…?q=');
       inp.value = aiUrl();
       inp.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); inp.value = aiUrl(); } };
-      box.append(mk('div', { color: C.sub, fontSize: '12px', margin: '2px 0 10px', lineHeight: '1.5' },
+      box.append(mk('div', { color: C.sub, fontSize: U.FS_META, margin: '6px 0 14px', lineHeight: '1.5' },
         'Der eingegebene Text wird als Query-Parameter angehängt, z. B. https://chatgpt.com/?q= oder https://duckduckgo.com/?q='));
-      const row = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px' });
+      const row = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px' });
       const saveAi = () => {
         const v = inp.value.trim();
         if (v && !/^https?:\/\/[^\s]+\?q=/.test(v)) {
@@ -1113,9 +1120,9 @@
       viewPane.append(box);
     });
     const vInput = (parent, ph, type) => {
-      const i = mk('input', { width: '100%', boxSizing: 'border-box', padding: '8px 12px', margin: '6px 0',
-        border: '1px solid ' + C.stroke, borderRadius: '8px', background: C.btn, color: C.fg,
-        font: 'inherit', fontSize: '13px', outline: 'none',
+      const i = mk('input', { width: '100%', boxSizing: 'border-box', padding: '14px 16px', margin: '10px 0',
+        minHeight: U.ROW, border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, color: C.fg,
+        font: 'inherit', fontSize: U.FS, outline: 'none',
         transition: REDUCE ? 'none' : 'border-color .15s ' + EASE });
       i.placeholder = ph;
       i.setAttribute('aria-label', ph);
@@ -1129,18 +1136,18 @@
     const openCredentials = () => openView('Passwörter', (head) => {
       head.append(mk('div', { flex: '1' }));
       // Formular als Karte - gleiche Optik für Anlegen und Bearbeiten.
-      const form = mk('div', { display: 'none', padding: '12px 14px', margin: '2px 0 10px',
-        border: '1px solid ' + C.stroke, borderRadius: '10px',
+      const form = mk('div', { display: 'none', padding: '20px 22px', margin: '6px 0 14px',
+        border: '1px solid ' + C.stroke, borderRadius: U.R,
         background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
         boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)' });
-      const formHead = mk('div', { display: 'flex', alignItems: 'center', gap: '10px' });
-      const formTitle = mk('div', { flex: '1', fontSize: '13px', fontWeight: '600' }, 'Neuer Login');
+      const formHead = mk('div', { display: 'flex', alignItems: 'center', gap: '14px' });
+      const formTitle = mk('div', { flex: '1', fontSize: '18px', fontWeight: '600' }, 'Neuer Login');
       formHead.append(formTitle);
       form.append(formHead);
       const field = (parent, label, ph, type) => {
-        const wrap = mk('div', { display: 'flex', flexDirection: 'column', gap: '4px',
-          margin: '10px 0 0', position: 'relative' });
-        wrap.append(mk('div', { fontSize: '11px', color: C.sub, textTransform: 'uppercase',
+        const wrap = mk('div', { display: 'flex', flexDirection: 'column', gap: '6px',
+          margin: '14px 0 0', position: 'relative' });
+        wrap.append(mk('div', { fontSize: '13px', color: C.sub, textTransform: 'uppercase',
           letterSpacing: '.5px' }, label));
         parent.append(wrap);
         const i = vInput(wrap, ph, type);
@@ -1149,19 +1156,19 @@
         return i;
       };
       const fOrigin = field(form, 'Origin', 'example.com oder https://example.com');
-      const cols = mk('div', { display: 'flex', gap: '10px' });
+      const cols = mk('div', { display: 'flex', gap: '14px' });
       form.append(cols);
       const colUser = mk('div', { flex: '1', minWidth: '0' });
       const colPass = mk('div', { flex: '1', minWidth: '0' });
       cols.append(colUser, colPass);
       const fUser = field(colUser, 'Benutzername', 'Benutzername');
       const fPass = field(colPass, 'Passwort', 'Passwort', 'password');
-      fPass.style.paddingRight = '40px';
+      fPass.style.paddingRight = '54px';
       // Auge zum Einblenden beim Tippen.
-      const eye = mk('button', { position: 'absolute', right: '8px', bottom: '7px', width: '26px',
-        height: '26px', display: 'grid', placeItems: 'center', border: '0', background: 'none',
-        color: C.sub, cursor: 'pointer', borderRadius: '6px' });
-      eye.innerHTML = ICON('eye', 14);
+      const eye = mk('button', { position: 'absolute', right: '4px', bottom: '4px', width: '48px',
+        height: '48px', display: 'grid', placeItems: 'center', border: '0', background: 'none',
+        color: C.sub, cursor: 'pointer', borderRadius: U.R });
+      eye.innerHTML = ICON('eye', 18);
       eye.setAttribute('aria-label', 'Passwort anzeigen');
       eye.setAttribute('aria-pressed', 'false');
       eye.onclick = () => {
@@ -1203,10 +1210,10 @@
         if (!origin || !pass) { (origin ? fPass : fOrigin).focus(); return; }
         post('cc:credadd ' + JSON.stringify({ origin, user, pass }));
       };
-      const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '14px' });
+      const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px' });
       const cancelBtn = vBtn('Abbrechen', () => resetForm());
-      const addBtn = mk('button', { border: '0', background: ACCENT, color: ON_ACCENT, borderRadius: '8px',
-        height: '30px', padding: '0 14px', font: 'inherit', fontSize: '12px', fontWeight: '600', cursor: 'pointer', flex: 'none',
+      const addBtn = mk('button', { border: '0', background: ACCENT, color: ON_ACCENT, borderRadius: U.R,
+        height: U.ROW, padding: '0 24px', font: 'inherit', fontSize: '15px', fontWeight: '600', cursor: 'pointer', flex: 'none',
         transition: REDUCE ? 'none' : 'filter .12s ' + EASE });
       addBtn.textContent = 'Hinzufügen';
       addBtn.onclick = submit;
@@ -1233,34 +1240,34 @@
       viewPane.append(form);
       // Gemeinsames Filterfeld (vInput): im Fokusmodus erreichbar, Escape leert.
       const credSearch = vInput(viewPane, 'Logins filtern…');
-      credSearch.style.margin = '2px 0 10px';
+      credSearch.style.margin = '6px 0 14px';
       credSearch.setAttribute('aria-label', 'Logins filtern');
       credSearch.onkeydown = (e) => {
         if (e.key !== 'Escape') return;
         e.stopPropagation();
         if (credSearch.value) { credSearch.value = ''; drawCreds(); }
       };
-      const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(240px, 1fr))', gap: '8px' });
+      const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(' + U.CARD + ', 1fr))', gap: U.GAP });
       viewPane.append(grid);
       const credCard = (cred, i) => {
-        const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px',
-          borderRadius: '10px', border: '1px solid ' + C.stroke, position: 'relative',
+        const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '10px', padding: '18px',
+          borderRadius: U.R, border: '1px solid ' + C.stroke, position: 'relative',
           background: 'linear-gradient(180deg, rgba(255,255,255,.07), rgba(255,255,255,.02))',
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', minHeight: '88px',
+          boxShadow: 'inset 0 1px 0 rgba(255,255,255,.06)', minHeight: '130px',
           transition: REDUCE ? 'none' : 'transform .15s ' + EASE });
         c.dataset.credid = i;
         c.onmouseenter = () => c.style.transform = 'translateY(-1px)';
         c.onmouseleave = () => c.style.transform = 'none';
         const top = mk('div', { display: 'flex', alignItems: 'center', gap: '6px' });
-        const dot = mk('div', { width: '30px', height: '30px', borderRadius: '8px', flex: 'none',
+        const dot = mk('div', { width: '44px', height: '44px', borderRadius: '10px', flex: 'none',
           display: 'grid', placeItems: 'center', overflow: 'hidden', fontWeight: '700',
-          fontSize: '14px', color: ACCENT, background: 'rgba(255,255,255,.06)' });
+          fontSize: '18px', color: ACCENT, background: 'rgba(255,255,255,.06)' });
         let host = '';
         try { host = new URL(cred.origin).host; } catch (e) { host = (cred.origin || '').replace(/^https?:\/\//, ''); }
         dot.textContent = (host || '?')[0].toUpperCase();
         if (host) {
           const img = document.createElement('img');
-          img.width = img.height = 20;
+          img.width = img.height = 26;
           img.alt = '';
           img.style.borderRadius = '4px';
           img.onload = () => { dot.textContent = ''; dot.append(img); };
@@ -1271,30 +1278,30 @@
         const mid = mk('div', { minWidth: '0', flex: '1' });
         mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
           fontWeight: '600' }, cred.origin || '(ohne Origin)'));
-        mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px', overflow: 'hidden',
+        mid.append(mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '4px', overflow: 'hidden',
           textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, cred.user || '(ohne Benutzername)'));
         top.append(dot, mid);
 
-        const pwLine = mk('div', { color: C.sub, fontSize: '12px',
+        const pwLine = mk('div', { color: C.sub, fontSize: U.FS_META,
           fontFamily: 'Consolas, monospace', overflow: 'hidden', textOverflow: 'ellipsis',
           whiteSpace: 'nowrap' }, credPasses[i] != null ? credPasses[i] : '••••••••');
         if (credPasses[i] != null) credNodes[i] = pwLine;
-        const badge = mk('div', { fontSize: '11px',
+        const badge = mk('div', { fontSize: '13px',
           display: credBreach[i] != null ? 'block' : 'none' },
           credBreach[i] > 0 ? 'In ' + credBreach[i] + ' Datenlecks gefunden' : 'Kein Leak bekannt');
         badge.className = 'breach';
         badge.setAttribute('aria-live', 'polite');
         if (credBreach[i] != null) badge.style.color = credBreach[i] > 0 ? C.danger : C.ok;
 
-        const actions = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px', marginTop: 'auto' });
+        const actions = mk('div', { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '10px', marginTop: 'auto' });
         const ibtn = (icon, tip, fn, danger) => {
-          const b = mk('button', { width: '28px', height: '28px', display: 'grid', placeItems: 'center',
+          const b = mk('button', { width: U.ICO, height: U.ICO, display: 'grid', placeItems: 'center',
             border: '0', background: 'transparent',
-            color: danger ? C.danger : C.fg, cursor: 'pointer', flex: 'none', borderRadius: '7px',
+            color: danger ? C.danger : C.fg, cursor: 'pointer', flex: 'none', borderRadius: '10px',
             transition: REDUCE ? 'none' : 'background .12s ' + EASE });
           b.title = tip;
           b.setAttribute('aria-label', tip);
-          b.innerHTML = ICON(icon, 14);
+          b.innerHTML = ICON(icon, 18);
           b.onclick = (ev) => { ev.stopPropagation(); fn(b); };
           b.onmouseenter = () => b.style.background = C.hover;
           b.onmouseleave = () => b.style.background = 'transparent';
@@ -1303,7 +1310,7 @@
         };
         // Zusammengehörige Aktionen als eine Pill-Gruppe mit Trennlinien.
         const group = (...btns) => {
-          const g = mk('div', { display: 'inline-flex', alignItems: 'center', borderRadius: '8px',
+          const g = mk('div', { display: 'inline-flex', alignItems: 'center', borderRadius: '10px',
             border: '1px solid ' + C.stroke, background: C.btn, overflow: 'hidden', flex: 'none' });
           btns.forEach((b, idx) => {
             if (idx) b.style.borderLeft = '1px solid ' + C.stroke;
@@ -1358,8 +1365,8 @@
           .map((c, i) => ({ c, i }))
           .filter(({ c }) => !q || (c.origin + ' ' + c.user).toLowerCase().includes(q));
         if (!hits.length) {
-          grid.append(mk('div', { gridColumn: '1 / -1', padding: '26px 16px', color: C.sub, textAlign: 'center',
-            border: '1px dashed ' + C.stroke, borderRadius: '10px', fontSize: '12px' },
+          grid.append(mk('div', { gridColumn: '1 / -1', padding: '40px 24px', color: C.sub, textAlign: 'center',
+            border: '1px dashed ' + C.stroke, borderRadius: U.R, fontSize: U.FS_META },
           q ? 'Keine Treffer' : 'Keine gespeicherten Logins – oben rechts mit + anlegen.'));
         }
         hits.forEach(({ c, i }) => credCard(c, i));
@@ -1378,14 +1385,14 @@
       }
       browsers.forEach((b) => vRow(b.label, 'Gespeicherte Passwörter übernehmen',
         [vBtn('Importieren', () => post('cc:credimport ' + b.id))]));
-      const box = mk('div', { margin: '6px 0', padding: '12px 14px', border: '1px solid ' + C.stroke,
-        borderRadius: '10px', background: C.btn });
-      box.append(mk('div', { fontWeight: '600', fontSize: '13px' }, 'CSV-Import'));
-      box.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px', lineHeight: '1.5' },
+      const box = mk('div', { margin: '12px 0', padding: '18px 20px', border: '1px solid ' + C.stroke,
+        borderRadius: U.R, background: C.btn });
+      box.append(mk('div', { fontWeight: '600', fontSize: '17px' }, 'CSV-Import'));
+      box.append(mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '4px', lineHeight: '1.5' },
         'Export aus Chrome/Edge/Brave, Bitwarden, 1Password, KeePass … – Datei wählen oder Inhalt einfügen.'));
-      const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '110px', marginTop: '10px',
-        padding: '8px 10px', border: '1px solid ' + C.stroke, borderRadius: '8px', background: C.bg,
-        color: C.fg, font: '12px Consolas, monospace', outline: 'none', resize: 'vertical' });
+      const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '160px', marginTop: '14px',
+        padding: '14px 16px', border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.bg,
+        color: C.fg, font: '14px Consolas, monospace', outline: 'none', resize: 'vertical' });
       ta.placeholder = 'CSV hier einfügen…';
       ta.maxLength = 200000; // Deckel: der Text geht als ein IPC-String raus
       ta.setAttribute('aria-label', 'CSV-Inhalt für den Passwort-Import');
@@ -1407,7 +1414,7 @@
           return l.includes(',') || l.includes(';');
         }).length;
       };
-      const status = mk('div', { color: C.sub, fontSize: '12px', marginTop: '8px', lineHeight: '1.5' });
+      const status = mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '10px', lineHeight: '1.5' });
       status.setAttribute('aria-live', 'polite');
       const syncStatus = () => {
         const n = countCsv(ta.value);
@@ -1430,7 +1437,7 @@
         rd.onload = () => { ta.value = String(rd.result || '').slice(0, ta.maxLength); syncStatus(); };
         rd.readAsText(f);
       };
-      const row = mk('div', { display: 'flex', gap: '8px', alignItems: 'center', marginTop: '10px' });
+      const row = mk('div', { display: 'flex', gap: '12px', alignItems: 'center', marginTop: '14px' });
       row.append(file, mk('div', { flex: '1' }), vBtn('CSV importieren', () => {
         const n = countCsv(ta.value);
         if (!ta.value.trim()) { status.style.color = C.danger; status.textContent = 'Kein CSV-Inhalt – Datei wählen oder einfügen.'; ta.focus(); return; }
@@ -1446,11 +1453,11 @@
 
     const railNodes = new Map(); // Modul-ID -> Rail-Button (für In-place-Ausblenden)
     const railItem = (icon, label, target, modId) => {
-      const b = mk('button', { display: 'flex', alignItems: 'center', gap: '8px', border: '0',
-        background: 'transparent', color: C.sub, textAlign: 'left', padding: '8px 10px',
-        borderRadius: '8px', fontSize: '13px', fontFamily: 'inherit', cursor: 'pointer',
+      const b = mk('button', { display: 'flex', alignItems: 'center', gap: '12px', border: '0', minHeight: U.ROW,
+        background: 'transparent', color: C.sub, textAlign: 'left', padding: '0 16px',
+        borderRadius: U.R, fontSize: U.FS, fontFamily: 'inherit', cursor: 'pointer',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE + ', color .15s ' + EASE });
-      b.innerHTML = '<span style="display:grid">' + ICON(icon, 16) + '</span><span>' + label + '</span>';
+      b.innerHTML = '<span style="display:grid">' + ICON(icon, 22) + '</span><span>' + label + '</span>';
       b.onclick = () => {
         rail.querySelectorAll('[aria-current]').forEach((n) => n.removeAttribute('aria-current'));
         b.setAttribute('aria-current', 'page');
@@ -1466,13 +1473,13 @@
     };
 
     const tile = (icon, label, sub, action) => {
-      const t = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px',
-        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, padding: '12px', minHeight: '84px',
-        borderRadius: '10px', cursor: 'pointer', textAlign: 'left', font: 'inherit',
+      const t = mk('button', { display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '8px',
+        border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, padding: '20px', minHeight: '120px',
+        borderRadius: '14px', cursor: 'pointer', textAlign: 'left', font: 'inherit',
         transition: REDUCE ? 'none' : 'transform .16s ' + EASE + ', background .15s ' + EASE });
-      t.innerHTML = '<span style="color:' + ACCENT + '">' + ICON(icon, 22) + '</span>';
-      t.append(mk('div', { fontSize: '13px', fontWeight: '600' }, label));
-      if (sub) t.append(mk('div', { fontSize: '12px', color: C.sub }, sub));
+      t.innerHTML = '<span style="color:' + ACCENT + '">' + ICON(icon, 28) + '</span>';
+      t.append(mk('div', { fontSize: '18px', fontWeight: '600' }, label));
+      if (sub) t.append(mk('div', { fontSize: U.FS_META, color: C.sub }, sub));
       t.onclick = () => { if (typeof action === 'function') action(); else { post(action); closeUspace(); } };
       t.onmouseenter = () => t.style.background = C.hover;
       t.onmouseleave = () => t.style.background = C.btn;
@@ -1482,19 +1489,19 @@
 
     let grid = null;
     const section = (title, sid) => {
-      const h = mk('div', { padding: '14px 4px 6px', color: C.sub, fontSize: '11px', fontWeight: '600',
+      const h = mk('div', { padding: '20px 4px 10px', color: C.sub, fontSize: U.FS_META, fontWeight: '600',
         letterSpacing: '.6px', textTransform: 'uppercase' }, title);
       if (sid) h.id = sid;
       content.append(h);
-      grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '8px' });
+      grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(' + U.CARD + ', 1fr))', gap: U.GAP });
       content.append(grid);
     };
     const iact = (icon, msg, disabled, label) => {
-      const b = mk('button', { border: '0', background: 'none', color: C.fg, width: '28px', height: '28px',
-        borderRadius: '7px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
+      const b = mk('button', { border: '0', background: 'none', color: C.fg, width: U.ICO, height: U.ICO,
+        borderRadius: '10px', cursor: 'pointer', display: 'grid', placeItems: 'center', flex: 'none',
         opacity: disabled ? '.35' : '1' });
       b.setAttribute('aria-label', label || (icon === 'x' ? 'Tab schließen' : icon));
-      b.innerHTML = ICON(icon, 14);
+      b.innerHTML = ICON(icon, 18);
       b.onmouseenter = () => { if (!disabled) b.style.background = C.hover; };
       b.onmouseleave = () => b.style.background = 'none';
       b.onclick = (e) => { e.stopPropagation(); if (!disabled) { post(msg); closeUspace(); } };
@@ -1796,7 +1803,7 @@
       const paused = downloads.filter((d) => d.state === 'paused');
       const done = downloads.filter((d) => d.state === 'done');
       const failed = downloads.filter((d) => d.state === 'failed');
-      const group = (t) => viewPane.append(mk('div', { margin: '14px 0 6px', fontSize: '11px', fontWeight: '600', color: C.sub,
+      const group = (t) => viewPane.append(mk('div', { margin: '20px 0 10px', fontSize: U.FS_META, fontWeight: '600', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       if (!downloads.length && !torrents.length) {
         vEmpty('download', 'Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.');
@@ -1805,13 +1812,13 @@
       // Stats aus den Feldern, die der Download-Manager ohnehin liefert – nichts extra gespeichert.
       const loaded = downloads.reduce((n, d) => n + (d.received || 0), 0);
       const last = done[done.length - 1];
-      const strip = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))',
-        gap: '8px', margin: '4px 0 10px' });
+      const strip = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+        gap: U.GAP, margin: '8px 0 16px' });
       const stat = (label, value) => {
-        const c = mk('div', { padding: '10px 12px', borderRadius: '10px',
+        const c = mk('div', { padding: '16px 18px', borderRadius: U.R,
           border: '1px solid ' + C.stroke, background: C.btn });
-        c.append(mk('div', { fontSize: '18px', fontWeight: '700' }, value),
-          mk('div', { fontSize: '12px', color: C.sub, marginTop: '2px' }, label));
+        c.append(mk('div', { fontSize: '26px', fontWeight: '700' }, value),
+          mk('div', { fontSize: U.FS_META, color: C.sub, marginTop: '4px' }, label));
         strip.append(c);
       };
       stat('Übertragen gesamt', fmt(loaded));
@@ -1828,22 +1835,22 @@
         group('Aktiv (' + active.length + ')');
         for (const d of active) {
           const pct = d.total ? Math.round(d.received / d.total * 100) : 0;
-          const c = mk('div', { padding: '12px 14px', margin: '6px 0', border: '1px solid ' + C.stroke,
-            borderRadius: '10px', background: C.btn, display: 'flex', flexDirection: 'column', gap: '8px' });
-          const row = mk('div', { display: 'flex', alignItems: 'center', gap: '12px' });
+          const c = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
+            borderRadius: U.R, background: C.btn, display: 'flex', flexDirection: 'column', gap: '12px' });
+          const row = mk('div', { display: 'flex', alignItems: 'center', gap: '14px' });
           const ic = mk('div', { color: ACCENT, display: 'grid', flex: 'none' });
-          ic.innerHTML = ICON('download', 20);
+          ic.innerHTML = ICON('download', 24);
           const mid = mk('div', { flex: '1', minWidth: '0' });
           mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
             fontWeight: '600' }, d.name || d.url));
-          mid.append(mk('div', { color: C.sub, fontSize: '12px', marginTop: '2px' },
+          mid.append(mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '4px' },
             (d.total ? pct + '% · ' : '') + fmt(d.received) + (d.total ? ' / ' + fmt(d.total) : '') +
             ' · ' + fmt(d.speed) + '/s' +
             (d.speed > 0 && d.total > d.received ? ' · noch ' + fmtTime((d.total - d.received) / d.speed) : '')));
           row.append(ic, mid,
             vBtn('Pause', () => post('cc:dlpause ' + d.id)),
             vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id)));
-          const track = mk('div', { height: '6px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
+          const track = mk('div', { height: '10px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
           track.append(mk('div', { height: '100%', borderRadius: '999px',
             width: (d.total ? pct : 8) + '%',
             background: 'linear-gradient(90deg, ' + ACCENT + ', color-mix(in srgb, ' + ACCENT + ' 55%, white))',
@@ -1909,7 +1916,7 @@
         const q = filter.value.trim().toLowerCase();
         const hits = history.filter(([t, u]) => !q || ((t || '') + ' ' + (u || '')).toLowerCase().includes(q));
         if (!hits.length) {
-          listBox.append(mk('div', { padding: '18px 8px', color: C.sub, fontSize: '12px' }, 'Keine Treffer.'));
+          listBox.append(mk('div', { padding: '24px 12px', color: C.sub, fontSize: U.FS_META }, 'Keine Treffer.'));
           return;
         }
         // Flache Liste: der Payload liefert keine Zeitstempel, daher keine Tagesgruppen.
@@ -1920,7 +1927,7 @@
           listBox.append(r);
         }
         if (hits.length > 150) {
-          listBox.append(mk('div', { padding: '10px 8px', color: C.sub, fontSize: '12px' },
+          listBox.append(mk('div', { padding: '14px 12px', color: C.sub, fontSize: U.FS_META },
             (hits.length - 150) + ' ältere Einträge ausgeblendet – Suche eingrenzen.'));
         }
       };
@@ -1990,27 +1997,27 @@
     };
     const aiUrl = () => localStorage.getItem(AI_KEY) || AI_DEFAULT;
     const wInput = (ph) => {
-      const i = mk('input', { flex: '1', minWidth: '0', padding: '8px 10px', borderRadius: '8px',
-        border: '1px solid ' + C.stroke, background: 'transparent', color: C.fg, font: 'inherit', fontSize: '13px', outline: 'none' });
+      const i = mk('input', { flex: '1', minWidth: '0', padding: '12px 14px', minHeight: U.ROW, borderRadius: U.R,
+        border: '1px solid ' + C.stroke, background: 'transparent', color: C.fg, font: 'inherit', fontSize: U.FS, outline: 'none' });
       i.placeholder = ph;
       i.onfocus = () => i.style.borderColor = ACCENT;
       i.onblur = () => i.style.borderColor = C.stroke;
       return i;
     };
     const wLink = (label, fn) => {
-      const a = mk('button', { border: '0', padding: '0', background: 'none', color: ACCENT,
-        fontSize: '12px', cursor: 'pointer', marginTop: 'auto', font: 'inherit', textAlign: 'left' }, label);
+      const a = mk('button', { border: '0', padding: '0', background: 'none', color: ACCENT, minHeight: U.ROW,
+        display: 'inline-flex', alignItems: 'center', fontSize: '15px', cursor: 'pointer', marginTop: 'auto', font: 'inherit', textAlign: 'left' }, label);
       a.onclick = fn;
       focusables.push(a);
       return a;
     };
     const wLine = (label, sub, fn) => {
-      const r = mk(fn ? 'button' : 'div', { display: 'flex', flexDirection: 'column', gap: '1px',
-        padding: '6px 8px', borderRadius: '8px', minWidth: '0', cursor: fn ? 'pointer' : 'default',
+      const r = mk(fn ? 'button' : 'div', { display: 'flex', flexDirection: 'column', gap: '2px',
+        padding: '10px 12px', minHeight: U.ROW, justifyContent: 'center', borderRadius: U.R, minWidth: '0', cursor: fn ? 'pointer' : 'default',
         border: '0', background: 'transparent', color: 'inherit', font: 'inherit', textAlign: 'left',
         width: '100%' });
-      r.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '13px' }, label));
-      if (sub) r.append(mk('div', { color: C.sub, fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
+      r.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: U.FS }, label));
+      if (sub) r.append(mk('div', { color: C.sub, fontSize: '13px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, sub));
       if (fn) {
         r.onclick = fn;
         r.onmouseenter = () => r.style.background = C.hover;
@@ -2021,7 +2028,7 @@
     };
     const WIDGETS = [
       { id: 'ai', label: 'KI fragen', icon: 'globe', build: (c) => {
-        const row = mk('div', { display: 'flex', gap: '6px' });
+        const row = mk('div', { display: 'flex', gap: '10px' });
         const inp = wInput('Fragen oder eingeben…');
         const go = () => {
           const q = inp.value.trim();
@@ -2030,10 +2037,10 @@
           closeUspace();
         };
         inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
-        const goBtn = mk('button', { width: '32px', height: '32px', display: 'grid', placeItems: 'center',
+        const goBtn = mk('button', { width: U.ROW, height: U.ROW, display: 'grid', placeItems: 'center',
           flex: 'none', border: '1px solid ' + C.stroke, background: C.btn, color: ACCENT,
-          borderRadius: '8px', cursor: 'pointer' });
-        goBtn.innerHTML = ICON('chevronright', 16);
+          borderRadius: U.R, cursor: 'pointer' });
+        goBtn.innerHTML = ICON('chevronright', 20);
         goBtn.setAttribute('aria-label', 'Frage absenden');
         goBtn.onclick = go;
         goBtn.onmouseenter = () => goBtn.style.background = C.hover;
@@ -2046,26 +2053,26 @@
         const active = downloads.filter((d) => d.state === 'progress');
         const done = downloads.filter((d) => d.state === 'done');
         const last = done[done.length - 1];
-        c.append(mk('div', { fontSize: '20px', fontWeight: '700' },
+        c.append(mk('div', { fontSize: '28px', fontWeight: '700' },
           active.length ? active.length + ' aktiv' : 'Keine aktiven'));
         if (last) c.append(wLine(last.name || last.url, 'Zuletzt · ' + fmt(last.received)));
         c.append(wLink('Downloads öffnen', openDownloads));
       } },
       { id: 'tabs', label: 'Tabs', icon: 'globe', build: (c) => {
-        c.append(mk('div', { fontSize: '20px', fontWeight: '700' }, tabs.length + ' offen'));
+        c.append(mk('div', { fontSize: '28px', fontWeight: '700' }, tabs.length + ' offen'));
         tabs.slice(0, 2).forEach((t) => c.append(wLine(t.title || '(ohne Titel)', t.active ? 'Aktiv' : '',
           () => { post('cc:activate ' + t.id); closeUspace(); })));
         c.append(wLink('Alle Tabs', () => scrollSection('sec-tabs')));
       } },
       { id: 'history', label: 'Verlauf', icon: 'clock', build: (c) => {
-        if (!history.length) c.append(mk('div', { color: C.sub, fontSize: '12px' }, 'Noch kein Verlauf.'));
+        if (!history.length) c.append(mk('div', { color: C.sub, fontSize: U.FS_META }, 'Noch kein Verlauf.'));
         history.slice(0, 3).forEach(([t, u]) => c.append(wLine(t || u, u.replace(/^https?:\/\//, ''),
           () => { post('cc:nav ' + u); closeUspace(); })));
         c.append(wLink('Ganzer Verlauf', openHistory));
       } },
       { id: 'clock', label: 'Uhr', icon: 'clock', build: (c) => {
-        const time = mk('div', { fontSize: '30px', fontWeight: '700', lineHeight: '1.1' });
-        const date = mk('div', { color: C.sub, fontSize: '12px' });
+        const time = mk('div', { fontSize: '44px', fontWeight: '700', lineHeight: '1.1' });
+        const date = mk('div', { color: C.sub, fontSize: U.FS_META });
         c.append(time, date);
         let iv = 0;
         const tick = () => {
@@ -2078,9 +2085,9 @@
         iv = setInterval(tick, 1000);
       } },
       { id: 'note', label: 'Notiz', icon: 'pencil', build: (c) => {
-        const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '72px', resize: 'vertical',
-          border: '1px solid var(--control-border, ' + C.stroke + ')', borderRadius: '10px', background: 'transparent', color: C.fg,
-          font: 'inherit', padding: '8px 10px', outline: 'none' });
+        const ta = mk('textarea', { width: '100%', boxSizing: 'border-box', minHeight: '120px', resize: 'vertical',
+          border: '1px solid var(--control-border, ' + C.stroke + ')', borderRadius: U.R, background: 'transparent', color: C.fg,
+          font: 'inherit', padding: '12px 14px', outline: 'none' });
         ta.placeholder = 'Kurznotiz…';
         ta.onfocus = () => ta.style.borderColor = ACCENT;
         ta.onblur = () => ta.style.borderColor = '';
@@ -2090,7 +2097,7 @@
         c.append(ta);
       } },
       { id: 'apps', label: 'Apps', icon: 'grid', build: (c) => {
-        if (!apps.length) c.append(mk('div', { color: C.sub, fontSize: '12px' }, 'Keine installierten Apps.'));
+        if (!apps.length) c.append(mk('div', { color: C.sub, fontSize: U.FS_META }, 'Keine installierten Apps.'));
         apps.slice(0, 3).forEach((a) => c.append(wLine(a.name || a.start_url, a.start_url,
           () => { post('cc:appopen ' + a.id); closeUspace(); })));
         c.append(wLink('Alle Apps', openApps));
@@ -2103,14 +2110,14 @@
         build: (c) => { const n = d.render({ config: {} }); if (n) c.append(n); } });
     }
     const wCard = (w) => {
-      const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px',
+      const c = mk('div', { display: 'flex', flexDirection: 'column', gap: '12px', padding: '18px',
         position: 'relative',
-        border: '1px solid ' + C.stroke, borderRadius: '10px', background: C.btn, minHeight: '100px',
+        border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, minHeight: '140px',
         transition: REDUCE ? 'none' : 'background .15s ' + EASE });
-      const h = mk('div', { display: 'flex', alignItems: 'center', gap: '8px', color: C.sub,
-        fontSize: '11px', fontWeight: '600', letterSpacing: '.6px', textTransform: 'uppercase' });
+      const h = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', color: C.sub,
+        fontSize: '13px', fontWeight: '600', letterSpacing: '.6px', textTransform: 'uppercase' });
       const ic = mk('span', { display: 'grid', color: ACCENT });
-      ic.innerHTML = ICON(w.icon, 14);
+      ic.innerHTML = ICON(w.icon, 18);
       h.append(ic, mk('span', {}, w.label));
       c.append(h);
       // Reihenfolge per Drag & Drop über die gemeinsame Engine, Handle ist die Kopfzeile (Inputs bleiben bedienbar).
@@ -2131,16 +2138,16 @@
     for (const m of mods('rail')) railItem(m.icon, m.label, m.open, m.id);
 
     // Kopf + Suche
-    const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'baseline', gap: '10px', padding: '10px 6px 0' });
-    head.append(mk('div', { fontSize: '20px', fontWeight: '700' }, 'User Space'));
+    const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'baseline', gap: '12px', padding: '16px 8px 0' });
+    head.append(mk('div', { fontSize: '32px', fontWeight: '700' }, 'User Space'));
     content.append(head);
-    const search = mk('input', { width: '100%', boxSizing: 'border-box', margin: '10px 0 4px', padding: '10px 14px',
-      border: '1px solid ' + C.stroke, borderRadius: '10px',
-      background: C.btn, color: C.fg, fontFamily: 'inherit', fontSize: '13px', outline: 'none',
+    const search = mk('input', { width: '100%', boxSizing: 'border-box', margin: '16px 0 8px', padding: '16px 20px',
+      minHeight: U.ROW, border: '1px solid ' + C.stroke, borderRadius: U.R,
+      background: C.btn, color: C.fg, fontFamily: 'inherit', fontSize: '18px', outline: 'none',
       transition: REDUCE ? 'none' : 'border-color .15s ' + EASE });
     search.placeholder = 'Suchen oder Adresse eingeben…';
     search.setAttribute('aria-label', 'Suchen oder Adresse eingeben');
-    search.onfocus = () => { search.style.borderColor = ACCENT; search.style.boxShadow = '0 0 0 3px color-mix(in srgb, ' + ACCENT + ' 30%, transparent)'; };
+    search.onfocus = () => { search.style.borderColor = ACCENT; search.style.boxShadow = '0 0 0 4px color-mix(in srgb, ' + ACCENT + ' 30%, transparent)'; };
     search.onblur = () => { search.style.borderColor = C.stroke; search.style.boxShadow = 'none'; };
     search.onkeydown = (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); closeUspace(); return; }
@@ -2157,7 +2164,7 @@
       closeUspace();
     };
     content.append(search);
-    const hits = mk('div', { display: 'flex', flexDirection: 'column', gap: '4px', padding: '2px' });
+    const hits = mk('div', { display: 'flex', flexDirection: 'column', gap: '8px', padding: '4px' });
     content.append(hits);
     search.addEventListener('input', () => {
       hits.textContent = '';
@@ -2167,8 +2174,8 @@
         .filter(([label, keys]) => (label + ' ' + keys).toLowerCase().includes(q))
         .slice(0, 4)
         .forEach(([label, , run]) => {
-          const h = mk('button', { padding: '8px 12px', borderRadius: '8px', background: C.btn,
-            border: '1px solid ' + C.stroke, cursor: 'pointer', color: C.fg, font: 'inherit', fontSize: '12px',
+          const h = mk('button', { padding: '14px 18px', minHeight: U.ROW, borderRadius: U.R, background: C.btn,
+            border: '1px solid ' + C.stroke, cursor: 'pointer', color: C.fg, font: 'inherit', fontSize: '15px',
             textAlign: 'left', width: '100%' }, label);
           h.className = 'hit';
           h.onclick = () => run();
@@ -2181,7 +2188,7 @@
     });
 
     // Quick Actions
-    const qa = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '8px', padding: '6px 2px' });
+    const qa = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(' + U.CARD + ', 1fr))', gap: U.GAP, padding: '10px 2px' });
     content.append(qa);
     const qTile = (icon, label, action) => { const t = tile(icon, label, '', action); qa.append(t); };
     for (const m of mods('tile')) qTile(m.icon, m.label, m.open);
@@ -2190,8 +2197,8 @@
     qTile('home', 'Startseite', 'cc:home');
 
     // Widgets (anpassbar über die Widgets-View)
-    const wGrid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))',
-      gap: '8px', padding: '6px 2px' });
+    const wGrid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(' + U.CARD + ', 1fr))',
+      gap: U.GAP, padding: '10px 2px' });
     for (const id of widgetOrder()) {
       const w = WIDGETS.find((x) => x.id === id);
       if (w && !widgetOff(id)) wGrid.append(wCard(w));
@@ -2201,7 +2208,7 @@
     if (on('tabs')) {
       section('Tabs', 'sec-tabs');
       if (!tabs.length) {
-        grid.append(mk('div', { padding: '18px 12px', color: C.sub, fontSize: '12px' }, 'Keine Tabs offen.'));
+        grid.append(mk('div', { padding: '24px 16px', color: C.sub, fontSize: U.FS_META }, 'Keine Tabs offen.'));
       }
       for (const t of tabs) {
         const close = iact('x', 'cc:close ' + t.id, false, 'Tab schließen');
@@ -2220,28 +2227,28 @@
     // Update-Hinweis: sichtbar im User Space; Installation beim Beenden oder per Klick.
     const up = data.update || {};
     if ((up.ready || up.error) && !updateDismissed) {
-      const banner = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', padding: '10px 14px',
-        margin: '0 0 10px', borderRadius: '10px', border: '1px solid ' + (up.ready ? ACCENT : C.stroke),
+      const banner = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '16px 18px',
+        margin: '0 0 16px', borderRadius: U.R, border: '1px solid ' + (up.ready ? ACCENT : C.stroke),
         background: up.ready ? 'color-mix(in srgb, ' + ACCENT + ' 16%, transparent)' : C.btn });
       banner.setAttribute('role', up.error ? 'alert' : 'status');
       const ic = mk('div', { display: 'grid', flex: 'none', color: up.ready ? ACCENT : C.sub });
-      ic.innerHTML = ICON(up.ready ? 'download' : 'shield', 16);
+      ic.innerHTML = ICON(up.ready ? 'download' : 'shield', 20);
       const txt = up.ready
         ? 'Update v' + up.latest + (data.version ? ' (installiert: v' + data.version + ')' : '') +
           (up.dev ? ' verfügbar (Dev-Build – keine Installation)' : ' bereit – installiert beim Beenden')
         : 'Update-Prüfung fehlgeschlagen: ' + up.error;
-      banner.append(ic, mk('div', { flex: '1', minWidth: '0', fontSize: '12px', lineHeight: '1.5' }, txt));
+      banner.append(ic, mk('div', { flex: '1', minWidth: '0', fontSize: U.FS_META, lineHeight: '1.5' }, txt));
       if (up.ready && !up.dev) {
-        const b = mk('button', { height: '30px', border: '1px solid ' + ACCENT, background: 'transparent', color: C.fg,
-          borderRadius: '8px', padding: '0 12px', font: 'inherit', fontSize: '12px', cursor: 'pointer', flex: 'none' },
+        const b = mk('button', { height: U.ROW, border: '1px solid ' + ACCENT, background: 'transparent', color: C.fg,
+          borderRadius: U.R, padding: '0 20px', font: 'inherit', fontSize: '15px', cursor: 'pointer', flex: 'none' },
           'Jetzt installieren & neu starten');
         b.onclick = () => post('updateinstall');
         focusables.push(b);
         banner.append(b);
       }
-      const dismiss = mk('button', { width: '28px', height: '28px', border: '0', background: 'none',
-        color: C.sub, cursor: 'pointer', borderRadius: '7px', display: 'grid', placeItems: 'center', flex: 'none' });
-      dismiss.innerHTML = ICON('x', 14);
+      const dismiss = mk('button', { width: U.ICO, height: U.ICO, border: '0', background: 'none',
+        color: C.sub, cursor: 'pointer', borderRadius: '10px', display: 'grid', placeItems: 'center', flex: 'none' });
+      dismiss.innerHTML = ICON('x', 18);
       dismiss.setAttribute('aria-label', 'Update-Hinweis schließen');
       dismiss.title = 'Später';
       dismiss.onclick = () => { updateDismissed = true; banner.remove(); };
@@ -2257,25 +2264,23 @@
       hits.after(banner);
     }
 
-    // Aufbau wie im Startseiten-Editor: Kopfleiste, Hauptbereich, Fußleiste.
-    const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px',
+    // Aufbau wie im Startseiten-Editor: Kopfleiste, Hauptbereich.
+    const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '16px', padding: '14px 24px',
       borderBottom: '1px solid ' + C.stroke });
-    bar.append(mk('strong', { fontSize: '14px', letterSpacing: '.3px' }, 'User Space'),
-      mk('span', { color: C.sub, fontSize: '12px' }, 'Strg+K · Esc schließt · Pfeile navigieren'));
-    const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '10px',
-      padding: '10px 12px', position: 'relative' });
-    mainRow.append(rail, content, viewPane);
-    const foot = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px',
-      borderTop: '1px solid ' + C.stroke });
-    const closeBtn = mk('button', { marginLeft: 'auto', height: '30px', padding: '0 14px', borderRadius: '8px',
-      border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '12px',
+    bar.append(mk('strong', { fontSize: '20px', letterSpacing: '.3px' }, 'User Space'),
+      mk('span', { color: C.sub, fontSize: U.FS_META }, 'Strg+K · Esc schließt · Pfeile navigieren'));
+    const closeBtn = mk('button', { marginLeft: 'auto', height: U.ROW, padding: '0 24px', borderRadius: U.R,
+      border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '15px',
       cursor: 'pointer' }, 'Schließen');
     closeBtn.onclick = () => closeUspace();
     closeBtn.setAttribute('aria-label', 'User Space schließen');
     focusables.push(closeBtn);
-    foot.append(mk('span', { color: C.sub, fontSize: '12px' }, 'Klick außerhalb oder Esc zum Schließen'), closeBtn);
-    card.append(bar, mainRow, foot);
-    bgLayers.push(bar, rail, content, foot); // hinter einem View inert
+    bar.append(closeBtn);
+    const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '16px',
+      padding: '16px 20px', position: 'relative' });
+    mainRow.append(rail, content, viewPane);
+    card.append(bar, mainRow);
+    bgLayers.push(bar, rail, content); // hinter einem View inert
     back.append(card);
     document.body.append(back);
     uspaceEl = back;
