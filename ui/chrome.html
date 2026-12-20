@@ -699,7 +699,7 @@
     const content = mk('div', { flex: '1', minWidth: '0', overflowY: 'auto', padding: '8px 20px 24px' });
 
     const focusables = [], viewFocus = [], railFocus = [];
-    let railHome = null;
+    let railHome = null, closeBtn = null;
     const bgLayers = []; // Leiste, Rail, Content, Footer hinter einem offenen View
     const viewStack = []; // Sub-View-Historie (Import aus Passwörtern -> zurück zu Passwörtern)
     let fi = -1, viewOpen = false, viewTrigger = null;
@@ -890,6 +890,8 @@
       // Rail-Markierung: aktive Seite erkennbar (Start = Home).
       const navM = MODULES.find((x) => x.label === title);
       setRailCurrent(navM ? railNodes.get(navM.id) : null);
+      // In Unterseiten gibt es den Zurück-Weg - der Schließen-Button stört dort nur.
+      if (closeBtn) closeBtn.style.display = 'none';
       if (viewOpen && viewPane.__view) viewStack.push({ ...viewPane.__view, top: viewPane.scrollTop });
       else if (!viewOpen) { viewTrigger = document.activeElement; card.style.transform = ''; }
       viewPane.__view = { title, build };
@@ -909,6 +911,7 @@
       viewFocus.length = 0;
       setBackgroundInert(false);
       setRailCurrent(railHome);
+      if (closeBtn) closeBtn.style.display = '';
       const idx = viewTrigger && viewTrigger.isConnected ? focusables.indexOf(viewTrigger) : -1;
       if (idx >= 0) setFocus(idx);
       else if (viewTrigger && viewTrigger.isConnected) viewTrigger.focus();
@@ -2399,14 +2402,13 @@
     const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '16px', padding: '14px 24px',
       borderBottom: '1px solid ' + C.stroke });
     bar.append(mk('strong', { fontSize: '20px', letterSpacing: '.3px' }, 'User Space'));
-    const closeBtn = mk('button', { marginLeft: 'auto', height: U.ROW, padding: '0 24px', borderRadius: U.R,
+    closeBtn = mk('button', { marginLeft: 'auto', height: U.ROW, padding: '0 24px', borderRadius: U.R,
       border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '15px',
       cursor: 'pointer' }, 'Schließen');
     closeBtn.onclick = () => closeUspace();
     closeBtn.setAttribute('aria-label', 'User Space schließen');
     focusables.push(closeBtn);
-    bar.append(closeBtn);
-    const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '16px',
+    bar.append(closeBtn);    const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '16px',
       padding: '16px 20px', position: 'relative' });
     // Echte Shell: die Rail bleibt bei offener View sichtbar und bedienbar.
     const bodyWrap = mk('div', { flex: '1', minWidth: '0', position: 'relative', display: 'flex' });
