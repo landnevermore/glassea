@@ -2380,15 +2380,7 @@
     // Aufbau wie im Startseiten-Editor: Kopfleiste, Hauptbereich.
     const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '16px', padding: '14px 24px',
       borderBottom: '1px solid ' + C.stroke });
-    bar.append(mk('strong', { fontSize: '20px', letterSpacing: '.3px' }, 'User Space'),
-      mk('span', { color: C.sub, fontSize: U.FS_META }, 'Strg+K · Esc schließt · Pfeile navigieren'));
-    const closeBtn = mk('button', { marginLeft: 'auto', height: U.ROW, padding: '0 24px', borderRadius: U.R,
-      border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '15px',
-      cursor: 'pointer' }, 'Schließen');
-    closeBtn.onclick = () => closeUspace();
-    closeBtn.setAttribute('aria-label', 'User Space schließen');
-    focusables.push(closeBtn);
-    bar.append(closeBtn);
+    bar.append(mk('strong', { fontSize: '20px', letterSpacing: '.3px' }, 'User Space'));
     const mainRow = mk('div', { flex: '1', minHeight: '0', display: 'flex', gap: '16px',
       padding: '16px 20px', position: 'relative' });
     // Echte Shell: die Rail bleibt bei offener View sichtbar und bedienbar.
