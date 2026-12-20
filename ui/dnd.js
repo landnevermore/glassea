@@ -18,7 +18,7 @@ const dndSpringTick = () => {
   s.x += s.xv * dt;
   s.y += s.yv * dt;
   s.el.style.transform = 'translate(' + s.x.toFixed(1) + 'px,' + s.y.toFixed(1) + 'px) scale(1.03) rotate(' +
-    Math.max(-6, Math.min(6, s.xv * 1.5)).toFixed(2) + 'deg)';
+    Math.max(-5, Math.min(5, s.xv * 0.8)).toFixed(2) + 'deg)';
   dndRaf = requestAnimationFrame(dndSpringTick);
 };
 
@@ -90,7 +90,7 @@ function stdDnd(el, opt) {
       target: null, pos: null };
     if (!DND_REDUCE) {
       if (dndRaf) cancelAnimationFrame(dndRaf);
-      dndSpring = { el: ghost, x: 0, y: 0, xv: 0, yv: 0, tx: 0, ty: 0, k: .22, d: .72 };
+      dndSpring = { el: ghost, x: 0, y: 0, xv: 0, yv: 0, tx: 0, ty: 0, k: .38, d: 1.05 };
       dndRaf = requestAnimationFrame(dndSpringTick);
     }
     document.addEventListener('keydown', onEsc, true);
