@@ -81,6 +81,7 @@
   .dragging { opacity: .4; }
   /* Aktive Seite in der User-Space-Rail: Akzentbalken links. */
   .rail-item { position: relative; }
+  .rail-item:active { background: var(--layer-press) !important; }
   .rail-item[aria-current]::before { content: ''; position: absolute; left: 3px; top: 14px; bottom: 14px;
     width: 3px; border-radius: 3px; background: var(--accent); }
 
@@ -263,21 +264,21 @@
   // Module lassen sich einzeln deaktivieren – Zustand pro Leisten-Profil gespeichert.
   const MOD_KEY = 'profox.modules';
   const modulesState = () => {
-    try { return JSON.parse(localStorage.getItem(MOD_KEY) || '{}'); } catch (e) { return {}; }
+    try { return JSON.parse(storeGet(MOD_KEY) || '{}'); } catch (e) { return {}; }
   };
   const moduleOn = (id) => modulesState()[id] !== false;
   const moduleSet = (id, on) => {
     const s = modulesState();
     s[id] = on;
-    localStorage.setItem(MOD_KEY, JSON.stringify(s));
+    storeSet(MOD_KEY, JSON.stringify(s));
   };
   // Start im OS-Schema; sobald eine Seite ihre Farbe meldet, übernimmt setTabs.
   if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.classList.add('light');
   const $ = (s) => document.querySelector(s);
   const send = (m) => window.ipc && window.ipc.postMessage(m);
   // localStorage ist in der Leisten-Webview nicht immer verfügbar – nie ohne Schutz zugreifen.
-  const storeGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
-  const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+  const storeGet = (k) => { try { return storeGet(k); } catch (e) { return null; } };
+  const storeSet = (k, v) => { try { storeSet(k, v); } catch (e) {} };
 
   // Eine Suchmaschine für Leiste und User Space (nicht zweimal hartkodiert).
   // Werte kommen aus dem Profil (Rust), weil localStorage in der Leisten-Webview gesperrt ist.
@@ -334,6 +335,18 @@
     for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360;
     return h;
   }
+
+  // Favicon-Helfer für Lesezeichen-View und Shelf (statt zweimal derselbe Code).
+  const favicon = (url, size) => {
+    const img = document.createElement('img');
+    img.width = img.height = size;
+    img.style.borderRadius = '4px';
+    let host = '';
+    try { host = new URL(url).host; } catch (err) {}
+    img.onerror = () => img.remove();
+    if (host) img.src = 'https://' + host + '/favicon.ico';
+    return img;
+  };
 
   function renderTabs() {
     document.querySelectorAll('.tab, .tgroup').forEach((e) => e.remove());
@@ -696,7 +709,9 @@
       boxShadow: '0 32px 80px rgba(0,0,0,.55)', overflow: 'hidden',
       transform: REDUCE ? 'none' : 'scale(.96)', transition: REDUCE ? 'none' : 'transform .18s ' + EASE });
     card.addEventListener('mousemove', (e) => {
-      if (REDUCE || viewOpen || matchMedia('(pointer: coarse)').matches) return;
+      // Kein Tilt über Formularfeldern – dort würde der Text verwischen.
+      if (REDUCE || viewOpen || matchMedia('(pointer: coarse)').matches ||
+        (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]'))) return;
       const r = card.getBoundingClientRect();
       const px = (e.clientX - r.left) / r.width - 0.5;
       const py = (e.clientY - r.top) / r.height - 0.5;
@@ -992,9 +1007,10 @@
         post('cc:torsetproxy ' + val);
         window.profox.toast('info', 'Torrent-Proxy', val ? 'Gespeichert – gilt ab dem nächsten Start' : 'Deaktiviert – gilt ab dem nächsten Start');
       };
-      const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px' });
+      const pRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px', flexWrap: 'wrap' });
       if (torrentProxy) pRow.append(vBtn('Deaktivieren', () => { pIn.value = ''; saveProxy(); }));
-      pRow.append(vBtn('Speichern', saveProxy));
+      pRow.append(vBtn('Zurücksetzen', () => { pIn.value = torrentProxy || ''; pErr.style.display = 'none'; }),
+        vBtn('Speichern', saveProxy));
       pBox.append(pRow);
 
       const blocks = [];
@@ -1069,7 +1085,7 @@
       nameIn.value = prof.name || data.user || '';
       const avRow = mk('div', { display: 'flex', alignItems: 'center', gap: '12px' });
       const prev = mk('span', { width: '48px', height: '48px', borderRadius: '50%', flex: 'none',
-        display: 'grid', placeItems: 'center', overflow: 'hidden', background: ACCENT, color: '#000', fontWeight: '700' });
+        display: 'grid', placeItems: 'center', overflow: 'hidden', background: ACCENT, color: ON_ACCENT, fontWeight: '700' });
       if (prof.avatar) {
         const im = mk('img');
         im.src = prof.avatar;
@@ -1114,9 +1130,12 @@
       viewFocus.push(ver);
       const upSub = up.ready
         ? 'v' + up.latest + ' verfügbar' + (data.version ? ' (installiert: v' + data.version + ')' : '') +
-          (up.dev ? ' · Dev-Build' : ' · installiert beim Beenden')
+          (up.dev ? ' · Dev-Build – keine Installation' : ' · installiert beim Beenden')
         : up.error ? 'Fehler: ' + up.error : 'Aktuell';
-      vRow('Update', upSub, up.ready && !up.dev ? [vBtn('Installieren', () => post('updateinstall'))] : []);
+      const upActs = [];
+      if (up.ready && !up.dev) upActs.push(vBtn('Installieren', () => post('updateinstall')));
+      if (!up.ready || up.dev) upActs.push(vBtn(up.error ? 'Erneut prüfen' : 'Jetzt prüfen', () => post('cc:updatecheck')));
+      vRow('Update', upSub, upActs);
       if (up.notes) viewPane.append(vNotes(up.notes));
       vRow('Aussprache', '[GLASS SEA] · /ˈɡlæs siː/', []);
     });
@@ -1153,7 +1172,7 @@
             }, 4000);
             return;
           }
-          localStorage.removeItem(k);
+          try { localStorage.removeItem(k); } catch (e) {}
           pendingView = 'dev';
           window.profox.showUserSpace(lastData);
         });
@@ -1195,7 +1214,10 @@
       const cur = tabs.find((t) => t.active) || {};
       // Jede Seite ist installierbar, nicht nur solche mit Manifest.
       vRow(cur.title || 'Aktuelle Seite', cur.url || 'Kein aktiver Tab',
-        cur.url ? [vBtn('Als App installieren', () => post('cc:installcurrent'))] : []);
+        cur.url ? [vBtn('Als App installieren', () => {
+          post('cc:installcurrent');
+          window.profox.toast('info', 'App installieren', 'Anforderung gesendet – die App erscheint danach in dieser Liste');
+        })] : []);
       if (!apps.length) vEmpty('grid', 'Keine installierten Apps', 'Auf einer Seite rechtsklick → „Als App installieren“.');
       apps.forEach((a) => {
         const del = vBtn('Entfernen', () => confirmBtn(del, 'Wirklich entfernen?', () => post('cc:appremove ' + a.id)));
@@ -1208,7 +1230,7 @@
       const wList = mk('div');
       viewPane.append(wList);
       const rows = new Map();
-      const saveOrder = (o) => { const s = widgetState(); s.order = o; localStorage.setItem(W_KEY, JSON.stringify(s)); };
+      const saveOrder = (o) => { const s = widgetState(); s.order = o; storeSet(W_KEY, JSON.stringify(s)); };
       const syncRows = () => {
         for (const id of widgetOrder()) { const r = rows.get(id); if (r) wList.append(r); }
         for (const id of rows.keys()) updateRow(id);
@@ -1217,7 +1239,11 @@
         const r = rows.get(id);
         if (!r) return;
         const order = widgetOrder(), i = order.indexOf(id);
-        if (r.__subEl) r.__subEl.textContent = widgetOff(id) ? 'Ausgeblendet' : 'Sichtbar';
+        if (r.__subEl) {
+          const saved = widgetState().off || [];
+          r.__subEl.textContent = !widgetOff(id) ? 'Sichtbar'
+            : (W_DEFAULT_OFF.includes(id) && !saved.includes(id)) ? 'Standardmäßig aus' : 'Ausgeblendet';
+        }
         const [up, down, tgl] = r.__acts;
         up.style.opacity = i > 0 ? '1' : '.35';
         down.style.opacity = i >= 0 && i < order.length - 1 ? '1' : '.35';
@@ -1236,7 +1262,8 @@
         const down = vBtn('↓', () => { widgetMove(id, 1); syncRows(); grip.focus(); });
         down.setAttribute('aria-label', 'Nach unten');
         const tgl = vBtn('', () => { widgetToggle(id); updateRow(id); });
-        const r = vRow(w.label, widgetOff(id) ? 'Ausgeblendet' : 'Sichtbar', [grip, up, down, tgl]);
+        const r = rowShell(viewPane, w.label, 'Sichtbar', [grip, up, down, tgl],
+          { icon: w.icon, compact: true, focusList: viewFocus });
         r.__acts = [up, down, tgl];
         rows.set(id, r);
         // Gleiche Engine wie Startseite und Tab-Leiste; Pfeil-Buttons bleiben Tastatur-Alternative.
@@ -1260,7 +1287,7 @@
           inp.focus();
           return;
         }
-        localStorage.setItem(AI_KEY, v || AI_DEFAULT);
+        storeSet(AI_KEY, v || AI_DEFAULT);
         inp.value = v || AI_DEFAULT;
         inp.style.borderColor = C.stroke;
         window.profox.toast('success', 'KI-Adresse', 'Gespeichert');
@@ -1294,6 +1321,9 @@
       const formTitle = mk('div', { flex: '1', fontSize: '18px', fontWeight: '600' }, 'Neuer Login');
       formHead.append(formTitle);
       form.append(formHead);
+      const formErr = mk('div', { color: C.danger, fontSize: U.FS_META, marginTop: '10px', minHeight: '1.2em' });
+      formErr.setAttribute('aria-live', 'polite');
+      form.append(formErr);
       const field = (parent, label, ph, type) => {
         const wrap = mk('div', { display: 'flex', flexDirection: 'column', gap: '6px',
           margin: '14px 0 0', position: 'relative' });
@@ -1340,6 +1370,7 @@
       let editIndex = -1; // >= 0: Formular bearbeitet diesen Eintrag
       const resetForm = () => {
         editIndex = -1;
+        formErr.textContent = '';
         form.style.display = 'none';
         formTitle.textContent = 'Neuer Login';
         addBtn.textContent = 'Hinzufügen';
@@ -1352,12 +1383,18 @@
       const submit = () => {
         const origin = fOrigin.value.trim(), user = fUser.value, pass = fPass.value;
         if (editIndex >= 0) {
-          if (!origin) { fOrigin.focus(); return; }
+          if (!origin) { formErr.textContent = 'Origin fehlt.'; fOrigin.focus(); return; }
+          formErr.textContent = '';
           post('cc:credupdate ' + JSON.stringify({ i: editIndex, origin, user, pass }));
           resetForm();
           return;
         }
-        if (!origin || !pass) { (origin ? fPass : fOrigin).focus(); return; }
+        if (!origin || !pass) {
+          formErr.textContent = !origin ? 'Origin fehlt.' : 'Passwort fehlt.';
+          (origin ? fPass : fOrigin).focus();
+          return;
+        }
+        formErr.textContent = '';
         post('cc:credadd ' + JSON.stringify({ origin, user, pass }));
       };
       const addRow = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px', marginTop: '20px' });
@@ -1730,16 +1767,6 @@
         };
         c.style.animationDelay = Math.min(idx * 15, 240) + 'ms';
         if (e.id === bmFlash) { c.classList.add('flash'); bmFlash = 0; }
-        const favImg = (url, size) => {
-          const img = document.createElement('img');
-          img.width = img.height = size;
-          img.style.borderRadius = '4px';
-          let host = '';
-          try { host = new URL(url).host; } catch (err) {}
-          img.onerror = () => img.remove();
-          if (host) img.src = 'https://' + host + '/favicon.ico';
-          return img;
-        };
         const icon = mk('div', { width: '46px', height: '46px', borderRadius: '10px', flex: 'none',
           display: 'grid', placeItems: 'center', overflow: 'hidden', padding: '2px',
           color: col, fontSize: '20px', fontWeight: '700',
@@ -1758,13 +1785,13 @@
           if (urls.length) {
             Object.assign(icon.style, { display: 'grid', gridTemplateColumns: '1fr 1fr',
               gap: '2px', padding: '8px' });
-            for (const u of urls) icon.append(favImg(u, 14));
+            for (const u of urls) icon.append(favicon(u, 14));
           } else {
             icon.innerHTML = ICON('folder', 22);
           }
         } else {
           icon.textContent = (e.title || '?')[0].toUpperCase();
-          const img = favImg(e.url, 26);
+          const img = favicon(e.url, 26);
           img.onload = () => { icon.textContent = ''; icon.append(img); };
           icon.append(img);
         }
@@ -2077,6 +2104,10 @@
           const acts = /^https?:/i.test(u) ? [vBtn('Neuer Tab', () => post('cc:navnewtab ' + u))] : [];
           const r = vRow(t || u, String(u).replace(/^https?:\/\//, ''), acts,
             () => { closeUspace(); post('cc:nav ' + u); });
+          r.addEventListener('auxclick', (ev) => {
+            if (ev.button !== 1 || !/^https?:/i.test(u)) return;
+            ev.preventDefault(); post('cc:navnewtab ' + u);
+          });
           listBox.append(r);
         }
         if (hits.length > 150) {
@@ -2128,14 +2159,14 @@
     const AI_DEFAULT = 'https://www.perplexity.ai/search?q=';
     const W_DEFAULT_OFF = ['note', 'apps'];
     const widgetState = () => {
-      try { return JSON.parse(localStorage.getItem(W_KEY) || '{}'); } catch (e) { return {}; }
+      try { return JSON.parse(storeGet(W_KEY) || '{}'); } catch (e) { return {}; }
     };
     const widgetOff = (id) => (widgetState().off || W_DEFAULT_OFF).includes(id);
     const widgetToggle = (id) => {
       const s = widgetState(), off = new Set(s.off || W_DEFAULT_OFF);
       if (off.has(id)) off.delete(id); else off.add(id);
       s.off = [...off];
-      localStorage.setItem(W_KEY, JSON.stringify(s));
+      storeSet(W_KEY, JSON.stringify(s));
     };
     // Gespeicherte Reihenfolge, unbekannte IDs raus, neue Widgets hinten anhängen.
     const widgetOrder = () => {
@@ -2150,9 +2181,9 @@
       [order[i], order[j]] = [order[j], order[i]];
       const s = widgetState();
       s.order = order;
-      localStorage.setItem(W_KEY, JSON.stringify(s));
+      storeSet(W_KEY, JSON.stringify(s));
     };
-    const aiUrl = () => localStorage.getItem(AI_KEY) || AI_DEFAULT;
+    const aiUrl = () => storeGet(AI_KEY) || AI_DEFAULT;
     const wInput = (ph) => {
       const i = mk('input', { flex: '1', minWidth: '0', padding: '12px 14px', minHeight: U.ROW, borderRadius: U.R,
         border: '1px solid ' + C.stroke, background: 'transparent', color: C.fg, font: 'inherit', fontSize: U.FS, outline: 'none' });
@@ -2248,8 +2279,8 @@
         ta.placeholder = 'Kurznotiz…';
         ta.onfocus = () => ta.style.borderColor = ACCENT;
         ta.onblur = () => ta.style.borderColor = '';
-        ta.value = localStorage.getItem('profox.note') || '';
-        ta.oninput = () => localStorage.setItem('profox.note', ta.value);
+        ta.value = storeGet('profox.note') || '';
+        ta.oninput = () => storeSet('profox.note', ta.value);
         focusables.push(ta);
         c.append(ta);
       } },
@@ -2282,7 +2313,7 @@
       stdDnd(c, {
         type: 'widget', id: () => w.id, axis: 'x', handle: h,
         get: widgetOrder,
-        set: (order) => { const s = widgetState(); s.order = order; localStorage.setItem(W_KEY, JSON.stringify(s)); },
+        set: (order) => { const s = widgetState(); s.order = order; storeSet(W_KEY, JSON.stringify(s)); },
         // Rebuild erst nach dem Ghost-Abschluss, sonst verliert settle() das Bezugsrechteck.
         apply: () => setTimeout(() => window.profox.showUserSpace(lastData), 0),
       });
@@ -2303,7 +2334,7 @@
     pBtn.setAttribute('aria-label', 'Profil: ' + pName);
     pBtn.className = 'rail-item';
     const pAv = mk('span', { width: '38px', height: '38px', borderRadius: '50%', flex: 'none',
-      display: 'grid', placeItems: 'center', overflow: 'hidden', background: ACCENT, color: '#000',
+      display: 'grid', placeItems: 'center', overflow: 'hidden', background: ACCENT, color: ON_ACCENT,
       fontWeight: '700', fontSize: '16px' });
     if (prof.avatar) {
       const im = mk('img');
@@ -2323,7 +2354,7 @@
     const up = data.update || {};
     const head = mk('div', { id: 'sec-top', display: 'flex', alignItems: 'center', gap: '16px',
       flexWrap: 'wrap', padding: '16px 8px 0' });
-    head.append(mk('div', { fontSize: '32px', fontWeight: '700' }, 'User Space'));
+    head.append(mk('div', { fontSize: '32px', fontWeight: '700' }, 'Übersicht'));
     if (up.ready) {
       const chip = mk('button', { display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '48px',
         padding: '0 18px', borderRadius: '999px', border: '1px solid ' + ACCENT, cursor: 'pointer',
@@ -2456,6 +2487,7 @@
           closeUspace();
         }));
       }
+      tRow.append(tile('plus', 'Neuer Tab', '', 'cc:newtab'));
     }
 
     // Zuletzt besucht
@@ -2509,6 +2541,7 @@
     const bar = mk('div', { display: 'flex', alignItems: 'center', gap: '16px', padding: '14px 24px',
       borderBottom: '1px solid ' + C.stroke });
     bar.append(mk('strong', { fontSize: '20px', letterSpacing: '.3px' }, 'User Space'));
+    if (data.version) bar.append(mk('span', { fontSize: U.FS_META, color: C.sub }, 'v' + data.version));
     closeBtn = mk('button', { marginLeft: 'auto', height: U.ROW, padding: '0 24px', borderRadius: U.R,
       border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, font: 'inherit', fontSize: '15px',
       cursor: 'pointer' }, 'Schließen');
@@ -2920,16 +2953,6 @@
       display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))',
       gridAutoRows: '108px', gap: '8px', paddingRight: '2px' });
     shelf.append(head, grid);
-    const favImg = (url, size) => {
-      const img = document.createElement('img');
-      img.width = img.height = size;
-      img.style.borderRadius = '4px';
-      let host = '';
-      try { host = new URL(url).host; } catch (err) {}
-      img.onerror = () => img.remove();
-      if (host) img.src = 'https://' + host + '/favicon.ico';
-      return img;
-    };
     const crumb = (label, fn) => {
       const b = document.createElement('button');
       b.textContent = label;
@@ -3056,13 +3079,13 @@
           walk(e.items || []);
           if (urls.length) {
             Object.assign(icon.style, { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2px', padding: '7px' });
-            for (const u of urls) icon.append(favImg(u, 12));
+            for (const u of urls) icon.append(favicon(u, 12));
           } else {
             icon.textContent = (e.name || '?')[0].toUpperCase();
           }
         } else {
           icon.textContent = (e.title || '?')[0].toUpperCase();
-          const img = favImg(e.url, 22);
+          const img = favicon(e.url, 22);
           img.onload = () => { icon.textContent = ''; icon.append(img); };
           icon.append(img);
         }
