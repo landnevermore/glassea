@@ -1476,10 +1476,6 @@
       st.overlay.querySelectorAll('.ed-frame.sel').forEach((x) => x.classList.remove('sel'));
       f.classList.add('sel');
     });
-    head.addEventListener('pointerdown', () => { st.dragId = f.dataset.id; st.drop = null; });
-    head.addEventListener('pointermove', (e) => {
-      if (dnd && st.dragId === f.dataset.id) st.drop = { x: e.clientX, y: e.clientY };
-    });
     stdDnd(f, {
       type: 'layout',
       id: () => f.dataset.id,
@@ -1489,49 +1485,31 @@
       axis: 'y',
       handle: head,
       keys: head,
-      commit: () => { st.dragId = null; st.drop = null; paintTools(); },
+      commit: () => paintTools(),
     });
     st.frames.set(item.id, f);
     return f;
   }
-  /* Ziehen: an der Cursor-Zelle platzieren; Tastatur/Alt-Pfeile belegen Slots neu. */
-  function cellFromPoint(px, py, w, h) {
-    const main = edState.stage.querySelector('main');
-    const rect = main.getBoundingClientRect();
-    const cs = getComputedStyle(main);
-    const left = rect.left + parseFloat(cs.paddingLeft);
-    const inner = rect.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-    const colW = (inner - (GRID.cols - 1) * GRID.gap) / GRID.cols;
-    const stepX = colW + GRID.gap, stepY = GRID.row + GRID.gap;
-    const header = main.querySelector('.top');
-    const top = header ? header.getBoundingClientRect().bottom + GRID.gap : rect.top + parseFloat(cs.paddingTop);
-    const x = Math.round((px - left - (w * stepX) / 2) / stepX);
-    const y = Math.round((py - top - (h * stepY) / 2) / stepY);
-    return { x: Math.max(0, Math.min(GRID.cols - w, x)), y: Math.max(0, y), w, h };
+  function repackLayout() {
+    const st = edState;
+    let y = 0, x = 0, rowH = 0;
+    for (const it of st.layout) {
+      if (x + it.cell.w > GRID.cols) { y += rowH; x = 0; rowH = 0; }
+      it.cell.x = x; it.cell.y = y;
+      x += it.cell.w; rowH = Math.max(rowH, it.cell.h);
+    }
+    resolveLayout(st.layout); centerRows(st.layout); resolveLayout(st.layout);
   }
   function reorderLayout(order) {
     const st = edState;
-    const byId = (id) => st.layout.find((i) => i.id === id);
-    if (st.dragId && st.drop && byId(st.dragId)) {
-      pushUndo();
-      const it = byId(st.dragId);
-      it.cell = cellFromPoint(st.drop.x, st.drop.y, it.cell.w, it.cell.h);
-      resolveLayout(st.layout);
-      placeFrames();
-      return;
-    }
-    const before = st.layout.map((i) => i.id);
-    let lo = -1, hi = -1;
-    for (let i = 0; i < order.length; i++) {
-      if (order[i] !== before[i]) { if (lo < 0) lo = i; hi = i; }
-    }
-    if (lo < 0) return;
+    if (!st) return;
+    const map = new Map(st.layout.map((i) => [i.id, i]));
+    const next = order.map((id) => map.get(id)).filter(Boolean);
+    for (const i of st.layout) if (!next.includes(i)) next.push(i);
+    if (next.map((i) => i.id).join() === st.layout.map((i) => i.id).join()) return;
     pushUndo();
-    const windowIds = order.slice(lo, hi + 1);
-    const slots = windowIds.map((id) => ({ x: byId(id).cell.x, y: byId(id).cell.y }))
-      .sort((a, b) => a.y - b.y || a.x - b.x);
-    windowIds.forEach((id, k) => { const c = byId(id).cell; c.x = slots[k].x; c.y = slots[k].y; });
-    resolveLayout(st.layout);
+    st.layout = next;
+    repackLayout();
     placeFrames();
   }
   function placeFrames() {
@@ -1661,7 +1639,7 @@
     if (!st) return;
     pushUndo();
     st.layout.sort((a, b) => a.cell.y - b.cell.y || a.cell.x - b.cell.x);
-    resolveLayout(st.layout); centerRows(st.layout); resolveLayout(st.layout);
+    repackLayout();
     placeFrames();
   }
 
