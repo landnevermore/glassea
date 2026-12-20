@@ -107,6 +107,12 @@
   .newscar[data-sz="xs"] .carhead h2 { font-size: 12px; }
   .marks[data-sz="xs"] .grid, .marks[data-sz="s"] .grid { grid-template-columns: 1fr; }
   .marks[data-sz="xl"] .grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+  /* Lesezeichen-Darstellung umschaltbar: Karten (lesbar) oder Icon-Buttons (mehr sichtbar) */
+  .marks[data-view="icons"] .grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 10px; }
+  .marks[data-view="icons"] .tile { flex-direction: column; justify-content: center; gap: 6px;
+    min-height: 84px; padding: 10px; text-align: center; }
+  .marks[data-view="icons"] .tile .ava { width: 36px; height: 36px; border-radius: 10px; font-size: 16px; }
+  .marks[data-view="icons"] .tile .meta { display: none; }
 
   /* Wetter: ganze Karte ist der Einstellungs-Knopf */
   .wx { cursor: pointer; }
@@ -1170,7 +1176,7 @@
     popular: { label: 'Meistbesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => document.querySelector('[data-widget="popular"]') },
     searches: { label: 'Zuletzt gesucht', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => [], render: () => document.querySelector('[data-widget="searches"]') },
     news: { label: 'Nachrichten', defaultSize: { w: 12, h: 3 }, min: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('.newscar') },
-    bookmarks: { label: 'Lesezeichen', defaultSize: { w: 12, h: 3 }, min: { w: 4, h: 2 }, configFields: () => [], render: () => document.querySelector('.marks') },
+    bookmarks: { label: 'Lesezeichen', defaultSize: { w: 12, h: 3 }, min: { w: 4, h: 2 }, configFields: () => ['view'], render: () => document.querySelector('.marks') },
     clock: { label: 'Uhr', defaultSize: { w: 4, h: 1 }, min: { w: 2, h: 1 }, configFields: () => [], custom: true, render: renderClock },
     note: { label: 'Notiz', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => ['text'], custom: true, render: renderNote },
     links: { label: 'Links', defaultSize: { w: 4, h: 2 }, min: { w: 2, h: 1 }, configFields: () => ['links'], custom: true, render: renderLinks },
@@ -1336,6 +1342,7 @@
       node.style.minHeight = '0';
       node.dataset.layoutId = item.id;
       node.dataset.sz = sizeClass(item.cell);
+      if (item.type === 'bookmarks') node.dataset.view = item.config.view === 'icons' ? 'icons' : 'cards';
     }
     for (const [id, node] of [...layoutNodes]) {
       if (CFG.layout.some((i) => i.id === id)) continue;
@@ -1369,7 +1376,9 @@
     const n = reg.render(item);
     if (!n) return mk('div', 'widget', reg.label);
     if (reg.custom) return n;
-    return prepClone(n.cloneNode(true));
+    const copy = prepClone(n.cloneNode(true));
+    copy.dataset.view = (item.config && item.config.view) === 'icons' ? 'icons' : 'cards';
+    return copy;
   }
   /* Kopie für die Editor-Vorschau: IDs bleiben für die Optik, aber nichts darf doppelt wirken. */
   function prepClone(n) {
@@ -1806,6 +1815,16 @@
           const inp = mk('input', 'cfginput');
           inp.placeholder = 'https://…/feed.xml'; inp.dataset.cfg = 'url'; inp.value = draft.config.url || '';
           cfgWrap.append(field('Feed-Adresse', inp));
+        } else if (f === 'view') {
+          const sel = mk('select', 'cfginput');
+          for (const [v, l] of [['cards', 'Karten (lesbar)'], ['icons', 'Icon-Buttons (mehr sichtbar)']]) {
+            const o = mk('option', '', l);
+            o.value = v;
+            sel.append(o);
+          }
+          sel.dataset.cfg = 'view';
+          sel.value = draft.config.view || 'cards';
+          cfgWrap.append(field('Darstellung', sel));
         }
       }
     };
