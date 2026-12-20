@@ -3105,6 +3105,25 @@ fn main() -> wry::Result<()> {
     browser.flush_tabs();
     browser.push_bookmarks();
 
+    // Aufruf aus der Windows-Suche/Shell: URL direkt öffnen, freien Begriff suchen.
+    if let Some(arg) = std::env::args().skip(1).find(|a| !a.starts_with('-') && !a.trim().is_empty()) {
+        let arg = arg.trim().to_string();
+        let url = if arg.contains("://") {
+            arg
+        } else if !arg.contains(' ') && arg.contains('.') {
+            format!("https://{arg}")
+        } else {
+            let base = browser
+                .profile
+                .get("settings")
+                .and_then(|s| s.get("search"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("https://www.google.com/search?q=");
+            format!("{base}{}", url_encode(&arg))
+        };
+        browser.active_load(&url);
+    }
+
     // Importe laufen nur auf Wunsch (Einstellungen -> Import), nicht automatisch beim Start.
 
     // Update-Prüfung im Hintergrund (GitHub Releases): lädt die neue exe nach profox-data\update.
