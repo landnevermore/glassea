@@ -312,11 +312,11 @@
   .ed-fbtns button:hover { background: var(--accent); color: var(--accent-text); }
   .ed-fbody { height: calc(100% - 31px); min-height: 0; overflow: auto; border-radius: 0 0 10px 10px; }
   .ed-fbody > * { width: 100%; height: 100%; }
-  .ed-h { position: absolute; z-index: 3; background: var(--accent); border-radius: 4px; opacity: .7; }
+  .ed-h { position: absolute; z-index: 3; background: var(--accent); border-radius: 4px; opacity: .85; }
   .ed-h:hover { opacity: 1; }
   .ed-h.e { right: -5px; top: 50%; transform: translateY(-50%); width: 10px; height: 26px; cursor: ew-resize; }
-  .ed-h.s { bottom: -5px; left: 50%; transform: translateX(-50%); height: 10px; width: 26px; cursor: ns-resize; }
-  .ed-h.se { right: -5px; bottom: -5px; width: 14px; height: 14px; cursor: nwse-resize; }
+  .ed-h.s { bottom: -6px; left: 20%; width: 60%; height: 12px; cursor: ns-resize; }
+  .ed-h.se { right: -6px; bottom: -6px; width: 26px; height: 26px; border-radius: 8px; cursor: nwse-resize; }
   .clockw { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
   .clockw-t { font-size: clamp(24px, 2.6vw, 36px); font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; }
   .clockw-d { color: var(--muted); font-size: 12px; text-transform: capitalize; }
@@ -1473,6 +1473,10 @@
     rs.title = 'Ziehen zum Größe ändern';
     rs.addEventListener('pointerdown', (ev) => startResize(ev, f));
     f.append(rs);
+    const rb = mk('div', 'ed-h s');
+    rb.title = 'Höhe ziehen';
+    rb.addEventListener('pointerdown', (ev) => startResize(ev, f));
+    f.append(rb);
     const body = mk('div', 'ed-fbody');
     body.inert = true;
     const node = st.clone.querySelector('[data-layout-id="' + f.dataset.id + '"]');
@@ -1628,6 +1632,7 @@
     const colW = (inner - (GRID.cols - 1) * GRID.gap) / GRID.cols;
     const rowH = GRID.row + GRID.gap;
     const start = { x: ev.clientX, y: ev.clientY, cell: { ...item.cell } };
+    document.body.style.userSelect = 'none';
     let pushed = false;
     const move = (e) => {
       if (!pushed) { pushUndo(); pushed = true; }
@@ -1641,6 +1646,7 @@
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
+      document.body.style.userSelect = '';
       if (pushed) { resolveLayout(st.layout); centerRows(st.layout); resolveLayout(st.layout); placeFrames(); }
     };
     window.addEventListener('pointermove', move);
