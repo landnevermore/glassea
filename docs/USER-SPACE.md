@@ -81,6 +81,16 @@ nur noch eingehängt werden müssen.
 - **Update-Kanal:** stable/beta umschaltbar.
 - **Start-Layout-Presets-View:** Presets verwalten statt nur im Editor.
 
+## Audit-Stand (20.12.2026)
+
+- UX-Audit aller Views außer Lesezeichen: **5× P1, 28× P2, 45× P3**
+  (`C:\Users\swirs\AppData\Local\Temp\opencode\fanout\uspace\ux-audit.md`).
+- P1-Kern: Palette folgt dem OS-Schema statt der Leisten-Theme-Klasse (Light-Kontrast ~3,3:1),
+  Akzent-Default auf hellen Flächen unsichtbar (~1,5:1), Tab-Trap erreicht unsichtbare Controls
+  hinter `viewPane`, Passwort-Löschen ohne Bestätigung, Widgets/Module ordnen per Pfeil-Buttons
+  statt Shared-DnD.
+- Regel: erst die P1/P2 abarbeiten, dann Backlog-Features.
+
 ## Wellen zur Perfektionierung
 
 1. Konsistenz-Pass aller Views (gleiche Komponenten, Design-Sprache) – läuft.
