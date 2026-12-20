@@ -378,7 +378,7 @@
 <div class="ed" id="ed" hidden role="dialog" aria-modal="true" aria-label="Startseiten-Editor">
   <div class="ed-bar">
     <strong>Startseite bearbeiten</strong>
-    <span class="ed-tip">Ziehen am Griff · Ecken zum Größe ändern · Pfeile bewegen · Shift+Pfeile skalieren · Entf löschen</span>
+    <span class="ed-tip">Vorlagen rechts wählen · Ziehen am Griff · Ecken zum Größe ändern · Pfeile bewegen · Shift+Pfeile skalieren · Entf löschen</span>
     <span class="ed-tools">
       <button class="btn ghost" type="button" id="edUndo" disabled>↶ Zurück</button>
       <button class="btn ghost" type="button" id="edRedo" disabled>↷ Vor</button>
@@ -1224,6 +1224,35 @@
     rss: { label: 'RSS', defaultSize: { w: 6, h: 2 }, configFields: () => ['url'], custom: true, render: renderRss },
   };
   const PAGE_NODES = { hero: '.hero' };
+  /* Layout-Vorlagen: symmetrische Raster, Zeilen zentriert. */
+  const TEMPLATES = [
+    { name: 'Standard', items: [['hero', 12, 1], ['weather', 4, 2], ['popular', 4, 2], ['searches', 4, 2], ['news', 12, 3], ['bookmarks', 12, 3]] },
+    { name: 'Minimal', items: [['hero', 12, 1], ['bookmarks', 12, 4]] },
+    { name: 'Fokus', items: [['hero', 12, 1], ['clock', 4, 1], ['note', 8, 1], ['bookmarks', 12, 4]] },
+    { name: 'Arbeit', items: [['hero', 12, 1], ['weather', 4, 2], ['searches', 4, 2], ['popular', 4, 2], ['news', 6, 3], ['bookmarks', 6, 3]] },
+    { name: 'Voll', items: [['hero', 12, 1], ['weather', 4, 2], ['popular', 4, 2], ['searches', 4, 2], ['news', 6, 3], ['bookmarks', 6, 3], ['note', 6, 2], ['links', 6, 2]] },
+  ];
+  function templateLayout(t) {
+    const rows = [];
+    let row = [], sum = 0;
+    for (const [type, w, h] of t.items) {
+      if (sum + w > GRID.cols && row.length) { rows.push({ row, sum }); row = []; sum = 0; }
+      row.push([type, w, h]); sum += w;
+    }
+    if (row.length) rows.push({ row, sum });
+    const out = [];
+    let y = 0;
+    for (const r of rows) {
+      let x = Math.floor((GRID.cols - r.sum) / 2);
+      const rh = Math.max(...r.row.map((i) => i[2]));
+      for (const [type, w, h] of r.row) {
+        out.push({ id: type + '-' + (++layoutSeq), type, cell: { x, y, w, h }, config: {} });
+        x += w;
+      }
+      y += rh;
+    }
+    return out;
+  }
   const LEGACY_NODE = { hero: ['sections', 'hero'], news: ['sections', 'news'], bookmarks: ['sections', 'marks'],
     weather: ['widgets', 'wx'], popular: ['widgets', 'popular'], searches: ['widgets', 'searches'] };
 
@@ -1720,6 +1749,20 @@
   function renderPalette() {
     const box = edState.overlay.querySelector('.ed-palette');
     box.textContent = '';
+    box.append(mk('h4', '', 'Vorlagen'));
+    const tpl = mk('div', 'ed-pal');
+    for (const t of TEMPLATES) {
+      const b = mk('button', 'ed-pal-item');
+      b.type = 'button';
+      b.append(mk('b', '', t.name), mk('small', '', t.items.length + ' Widgets'));
+      b.addEventListener('click', () => {
+        pushUndo();
+        edState.layout = templateLayout(t);
+        placeFrames();
+      });
+      tpl.append(b);
+    }
+    box.append(tpl);
     box.append(mk('h4', '', 'Widget-Katalog'));
     const list = mk('div', 'ed-pal');
     for (const [type, reg] of Object.entries(WIDGETS)) {
