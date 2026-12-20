@@ -15,7 +15,7 @@
   /* 12-Spalten-Grid (docs/START-EDITOR.md): jedes Layout-Item wird per CFG.layout platziert.
      Das Lesezeichen-Raster scrollt weiterhin intern, die Seite nur bei Überlauf. */
   main { position: relative; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-template-rows: auto; grid-auto-rows: 88px; gap: 16px; align-content: start;
+    grid-template-rows: auto; grid-auto-rows: 88px; gap: 16px; align-content: safe center;
     height: 100vh; overflow-y: auto; max-width: 1500px; margin: 0 auto;
     padding: clamp(14px, 2.2vh, 28px) var(--pad); }
   main > .top { grid-column: 1 / -1; grid-row: 1; }
