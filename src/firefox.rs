@@ -202,6 +202,7 @@ pub fn start_page(
     apps.truncate(24);
     TEMPLATE
         .replace("__THEME__", include_str!("../ui/theme.css"))
+        .replace("__WIDGETS__", include_str!("../ui/widgets.js"))
         .replace("__DND__", include_str!("../ui/dnd.js"))
         .replace("{{ACCENT}}", accent)
         .replace("{{START_CFG}}", &cfg_json(cfg))
