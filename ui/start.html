@@ -189,8 +189,8 @@
     position: relative;
     text-decoration: none; color: var(--text); border: 1px solid var(--control-border); overflow: hidden; background: var(--surface);
     transition: transform .12s var(--ease), border-color .12s; }
-  .tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--stroke));
-    background: color-mix(in srgb, var(--accent) 8%, var(--surface)); transform: translateY(-1px); }
+  .tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--control-border));
+    background: color-mix(in srgb, var(--accent) 8%, var(--surface)); }
   .tile .ava { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px;
     font-size: 20px; font-weight: 800; background: hsl(var(--h) 60% 45% / .35); border: 1px solid hsl(var(--h) 70% 70% / .25); position: relative; }
   .tile .ava img.fav { position: absolute; inset: 0; margin: auto; width: 26px; height: 26px; object-fit: contain; }
