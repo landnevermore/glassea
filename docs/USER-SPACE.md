@@ -81,6 +81,20 @@ nur noch eingehängt werden müssen.
 - **Update-Kanal:** stable/beta umschaltbar.
 - **Start-Layout-Presets-View:** Presets verwalten statt nur im Editor.
 
+## Eigene Shell
+
+Der User Space ist eine eigenständige Shell, nicht nur ein Panel über dem Browser.
+
+- **Eigene Startseite (Home):** Begrüßung/Clock-Row, horizontale Widget-Rows (Carousel), Schnellaktionen
+  (Neuer Tab, Alle Tabs schließen, Reload), zuletzt benutzte Tabs und ein Update-Chip.
+- **Eigene Navigation:** Rail (Start, Tabs, Verlauf, Lesezeichen, Downloads, Passwörter, Apps, Module,
+  Einstellungen) mit eigenem Fokus-Scope und View-Stack.
+- **Eigener Zustand:** View-Historie, Fokus pro View, Suche, Scroll-Position – unabhängig vom Browser-Tab.
+- **Eigene Fläche:** darf das Fenster unter der Leiste weitgehend füllen (TV-first); Schließen führt
+  zurück in den zuletzt aktiven Browsing-Zustand.
+- **Trennung:** Die Browser-Startseite (neuer Tab) bleibt die Web-Einstiegsseite; die User-Space-Home
+  ist die Shell-Übersicht darüber – zwei verschiedene Dinge, aber dieselbe Widget-Registry.
+
 ## TV-First Skala (verbindlich)
 
 Der User Space ist ein TV-UI: große Karten, große Panels, große Buttons. Kein kompakter Desktop-Stil.
