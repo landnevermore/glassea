@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-20
+
+### Added
+- TV-first User Space shell: home screen with carousel rows, rail navigation, profile chip (name + avatar), active-page marker and a settings view with search, jump chips and module-owned sections.
+- Shared widget registry (`ui/widgets.js`) used by both the start page and the User Space.
+- Layout templates and personal presets in the start page editor, plus a customizable header (greeting, clock, date, font).
+- Canonical widget size ladder with real per-size content variants.
+- Manual Firefox import and Glassea registration as a default browser.
+- Montserrat SemiBold.
+
+### Changed
+- The pointer-based drag & drop engine is shared by tab strip and start page, with spring follow, FLIP, Escape cancel, edge auto-scroll and reduced-motion support.
+
+### Fixed
+- A TDZ error in the shared DnD registry that broke tab rendering and the User Space.
+- A `localStorage` exception that aborted User Space reordering.
+- Stale browser-bar color (re-probed on DOM, scroll, resize and visibility changes, alpha preserved).
+- Removed widgets and sections reappearing after a restart; clipped tile hover.
+- Coalesced tab pushes and window resizes, debounced suggestion lookups, moved torrent session start off the UI thread and dropped per-tab HTML copies.
+
 ## [0.3.0] - 2026-12-20
 
 ### Added
@@ -48,7 +68,8 @@ First tagged release of Glassea.
 - PWA support and BitTorrent downloads (librqbit).
 - Shared toast notification system (`ui/toast.js`) and unified design tokens (`ui/theme.css`).
 
-[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.3.0...main
+[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.4.0...main
+[0.4.0]: https://github.com/landnevermore/glassea/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/landnevermore/glassea/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/landnevermore/glassea/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/landnevermore/glassea/releases/tag/v0.1.0
