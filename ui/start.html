@@ -1510,6 +1510,7 @@
       body.append(node);
     } else {
       body.append(previewFor(item));
+      st.clone.append(f); // neue Items (Vorlage/Palette) haben keinen Platzhalter im Klon
     }
     f.append(head, body);
     for (const [cls, dir] of [['e', 'r'], ['s', 'b'], ['se', 'rb']]) {
