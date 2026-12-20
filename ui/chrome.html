@@ -857,13 +857,45 @@
       viewPane.append(c);
       return c;
     };
-    // Release-Notizen (Update-Banner und Profil) – gleiche Box, gleiche Lesbarkeit.
+    // Release-Notizen: formatierter, einklappbarer Changelog (Update-Chip und Profil).
     const vNotes = (text) => {
-      const n = mk('div', { padding: '16px 18px', margin: '6px 0 12px', border: '1px solid ' + C.stroke,
-        borderRadius: U.R, background: C.btn, color: C.sub, fontSize: U.FS_META, lineHeight: '1.5',
-        maxHeight: '240px', overflowY: 'auto', whiteSpace: 'pre-wrap' }, text);
-      n.setAttribute('aria-label', 'Update-Notizen');
-      return n;
+      const wrap = mk('div', { margin: '6px 0 12px' });
+      const btn = mk('button', { display: 'inline-flex', alignItems: 'center', gap: '8px', minHeight: '48px',
+        padding: '0 16px', borderRadius: U.R, border: '1px solid ' + C.stroke, background: C.btn,
+        color: C.fg, font: 'inherit', fontSize: U.FS_META, cursor: 'pointer', flex: 'none' }, 'Was ist neu?');
+      btn.setAttribute('aria-expanded', 'false');
+      const body = mk('div', { display: 'none', padding: '14px 18px', marginTop: '8px',
+        border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, color: C.sub,
+        fontSize: U.FS_META, lineHeight: '1.55', maxHeight: '260px', overflowY: 'auto' });
+      body.setAttribute('aria-label', 'Update-Notizen');
+      let list = null;
+      for (const raw of String(text || '').split('\n')) {
+        const line = raw.trim();
+        if (!line) continue;
+        if (/^#{1,6}\s/.test(line)) {
+          body.append(mk('div', { margin: '10px 0 4px', fontWeight: '700', color: C.fg, fontSize: '12px',
+            textTransform: 'uppercase', letterSpacing: '.6px' }, line.replace(/^#+\s*/, '')));
+          list = null;
+          continue;
+        }
+        const clean = line.replace(/^[-*]\s+/, '').replace(/\*\*(.+?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1')
+          .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1');
+        if (/^[-*]\s/.test(line)) {
+          if (!list) { list = mk('ul', { margin: '0 0 6px', paddingLeft: '18px' }); body.append(list); }
+          list.append(mk('li', { margin: '2px 0' }, clean));
+        } else {
+          body.append(mk('div', { margin: '2px 0' }, clean));
+        }
+      }
+      btn.onclick = () => {
+        const open = body.style.display === 'none';
+        body.style.display = open ? '' : 'none';
+        btn.textContent = open ? 'Weniger' : 'Was ist neu?';
+        btn.setAttribute('aria-expanded', String(open));
+      };
+      viewFocus.push(btn);
+      wrap.append(btn, body);
+      return wrap;
     };
     // Zwei-Klick-Bestätigung für destruktive Aktionen: erster Klick fragt, zweiter führt aus.
     const confirmBtn = (b, question, onYes) => {
