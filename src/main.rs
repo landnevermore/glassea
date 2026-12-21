@@ -129,21 +129,27 @@ watch();
 
 // Chrome-Web-Store: das Design des Store-Buttons durch unseren Install-Button ersetzen.
 (() => {
+  let mine = null;
   const tick = () => {
     if (location.hostname !== 'chromewebstore.google.com') return;
     const m = location.pathname.match(/\/([a-p]{32})(?:\/|$)/);
     const id = m ? m[1] : '';
-    const mine = document.getElementById('__profox_extbtn');
-    if (!id) { if (mine) mine.remove(); return; }
+    if (!id) { if (mine) { mine.remove(); mine = null; } return; }
     if (mine && mine.isConnected) return;
-    // Store-Button finden (Text je Sprache/Region unterschiedlich).
+    // Store-Button finden - auch in Shadow Roots (Web Components).
+    const collect = (root, out) => {
+      for (const el of root.querySelectorAll('button, a, [role="button"], cr-button')) out.push(el);
+      for (const el of root.querySelectorAll('*')) if (el.shadowRoot) collect(el.shadowRoot, out);
+      return out;
+    };
     let target = null;
-    for (const el of document.querySelectorAll('button, a, [role="button"]')) {
+    for (const el of collect(document, [])) {
       if (el.id === '__profox_extbtn') continue;
-      const t = (el.textContent || '').trim();
-      if (/zu chrome hinzuf|add to chrome|nicht verf|not available|installieren/i.test(t)) { target = el; break; }
+      const t = ((el.textContent || '') + ' ' + (el.getAttribute('aria-label') || '')).trim();
+      if (/hinzuf|add to chrome|nicht verf|not available|installieren/i.test(t)) { target = el; break; }
     }
     const b = document.createElement('button');
+    mine = b;
     b.id = '__profox_extbtn';
     b.type = 'button';
     if (target) target.replaceWith(b);
