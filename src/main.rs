@@ -3995,7 +3995,12 @@ fn main() -> wry::Result<()> {
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_else(|| serde_json::json!({}));
-    let mut start_html = firefox::start_page(&[], None, "", &accent, &start_cfg);
+    // Startseite direkt mit den echten Lesezeichen bauen (sonst zeigt der erste Tab 0).
+    let bm0 = bookmarks::Store::load(&data_dir().join("bookmarks.json")).unwrap_or_default();
+    let mut flat = Vec::new();
+    flatten_bm(&bm0.items, &mut flat);
+    let local: Vec<(String, String)> = flat.into_iter().map(|(t, u, _)| (t, u)).collect();
+    let mut start_html = firefox::start_page(&local, None, "", &accent, &start_cfg);
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     #[allow(unused_mut)]
