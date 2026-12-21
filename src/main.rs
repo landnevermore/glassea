@@ -30,9 +30,6 @@ const TOAST_JS: &str = include_str!("../ui/toast.js");
 const DND_JS: &str = include_str!("../ui/dnd.js");
 const WIDGETS_JS: &str = include_str!("../ui/widgets.js");
 const THEME_CSS: &str = include_str!("../ui/theme.css");
-// wry-Defaults ohne msSmartScreenProtection: SmartScreen bleibt aktiv.
-// Alle Webviews im selben Datenverzeichnis müssen dieselben Args nutzen.
-const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI";
 const HISTORY_MAX: usize = 500; // gespeicherte Verlaufseinträge (profox-data/history.json)
 const HISTORY_PUSH: usize = 100; // an die User Space gesendete Einträge
 const CRED_UNLOCK_SECS: u64 = 300; // PIN-Entsperrung gilt 5 Minuten
@@ -447,6 +444,8 @@ enum UserEvent {
     CredImport(Result<Vec<credentials::Login>, String>),
     /// Sofort-Update im Thread: true = neue exe läuft, alte Instanz kann beenden.
     UpdateInstalled(bool),
+    /// Tab-Drop außerhalb: wird nach dem IPC-Callback im Event-Loop verarbeitet (Reentrancy).
+    TabDrop(u64, i32, i32),
 }
 
 /// Passwort-Aktion, die erst nach der PIN-Eingabe laufen darf.
@@ -870,14 +869,6 @@ fn breach_hits(body: &str, suffix: &str) -> Option<u32> {
     })
 }
 
-/// Diagnose für Tear-off/Subwindow-Aufbau (wird wieder entfernt, wenn es läuft).
-fn tear_log(s: &str) {
-    use std::io::Write;
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true)
-        .open(data_dir().join("tearoff.log")) {
-        let _ = writeln!(f, "{s}");
-    }
-}
 fn data_dir() -> PathBuf {
     // Ordnername bewusst "profox-data": bestehende Profile (Lesezeichen, Passwörter,
     // Cookies) bleiben beim Umbenennen des Produkts erhalten.
@@ -1053,8 +1044,7 @@ fn build_tab(
             // target=_blank / Mittelklick auf Link: öffnet im neuen Tab statt im aktuellen.
             let _ = nav_p.send_event(UserEvent::NavigateNewTab(url));
             NewWindowResponse::Deny
-        })
-        .with_additional_browser_args(BROWSER_ARGS);
+        });
     // Interne Seiten mit Passwörtern (Login-Manager) laufen ohne Extensions.
     let builder = if extensions { builder.with_browser_extensions_enabled(true) } else { builder };
     let webview = builder.with_html(start_html).build_as_child(window)?;
@@ -2160,6 +2150,7 @@ impl Browser {
         let mut builder = WindowBuilder::new()
             .with_title("Glassea")
             .with_inner_size(inner)
+            .with_visible(false)
             .with_decorations(false)
             .with_transparent(true);
         #[cfg(windows)]
@@ -2170,7 +2161,7 @@ impl Browser {
         let icon =
             tao::window::Icon::from_rgba(tint_icon(include_bytes!("../assets/glassea-64.rgba"), &self.accent), 64, 64).ok();
         builder = builder.with_window_icon(icon);
-        let window = match builder.build(elwt) { Ok(w) => w, Err(e) => { tear_log(&format!("window: {e}")); return None; } };
+        let window = builder.build(elwt).ok()?;
         window.set_outer_position(Position::Physical(PhysicalPosition::new(pos.0.max(0), pos.1.max(0))));
         apply_backdrop(&window, &self.accent);
         #[cfg(windows)]
@@ -2184,7 +2175,6 @@ impl Browser {
             .with_focused(true)
             .with_transparent(true)
             .with_default_context_menus(false)
-            .with_additional_browser_args(BROWSER_ARGS)
             .with_initialization_script(format!(
                 "(() => {{ const a = {}; const apply = () => {{ if (document.documentElement) {{ document.documentElement.style.setProperty('--accent', a); }} else {{ setTimeout(apply, 0); }} }}; apply(); }})()",
                 js_str(&accent)
@@ -2192,11 +2182,16 @@ impl Browser {
             .with_ipc_handler(move |req| {
                 let _ = proxy.send_event(UserEvent::ChromeAt(id, req.body().clone()));
             })
+            // Gleiche Environment-Optionen wie die Haupt-Leiste, sonst 0x8007139F beim 2. Fenster.
+            .with_browser_extensions_enabled(true)
+            .with_extensions_path(data_dir().join("extensions"))
             .build_as_child(&window)
-            .map_err(|e| tear_log(&format!("chrome: {e}")))
             .ok()?;
         let s = window.inner_size();
         let scale = window.scale_factor();
+        // Fenster erst zeigen, wenn die Chrome-Webview daran hängt (WebView2 mag kein
+        // Anlegen in einem noch nicht sichtbaren Fenster -> ERROR_INVALID_STATE).
+        window.set_visible(true);
         self.windows.push(SubWindow {
             id,
             chrome,
@@ -2238,17 +2233,9 @@ impl Browser {
         let built = {
             let Self { windows, ctx, proxy, downloads, .. } = self;
             let win = windows.get_mut(w - 1)?;
-            build_tab(&win.window, ctx, id, proxy, downloads, &html, "", false)
+            build_tab(&win.window, ctx, id, proxy, downloads, &html, "", true)
         };
-        let mut tab = match built {
-            Ok(t) => t,
-            Err(e) => {
-                use std::io::Write;
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true)
-                    .open(data_dir().join("tearoff.log")) { let _ = writeln!(f, "build_tab err: {e}"); }
-                return None;
-            }
-        };
+        let mut tab = built.ok()?;
         if start {
             tab.is_start = true;
             let _ = tab.webview.set_background_color((0, 0, 0, 0));
@@ -2332,27 +2319,20 @@ impl Browser {
     /// Tab aus dem Fenster ziehen: neues Fenster an der Drop-Position mit derselben URL.
     /// Webviews lassen sich nicht umhängen -> neue Webview im selben Profil.
     fn tear_off(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, tab_id: u64, pos: (i32, i32)) {
-        let log = |s: &str| {
-            use std::io::Write;
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true)
-                .open(data_dir().join("tearoff.log")) { let _ = writeln!(f, "{s}"); }
-        };
-        let Some(src) = self.tab_owner(tab_id) else { log("no owner"); return };
-        let Some((url, is_start, internal)) = self.tab_info(tab_id) else { log("no info"); return };
+        let Some(src) = self.tab_owner(tab_id) else { return };
+        let Some((url, is_start, internal)) = self.tab_info(tab_id) else { return };
         let size = self.window_of(src).map(|w| {
             let s = w.inner_size();
             (s.width, s.height)
         });
-        let Some(dst) = self.spawn_window(elwt, pos, size) else { log("spawn none"); return };
+        let Some(dst) = self.spawn_window(elwt, pos, size) else { return };
         let dst_id = self.windows[dst].id;
         // spawn_window liefert 0-basiert, open_tab_in erwartet 1-basiert (0 = Hauptfenster).
         if self.open_tab_in(dst + 1, &url, is_start, internal).is_none() {
             // Anlegen fehlgeschlagen: Fenster wieder schließen, Quell-Tab bleibt.
-            log("open_tab_in none");
             self.close_window(dst);
             return;
         }
-        log("tear ok");
         self.remove_tab_keep_alive(tab_id);
         // Nach dem Entfernen neu suchen: Indizes verschieben sich.
         if let Some(d) = self.window_by_id(dst_id) {
@@ -2402,24 +2382,24 @@ impl Browser {
     }
 
     /// `tabdrop|tabtear|tabmerge` aus der Chrome-Leiste parsen.
-    fn handle_tab_drop_cmd(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, cmd: &str, arg: &str) {
+    fn handle_tab_drop_cmd(&mut self, _elwt: &EventLoopWindowTarget<UserEvent>, cmd: &str, arg: &str) {
         let mut it = arg.split_whitespace();
         let Some(id) = it.next().and_then(|v| v.parse::<u64>().ok()) else { return };
         match cmd {
             "tabdrop" => {
                 let sx = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
                 let sy = it.next().and_then(|v| v.parse().ok()).unwrap_or(0);
-                self.tab_drop(elwt, id, sx, sy);
+                let _ = self.proxy.send_event(UserEvent::TabDrop(id, sx, sy));
             }
             "tabtear" => {
                 // Koordinaten aus dnd.js: gleiche Auflösung wie tabdrop (Merge über anderem Fenster).
                 let sx = it.next().and_then(|v| v.parse().ok());
                 let sy = it.next().and_then(|v| v.parse().ok());
                 match (sx, sy) {
-                    (Some(sx), Some(sy)) => self.tab_drop(elwt, id, sx, sy),
+                    (Some(sx), Some(sy)) => { let _ = self.proxy.send_event(UserEvent::TabDrop(id, sx, sy)); }
                     _ => {
                         let pt = cursor_pos().unwrap_or((200, 120));
-                        self.tear_off(elwt, id, (pt.0 - 80, pt.1 - 12));
+                        let _ = self.proxy.send_event(UserEvent::TabDrop(id, pt.0 - 80, pt.1 - 12));
                     }
                 }
             }
@@ -3874,7 +3854,6 @@ fn main() -> wry::Result<()> {
         .with_focused(true)
         .with_transparent(true)
         .with_default_context_menus(false)
-        .with_additional_browser_args(BROWSER_ARGS)
         .with_initialization_script(format!(
             // documentElement existiert beim Init-Script noch nicht immer -> nachziehen.
             "(() => {{ const a = {}; const apply = () => {{ if (document.documentElement) {{ document.documentElement.style.setProperty('--accent', a); }} else {{ setTimeout(apply, 0); }} }}; apply(); }})()",
@@ -4170,6 +4149,7 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 UserEvent::Update(res) => browser.update_result(res),
+                UserEvent::TabDrop(id, x, y) => browser.tab_drop(elwt, id, x, y),
                 UserEvent::Pin(res) => {
                     browser.pin_busy = false;
                     match res {
