@@ -1145,30 +1145,37 @@
       viewPane.append(nameBox);
       vRow('Datenverzeichnis', data.dataDir, [vBtn('Kopieren', () => window.profox.copyText(data.dataDir || ''))]);
       const up = data.update || {};
+      // Version & Update in einem Panel – gleiche Optik wie Profil-Name/Bild.
+      const verBox = mk('div', { padding: '14px 16px', margin: '8px 0', border: '1px solid ' + C.stroke,
+        borderRadius: '10px', background: C.btn, display: 'flex', flexDirection: 'column', gap: '10px' });
+      verBox.append(mk('div', { fontWeight: '600' }, 'Version & Update'));
       // Easter Egg: 5 Klicks auf die Version öffnen das Entwickler-Panel.
-      const ver = vRow('Version', 'Glassea ' + (data.version || '') + (up.ready && up.latest ? ' → v' + up.latest : ''), []);
-      ver.tabIndex = 0;
-      ver.setAttribute('role', 'button');
-      ver.setAttribute('aria-label', 'Version');
+      const ver = mk('button', { display: 'flex', alignItems: 'center', gap: '10px', minHeight: U.ROW,
+        padding: '0 12px', border: '1px solid ' + C.stroke, borderRadius: U.R, background: 'transparent',
+        color: C.fg, font: 'inherit', fontSize: U.FS, cursor: 'pointer', textAlign: 'left' });
+      ver.append(mk('span', {}, 'Glassea v' + (data.version || '?')));
+      if (up.ready && up.latest) ver.append(mk('span', { color: ACCENT, fontWeight: '600' }, '→ v' + up.latest));
+      if (up.dev) ver.append(mk('span', { color: C.sub, fontSize: U.FS_META }, 'Dev-Build'));
       let clicks = 0, last = 0;
-      const hit = () => {
+      ver.onclick = () => {
         const now = Date.now();
         clicks = now - last < 1500 ? clicks + 1 : 1;
         last = now;
         if (clicks >= 5) { clicks = 0; openDev(); }
       };
-      ver.onclick = hit;
-      ver.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); hit(); } };
       viewFocus.push(ver);
+      verBox.append(ver);
       const upSub = up.ready
         ? 'v' + up.latest + ' verfügbar' + (data.version ? ' (installiert: v' + data.version + ')' : '') +
           (up.dev ? ' · Dev-Build – keine Installation' : ' · installiert beim Beenden')
         : up.error ? 'Fehler: ' + up.error : 'Aktuell';
-      const upActs = [];
-      if (up.ready && !up.dev) upActs.push(vBtn('Installieren', () => post('updateinstall')));
-      if (!up.ready || up.dev) upActs.push(vBtn(up.error ? 'Erneut prüfen' : 'Jetzt prüfen', () => post('cc:updatecheck')));
-      vRow('Update', upSub, upActs);
-      if (up.notes) viewPane.append(vNotes(up.notes));
+      const upRow = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' });
+      upRow.append(mk('div', { flex: '1', minWidth: '0', color: C.sub, fontSize: U.FS_META, lineHeight: '1.4' }, upSub));
+      if (up.ready && !up.dev) upRow.append(vBtn('Installieren', () => post('updateinstall')));
+      if (!up.ready || up.dev) upRow.append(vBtn(up.error ? 'Erneut prüfen' : 'Jetzt prüfen', () => post('cc:updatecheck')));
+      verBox.append(upRow);
+      if (up.notes) verBox.append(vNotes(up.notes));
+      viewPane.append(verBox);
       vRow('Aussprache', '[GLASS SEA] · /ˈɡlæs siː/', []);
     });
     // Verstecktes Admin-/Dev-Panel: alles einmal durchtesten.
