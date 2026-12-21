@@ -141,7 +141,7 @@ pub fn apply_at_exit(data: &Path) {
 pub fn apply_now(data: &Path) -> Result<(), String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     apply(&exe, data)?;
-    std::process::Command::new(&exe).spawn().map_err(|e| e.to_string())?;
+    crate::hidden(std::process::Command::new(&exe)).spawn().map_err(|e| e.to_string())?;
     Ok(())
 }
 

@@ -1,4 +1,5 @@
 // Glassea: minimal browser shell over the system WebView2 runtime (no bundled engine).
+#![windows_subsystem = "windows"]
 mod bookmarks;
 mod credentials;
 mod downloads;
@@ -695,7 +696,7 @@ fn page_bg() -> ((u8, u8, u8, u8), &'static str) {
 
 /// Liest einen Registry-Wert (REG_DWORD als Hex-String) über `reg query`.
 fn reg_value(key: &str, name: &str) -> Option<String> {
-    let out = std::process::Command::new("reg").args(["query", key, "/v", name]).output().ok()?;
+    let out = crate::hidden(std::process::Command::new("reg")).args(["query", key, "/v", name]).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     text.lines()
         .find(|l| l.contains(name))
@@ -867,6 +868,17 @@ fn breach_hits(body: &str, suffix: &str) -> Option<u32> {
         let (s, n) = l.split_once(':')?;
         if s.trim() == suffix { n.trim().parse().ok() } else { None }
     })
+}
+
+/// Startet einen Kindprozess ohne aufblitzendes Konsolenfenster.
+pub(crate) fn hidden(mut cmd: std::process::Command) -> std::process::Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    cmd
 }
 
 fn data_dir() -> PathBuf {
@@ -1719,7 +1731,7 @@ impl Browser {
             "cc:openfolder" => {
                 let dir = data_dir().join("extensions");
                 let _ = std::fs::create_dir_all(&dir);
-                let _ = std::process::Command::new("explorer").arg(&dir).spawn();
+                let _ = crate::hidden(std::process::Command::new("explorer")).arg(&dir).spawn();
             }
             "cc:pin" => self.peek = false,
             "cc:bmmove" => {
@@ -2610,7 +2622,7 @@ impl Browser {
                     "https://suggestqueries.google.com/complete/search?client=firefox&q={}",
                     url_encode(&query)
                 );
-                let Ok(out) = std::process::Command::new("curl.exe")
+                let Ok(out) = crate::hidden(std::process::Command::new("curl.exe"))
                     .args(["-s", "--max-time", "3", &url])
                     .output()
                 else {
@@ -3132,7 +3144,7 @@ impl Browser {
                 None => args.push("/ve".into()),
             }
             args.extend(["/t".into(), "REG_SZ".into(), "/d".into(), value.into(), "/f".into()]);
-            let _ = std::process::Command::new("reg").args(&args).output();
+            let _ = crate::hidden(std::process::Command::new("reg")).args(&args).output();
         };
         add(r"HKCU\Software\Classes\Glassea", None, "Glassea HTML");
         add(r"HKCU\Software\Classes\Glassea\shell\open\command", None, &cmd);
@@ -3145,7 +3157,7 @@ impl Browser {
         add(&format!(r"{cap}\URLAssociations"), Some("http"), "Glassea");
         add(&format!(r"{cap}\URLAssociations"), Some("https"), "Glassea");
         add(r"HKCU\Software\RegisteredApplications", Some("Glassea"), r"Software\Glassea\Capabilities");
-        let _ = std::process::Command::new("cmd")
+        let _ = crate::hidden(std::process::Command::new("cmd"))
             .args(["/C", "start", "ms-settings:defaultapps"])
             .spawn();
         self.toast("info", "Standardbrowser", "In den Windows-Einstellungen Glassea auswählen");
@@ -3765,7 +3777,7 @@ impl Browser {
             _ if msg.starts_with("appexternal ") => {
                 let url = msg["appexternal ".len()..].trim();
                 if url.starts_with("https://") || url.starts_with("http://") {
-                    let _ = std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn();
+                    let _ = crate::hidden(std::process::Command::new("cmd")).args(["/C", "start", "", url]).spawn();
                 }
             }
             "appexit" => self.exit_app(),
@@ -3859,7 +3871,7 @@ fn main() -> wry::Result<()> {
             .map(|mf| std::fs::metadata(&acl_marker).and_then(|m| m.modified()).map(|ma| mf > ma).unwrap_or(true))
             .unwrap_or(false);
     if let (true, Ok(user)) = (acl_stale, std::env::var("USERNAME")) {
-        let ok = std::process::Command::new("icacls")
+        let ok = crate::hidden(std::process::Command::new("icacls"))
             .arg(&cred_file)
             .args(["/inheritance:r", "/grant:r"])
             .arg(format!("{user}:(R,W)"))

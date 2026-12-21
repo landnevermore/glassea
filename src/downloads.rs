@@ -96,9 +96,9 @@ fn state_str(s: COREWEBVIEW2_DOWNLOAD_STATE) -> &'static str {
 pub(crate) fn open(path: &str, reveal: bool) {
     use std::process::Command;
     let _ = if reveal {
-        Command::new("explorer").arg(format!("/select,{path}")).spawn()
+        crate::hidden(Command::new("explorer")).arg(format!("/select,{path}")).spawn()
     } else {
-        Command::new("cmd").args(["/C", "start", "", path]).spawn()
+        crate::hidden(Command::new("cmd")).args(["/C", "start", "", path]).spawn()
     };
 }
 
