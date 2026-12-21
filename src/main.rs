@@ -449,6 +449,8 @@ enum UserEvent {
     TabDrop(u64, i32, i32),
     /// Chrome-Web-Store-Installation im Thread: Ok(Meldung) oder Err(Fehler).
     ExtDone(Result<String, String>),
+    /// Seite hat Fullscreen angefordert/verlassen (Video-Fullscreen).
+    PageFullscreen(u64, bool),
 }
 
 /// Passwort-Aktion, die erst nach der PIN-Eingabe laufen darf.
@@ -1129,6 +1131,7 @@ fn build_tab(
     let webview = builder.with_html(start_html).build_as_child(window)?;
     downloads::attach(&webview, Arc::clone(downloads), proxy.clone());
     attach_favicon(&webview, id, proxy.clone());
+    attach_fullscreen(&webview, id, proxy.clone());
     Ok(Tab { id, webview, url: String::new(), title: "Neuer Tab".into(), favicon: String::new(), is_start: false, internal: None, light: false, bg: String::new(), group: None, manifest: None, app: None, tb: pwa::Titlebar::default() })
 }
 
@@ -1149,6 +1152,20 @@ fn attach_favicon(webview: &WebView, id: u64, proxy: EventLoopProxy<UserEvent>) 
     }));
     let mut token = Default::default();
     unsafe { core.add_FaviconChanged(&handler, &mut token) }.ok();
+}
+
+/// Meldet Seiten-Fullscreen (z. B. YouTube-Video) an die Shell, damit Leiste und Taskleiste weichen.
+fn attach_fullscreen(webview: &WebView, id: u64, proxy: EventLoopProxy<UserEvent>) {
+    use webview2_com::ContainsFullScreenElementChangedEventHandler;
+    let core = webview.webview();
+    let handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+        let mut fs = Default::default();
+        let ok = sender.map(|s| unsafe { s.ContainsFullScreenElement(&mut fs).is_ok() }).unwrap_or(false);
+        let _ = proxy.send_event(UserEvent::PageFullscreen(id, ok && fs.as_bool()));
+        Ok(())
+    }));
+    let mut token = Default::default();
+    unsafe { core.add_ContainsFullScreenElementChanged(&handler, &mut token) }.ok();
 }
 
 impl Browser {
@@ -4277,6 +4294,16 @@ fn main() -> wry::Result<()> {
                 }
                 UserEvent::Update(res) => browser.update_result(res),
                 UserEvent::TabDrop(id, x, y) => browser.tab_drop(elwt, id, x, y),
+                UserEvent::PageFullscreen(_, fs) => {
+                    // Video-Fullscreen: Leiste und Taskleiste weichen wie bei F11.
+                    browser.chrome_shown = !fs;
+                    if fs {
+                        browser.window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+                    } else {
+                        browser.window.set_fullscreen(None);
+                    }
+                    browser.layout();
+                }
                 UserEvent::Pin(res) => {
                     browser.pin_busy = false;
                     match res {
