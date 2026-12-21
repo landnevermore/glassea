@@ -127,6 +127,34 @@ const watch = () => {
 };
 watch();
 
+// Chrome-Web-Store: eigenen Install-Button auf Detailseiten einblenden.
+(() => {
+  let shownFor = '';
+  const tick = () => {
+    if (location.hostname !== 'chromewebstore.google.com') return;
+    const m = location.pathname.match(/\/([a-p]{32})(?:\/|$)/);
+    const id = m ? m[1] : '';
+    let b = document.getElementById('__profox_extbtn');
+    if (!id) { if (b) b.remove(); shownFor = ''; return; }
+    if (shownFor === id && b) return;
+    if (b) b.remove();
+    shownFor = id;
+    b = document.createElement('button');
+    b.id = '__profox_extbtn';
+    b.textContent = 'In Glassea installieren';
+    Object.assign(b.style, { position: 'fixed', right: '20px', bottom: '20px', zIndex: '2147483646',
+      padding: '12px 20px', borderRadius: '10px', border: '1px solid #60cdff',
+      background: '#1c1b22', color: '#fff', font: '600 14px "Montserrat","Segoe UI",sans-serif',
+      cursor: 'pointer', boxShadow: '0 8px 24px rgba(0,0,0,.45)' });
+    b.onclick = () => {
+      if (window.ipc) window.ipc.postMessage('extinstall ' + id);
+      b.textContent = 'Wird installiert…';
+    };
+    document.body.append(b);
+  };
+  setInterval(tick, 1000);
+})();
+
 // Login-Feld erkannt -> Shell zeigt das Autofill-Menü über dem Feld.
 // __profoxPwEl merkt sich das Feld, damit das Füllen exakt dorthin schreibt.
 const loginProbe = () => {
@@ -3913,6 +3941,13 @@ impl Browser {
                 let url = msg["opennewtab ".len()..].trim();
                 if url.starts_with("https://") || url.starts_with("http://") {
                     let _ = self.proxy.send_event(UserEvent::NavigateNewTab(url.to_string()));
+                }
+            }
+            _ if msg.starts_with("extinstall ") => {
+                // Eigener Button auf der Chrome-Web-Store-Seite: gleiche Installation wie in der Extensions-View.
+                let id = msg["extinstall ".len()..].trim().to_string();
+                if ext_id_ok(&id) {
+                    self.spawn_ext_install(id);
                 }
             }
             _ => {}
