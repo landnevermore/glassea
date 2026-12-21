@@ -1243,10 +1243,33 @@
     });
     const openExtensions = () => openView('Extensions', () => {
       const exts = data.extensions || [];
-      if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen und Glassea neu starten.');
+      if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen oder aus dem Store installieren und Glassea neu starten.');
       exts.forEach((n) => vRow(n, 'Entpackte Extension', []));
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
+      // Store-Installation: dieselbe View, keine zweite Extensions-Ansicht.
+      const store = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
+        borderRadius: U.R, background: C.btn });
+      store.append(mk('div', { fontWeight: '600', fontSize: '17px' }, 'Chrome Web Store'));
+      store.append(mk('div', { color: C.sub, fontSize: U.FS_META, margin: '6px 0 12px', lineHeight: '1.5' },
+        'Extension-ID aus dem Store-Link einfügen (oder den ganzen Link). Ein Neustart aktiviert die Extension. WebView2 unterstützt Chromium-Extensions nur eingeschränkt.'));
+      const idIn = vInput(store, 'Extension-ID oder Store-Link');
+      idIn.setAttribute('aria-label', 'Extension-ID oder Chrome-Web-Store-Link');
+      idIn.style.margin = '0 0 12px';
+      const install = vBtn('Installieren', () => {
+        // Aus Link oder ID genau das 32-Zeichen-Token (a-p) ziehen.
+        const m = idIn.value.toLowerCase().match(/(?:^|[^a-p])([a-p]{32})(?:[^a-p]|$)/);
+        if (!m) {
+          window.profox.toast('error', 'Extensions', 'Keine gültige Extension-ID gefunden');
+          return;
+        }
+        post('cc:extinstall ' + m[1]);
+      });
+      idIn.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); install.click(); } };
+      const storeRow = mk('div', { display: 'flex', gap: '12px', flexWrap: 'wrap' });
+      storeRow.append(vBtn('Chrome Web Store öffnen', () => post('cc:extstore')), install);
+      store.append(storeRow);
+      viewPane.append(store);
       vRow('Verwalten', 'Entfernen oder Aktualisieren: Dateien im Ordner ändern und Glassea neu starten.', []);
     });
     const openApps = () => openView('Apps', () => {
@@ -2652,6 +2675,7 @@
     else if (viewToOpen === 'widgets') openWidgets();
     else if (viewToOpen === 'dev') openDev();
     else if (viewToOpen === 'profile') openProfile();
+    else if (viewToOpen === 'extensions') openExtensions();
   };
 
   // Magnetische Buttons: ziehen sich beim Hovern sanft zum Cursor.

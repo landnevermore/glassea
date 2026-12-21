@@ -447,6 +447,8 @@ enum UserEvent {
     UpdateInstalled(bool),
     /// Tab-Drop außerhalb: wird nach dem IPC-Callback im Event-Loop verarbeitet (Reentrancy).
     TabDrop(u64, i32, i32),
+    /// Chrome-Web-Store-Installation im Thread: Ok(Meldung) oder Err(Fehler).
+    ExtDone(Result<String, String>),
 }
 
 /// Passwort-Aktion, die erst nach der PIN-Eingabe laufen darf.
@@ -900,6 +902,71 @@ fn extensions_list() -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Chrome-Web-Store-IDs: genau 32 Zeichen, nur a-p.
+fn ext_id_ok(id: &str) -> bool {
+    id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
+}
+
+/// Lädt eine Extension aus dem Chrome Web Store als CRX und entpackt sie nach
+/// profox-data\extensions\<name>. Ordner werden ersetzt (Update = Neuinstallation).
+fn ext_install(id: &str) -> Result<String, String> {
+    use std::io::Read;
+    let url = format!(
+        "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=120.0&acceptformat=crx2,crx3&x=id%3D{id}%26uc"
+    );
+    let resp = ureq::get(&url)
+        .set("User-Agent", "Glassea")
+        .call()
+        .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+    let mut bytes = Vec::new();
+    resp.into_reader()
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+    let offset = crx_payload_offset(&bytes).ok_or("Kein gültiges CRX-Paket")?;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes[offset..]))
+        .map_err(|e| format!("ZIP-Fehler: {e}"))?;
+    let manifest: serde_json::Value = {
+        let mut f = archive.by_name("manifest.json").map_err(|_| "manifest.json fehlt")?;
+        let mut raw = String::new();
+        f.read_to_string(&mut raw).map_err(|e| format!("manifest.json: {e}"))?;
+        serde_json::from_str(&raw).map_err(|e| format!("manifest.json: {e}"))?
+    };
+    let name = manifest["name"].as_str().unwrap_or(id);
+    let version = manifest["version"].as_str().unwrap_or("?");
+    let folder = ext_folder_name(name).unwrap_or_else(|| id.to_string());
+    let target = data_dir().join("extensions").join(&folder);
+    if target.exists() {
+        std::fs::remove_dir_all(&target).map_err(|e| format!("Ordner ersetzen: {e}"))?;
+    }
+    archive.extract(&target).map_err(|e| format!("Entpacken: {e}"))?;
+    Ok(format!("{name} {version} installiert – Neustart aktiviert sie."))
+}
+
+/// Anfang des ZIP-Payloads im CRX-Container (Cr24, Version, Header-Länge).
+fn crx_payload_offset(b: &[u8]) -> Option<usize> {
+    if b.get(..4)? != b"Cr24" {
+        return None;
+    }
+    let u32_at = |i: usize| -> Option<u32> { Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?)) };
+    match u32_at(4)? {
+        // CRX2: 16 Byte Basis + Public-Key + Signatur.
+        2 => Some(16 + u32_at(8)? as usize + u32_at(12)? as usize),
+        // CRX3: 12 Byte Basis + Protobuf-Header.
+        3 => Some(12 + u32_at(8)? as usize),
+        _ => None,
+    }
+}
+
+/// Ordnername aus dem Manifest-Namen: nur dateisystem-taugliche Zeichen.
+fn ext_folder_name(name: &str) -> Option<String> {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '_' })
+        .collect();
+    let s = s.trim().trim_matches('.').to_string();
+    (!s.is_empty()).then_some(s)
 }
 
 fn js_str(s: &str) -> String {
@@ -1732,6 +1799,20 @@ impl Browser {
                 let dir = data_dir().join("extensions");
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = crate::hidden(std::process::Command::new("explorer")).arg(&dir).spawn();
+            }
+            "cc:extstore" => {
+                self.new_tab();
+                self.active_load("https://chromewebstore.google.com/");
+            }
+            "cc:extinstall" => {
+                let id = arg.trim().to_string();
+                if !ext_id_ok(&id) {
+                    self.toast("error", "Extensions", "Ungültige Extension-ID (32 Zeichen, nur a-p).");
+                } else {
+                    // Die Store-Sektion lebt in der Extensions-View: nach dem Re-Render wieder öffnen.
+                    self.uspace_view = Some("extensions".into());
+                    self.spawn_ext_install(id);
+                }
             }
             "cc:pin" => self.peek = false,
             "cc:bmmove" => {
@@ -3082,6 +3163,14 @@ impl Browser {
         );
     }
 
+    /// Lädt eine Store-Extension im Thread; das Ergebnis kommt als `UserEvent::ExtDone`.
+    fn spawn_ext_install(&self, id: String) {
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            let _ = proxy.send_event(UserEvent::ExtDone(ext_install(&id)));
+        });
+    }
+
     /// Importiert Firefox-Daten (Lesezeichen, Verlauf, Passwörter) im Hintergrund – nur auf Wunsch.
     fn spawn_firefox_import(&self) {
         let proxy = self.proxy.clone();
@@ -4207,6 +4296,16 @@ fn main() -> wry::Result<()> {
                         browser.toast("error", "Update", "Installation fehlgeschlagen");
                     }
                 }
+                UserEvent::ExtDone(res) => {
+                    browser.extensions = extensions_list();
+                    if browser.uspace {
+                        browser.show_user_space();
+                    }
+                    match res {
+                        Ok(msg) => browser.toast("success", "Extensions", &msg),
+                        Err(e) => browser.toast("error", "Extensions", &e),
+                    }
+                }
             },
             Event::LoopDestroyed => updater::apply_at_exit(&data_dir()),
             _ => {}
@@ -4256,6 +4355,23 @@ mod tests {
         let body = "0018A45C4D1DEF81644B54AB7F969B88D65:1\r\n00D4F6E8FA6EECAD2A3AA415EEC418D38EC:2\r\n";
         assert_eq!(super::breach_hits(body, "00D4F6E8FA6EECAD2A3AA415EEC418D38EC"), Some(2));
         assert_eq!(super::breach_hits(body, "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF"), None);
+    }
+
+    #[test]
+    fn ext_store_helpers() {
+        assert!(super::ext_id_ok("cjpalhdlnbpafiamejdnhcphjbkeiagm"));
+        assert!(!super::ext_id_ok("cjpalhdlnbpafiamejdnhcphjbkeiag"), "31 Zeichen");
+        assert!(!super::ext_id_ok("qjpalhdlnbpafiamejdnhcphjbkeiagm"), "q ist keine Store-ID");
+        let mut crx3 = b"Cr24\x03\x00\x00\x00\x64\x00\x00\x00".to_vec();
+        crx3.resize(112, 0);
+        assert_eq!(super::crx_payload_offset(&crx3), Some(112));
+        let mut crx2 = b"Cr24\x02\x00\x00\x00\x0a\x00\x00\x00\x14\x00\x00\x00".to_vec();
+        crx2.resize(46, 0);
+        assert_eq!(super::crx_payload_offset(&crx2), Some(46));
+        assert_eq!(super::crx_payload_offset(b"PK\x03\x04"), None);
+        assert_eq!(super::ext_folder_name("uBlock Origin").as_deref(), Some("uBlock Origin"));
+        assert_eq!(super::ext_folder_name("a/b:c").as_deref(), Some("a_b_c"));
+        assert_eq!(super::ext_folder_name("..."), None);
     }
 
     #[test]
