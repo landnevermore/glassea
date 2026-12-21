@@ -956,7 +956,7 @@ fn ext_id_ok(id: &str) -> bool {
 fn ext_install(id: &str) -> Result<String, String> {
     use std::io::Read;
     let url = format!(
-        "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=120.0&acceptformat=crx2,crx3&x=id%3D{id}%26uc"
+        "https://clients2.google.com/service/update2/crx?response=redirect&prodversion=131.0&acceptformat=crx3&x=id%3D{id}%26uc"
     );
     let resp = ureq::get(&url)
         .set("User-Agent", "Glassea")
