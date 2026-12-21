@@ -113,6 +113,8 @@ function stdDnd(el, opt) {
     document.addEventListener('keydown', onEsc, true);
   };
   const follow = (e) => {
+    // Letzte echte Position merken: pointercancel liefert oft geklemmte Koordinaten.
+    dnd.px = e.clientX; dnd.py = e.clientY; dnd.sx = e.screenX; dnd.sy = e.screenY;
     const tx = e.clientX - dnd.dx - dnd.rect.left;
     const ty = e.clientY - dnd.dy - dnd.rect.top;
     if (dndSpring) { dndSpring.tx = tx; dndSpring.ty = ty; }
@@ -209,11 +211,13 @@ function stdDnd(el, opt) {
       // Außerhalb der Leisten-Webview losgelassen: Tab in ein anderes Fenster ziehen.
       // Rust entscheidet per WindowFromPoint zwischen Merge (über Glassea-Fenster)
       // und Tear-off (neues Fenster). Webviews lassen sich nicht umhängen.
-      const outside = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight;
+      const cx = dnd.px ?? e.clientX, cy = dnd.py ?? e.clientY;
+      const outside = cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight;
       if (dnd.type === 'tab' && outside) {
         const id = dnd.src.__dnd && dnd.src.__dnd.id();
+        const sx = dnd.sx ?? e.screenX, sy = dnd.sy ?? e.screenY;
         // screenX/Y sind CSS-px; Rust rechnet auf physische Pixel um.
-        if (id != null && window.ipc) window.ipc.postMessage('tabtear ' + id + ' ' + Math.round(e.screenX) + ' ' + Math.round(e.screenY));
+        if (id != null && window.ipc) window.ipc.postMessage('tabtear ' + id + ' ' + Math.round(sx) + ' ' + Math.round(sy));
         settle(dnd.src.getBoundingClientRect());
       } else {
         finish();
@@ -230,10 +234,12 @@ function stdDnd(el, opt) {
       src.removeEventListener('pointerup', onUp);
       src.removeEventListener('pointercancel', onCancel);
       if (!dnd) return;
-      const outside = e.clientX < 0 || e.clientY < 0 || e.clientX > innerWidth || e.clientY > innerHeight;
+      const cx = dnd.px ?? e.clientX, cy = dnd.py ?? e.clientY;
+      const outside = cx < 0 || cy < 0 || cx > innerWidth || cy > innerHeight;
       if (dnd.type === 'tab' && outside) {
         const id = dnd.src.__dnd && dnd.src.__dnd.id();
-        if (id != null && window.ipc) window.ipc.postMessage('tabtear ' + id + ' ' + Math.round(e.screenX) + ' ' + Math.round(e.screenY));
+        const sx = dnd.sx ?? e.screenX, sy = dnd.sy ?? e.screenY;
+        if (id != null && window.ipc) window.ipc.postMessage('tabtear ' + id + ' ' + Math.round(sx) + ' ' + Math.round(sy));
       }
       settle(dnd.src.getBoundingClientRect());
     };
