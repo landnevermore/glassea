@@ -2500,6 +2500,14 @@ impl Browser {
     fn activate(&mut self, id: u64) {
         if self.tabs.iter().any(|t| t.id == id) {
             self.active = id;
+            // Speicher: nur der aktive Tab läuft auf Normal, alle anderen auf Low.
+            for t in &self.tabs {
+                let _ = t.webview.set_memory_usage_level(if t.id == id {
+                    wry::MemoryUsageLevel::Normal
+                } else {
+                    wry::MemoryUsageLevel::Low
+                });
+            }
             // Tab-Wechsel schließt ein offenes User Space (Daten wären sonst veraltet).
             self.close_user_space();
             self.layout();
