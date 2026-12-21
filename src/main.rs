@@ -788,6 +788,13 @@ fn dwm_set(hwnd: isize, attr: u32, value: u32) -> i32 {
 }
 
 /// Entfernt Caption-Stile, damit DWM keine eigenen Fenster-Buttons über unsere Chrome-Leiste malt.
+/// Startet Glassea neu (z. B. damit eine installierte Extension aktiv wird).
+fn restart_app() {
+    let Ok(exe) = std::env::current_exe() else { return };
+    // Kurz verzögert, damit das alte Fenster (WebView2-Profil) zuerst freigibt.
+    let cmd = format!("timeout /t 2 /nobreak >nul & start \"\" \"{}\"", exe.display());
+    let _ = crate::hidden(std::process::Command::new("cmd")).args(["/C", &cmd]).spawn();
+}
 /// Startet den nativen Fenster-Move direkt im Maus-Event (zuverlässiger als der IPC-Umweg).
 #[cfg(windows)]
 fn start_window_drag(window: &Window) {
@@ -1857,7 +1864,10 @@ impl Browser {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = crate::hidden(std::process::Command::new("explorer")).arg(&dir).spawn();
             }
-            "cc:extstore" => {
+            "cc:restart" => {
+                restart_app();
+                *cf = ControlFlow::Exit;
+            }            "cc:extstore" => {
                 self.new_tab();
                 self.active_load("https://chromewebstore.google.com/");
             }
