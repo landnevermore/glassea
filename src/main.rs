@@ -1230,6 +1230,7 @@ impl Browser {
     }
 
     fn new_tab(&mut self) {
+        self.window.set_visible(true);
         let html = self.start_html.clone();
         self.new_tab_html(html, true);
     }
@@ -2134,6 +2135,14 @@ impl Browser {
         if idx < self.windows.len() {
             self.windows.remove(idx);
         }
+        // Kein Nebenfenster mehr: Hauptfenster wieder zeigen, falls es versteckt war.
+        if self.windows.is_empty() {
+            self.window.set_visible(true);
+            if self.tabs.is_empty() {
+                self.new_tab();
+            }
+            self.layout();
+        }
     }
 
     /// Neues Fenster am Bildschirmpunkt erzeugen. Größe wird vom Quellfenster geerbt.
@@ -2284,7 +2293,16 @@ impl Browser {
                 }
                 self.groups.retain(|g| self.tabs.iter().any(|t| t.group == Some(g.id)));
                 if self.tabs.is_empty() {
-                    self.new_tab();
+                    if self.windows.is_empty() {
+                        self.new_tab();
+                    } else {
+                        // Letzter Tab in ein anderes Fenster verschoben: Hauptfenster zu,
+                        // die App lebt in den verbliebenen Fenstern weiter.
+                        self.window.set_visible(false);
+                        if let Some(w) = self.windows.first() {
+                            let _ = w.window.set_focus();
+                        }
+                    }
                 } else {
                     self.layout();
                     self.push_tabs();
