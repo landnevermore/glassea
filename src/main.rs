@@ -127,30 +127,36 @@ const watch = () => {
 };
 watch();
 
-// Chrome-Web-Store: eigenen Install-Button auf Detailseiten einblenden.
+// Chrome-Web-Store: das Design des Store-Buttons durch unseren Install-Button ersetzen.
 (() => {
-  let shownFor = '';
   const tick = () => {
     if (location.hostname !== 'chromewebstore.google.com') return;
     const m = location.pathname.match(/\/([a-p]{32})(?:\/|$)/);
     const id = m ? m[1] : '';
-    let b = document.getElementById('__profox_extbtn');
-    if (!id) { if (b) b.remove(); shownFor = ''; return; }
-    if (shownFor === id && b) return;
-    if (b) b.remove();
-    shownFor = id;
-    b = document.createElement('button');
+    const mine = document.getElementById('__profox_extbtn');
+    if (!id) { if (mine) mine.remove(); return; }
+    if (mine && mine.isConnected) return;
+    // Store-Button finden (Text je Sprache/Region unterschiedlich).
+    let target = null;
+    for (const el of document.querySelectorAll('button, a, [role="button"]')) {
+      if (el.id === '__profox_extbtn') continue;
+      const t = (el.textContent || '').trim();
+      if (/zu chrome hinzuf|add to chrome|nicht verf|not available|installieren/i.test(t)) { target = el; break; }
+    }
+    const b = document.createElement('button');
     b.id = '__profox_extbtn';
-    b.textContent = 'In Glassea installieren';
-    Object.assign(b.style, { position: 'fixed', right: '20px', bottom: '20px', zIndex: '2147483646',
-      padding: '12px 20px', borderRadius: '10px', border: '1px solid #60cdff',
+    b.type = 'button';
+    if (target) target.replaceWith(b);
+    Object.assign(b.style, { padding: '12px 20px', borderRadius: '10px', border: '1px solid #60cdff',
       background: '#1c1b22', color: '#fff', font: '600 14px "Montserrat","Segoe UI",sans-serif',
       cursor: 'pointer', boxShadow: '0 8px 24px rgba(0,0,0,.45)' });
+    if (!target) Object.assign(b.style, { position: 'fixed', right: '20px', bottom: '20px', zIndex: '2147483646' });
+    b.textContent = 'In Glassea installieren';
     b.onclick = () => {
       if (window.ipc) window.ipc.postMessage('extinstall ' + id);
       b.textContent = 'Wird installiert…';
     };
-    document.body.append(b);
+    if (!target) document.body.append(b);
   };
   setInterval(tick, 1000);
 })();
