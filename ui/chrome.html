@@ -97,12 +97,18 @@
   .btn:hover { background: var(--layer); }
   .btn:active { background: var(--layer-press); }
   .btn svg.icon { width: 16px; height: 16px; }
-  #ccbtn.island { height: 32px; border-radius: 10px; background: var(--layer);
-    border: 1px solid var(--stroke); }
-  #ccbtn.island:hover { background: var(--layer-hover); }
-  #dlbadge { position: absolute; top: 0; right: 0; min-width: 15px; height: 15px; border-radius: 8px;
-    background: var(--accent); color: var(--accent-text); font-size: 9px; font-weight: 600;
-    display: none; place-items: center; padding: 0 3px; }
+  /* Pill: User-Space-Icon + Download-Icon (mit Fortschrittsring) in einem Island. */
+  #ccwrap { display: flex; align-items: center; gap: 2px; padding: 0 4px; height: 32px;
+    border-radius: 10px; background: var(--layer); border: 1px solid var(--stroke); }
+  #ccwrap:hover { background: var(--layer-hover); }
+  #ccbtn, #dlq { width: 26px; height: 26px; border: 0; background: none; color: var(--text);
+    border-radius: 7px; cursor: pointer; display: grid; place-items: center; padding: 0;
+    position: relative; flex: none; }
+  #ccbtn:hover, #dlq:hover { background: var(--layer-press); }
+  #dlq[hidden] { display: none; }
+  #dlq #dlring { position: absolute; inset: 2px; pointer-events: none; }
+  #dlq svg.icon { width: 12px; height: 12px; }
+  #dlringbar { transition: stroke-dashoffset .3s ease; }
   #winbtns { display: flex; height: 32px; overflow: hidden; border-radius: 10px; }
   .wbtn { width: 34px; height: 32px; border: 0; background: none; color: var(--text);
     cursor: default; font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets";
@@ -211,6 +217,7 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
 </svg>
 <div id="tabrow">
   <div id="appident">
@@ -221,7 +228,17 @@
   <div id="tabs" role="tablist"></div>
   <button id="newtab" title="Neuer Tab (Ctrl+T)" aria-label="Neuer Tab"><svg class="icon"><use href="#i-plus"/></svg></button>
   <div id="actions">
-    <button class="btn island" id="ccbtn" title="User Space (Ctrl+K)" aria-label="User Space"><svg class="icon"><use href="#i-command"/></svg><span id="dlbadge"></span></button>
+    <div id="ccwrap">
+      <button id="ccbtn" title="User Space (Ctrl+K)" aria-label="User Space"><svg class="icon"><use href="#i-command"/></svg></button>
+      <button id="dlq" title="Downloads" aria-label="Downloads" hidden>
+        <svg id="dlring" width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
+          <circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2"/>
+          <circle id="dlringbar" cx="11" cy="11" r="9" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" transform="rotate(-90 11 11)" stroke-dasharray="56.55" stroke-dashoffset="56.55"/>
+        </svg>
+        <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
+      </button>
+    </div>
     <div id="winbtns" class="island">
       <button class="wbtn" id="min" title="Minimieren" aria-label="Minimieren">&#xE921;</button>
       <button class="wbtn" id="max" title="Maximieren" aria-label="Maximieren">&#xE922;</button>
@@ -281,6 +298,9 @@
   if (matchMedia('(prefers-color-scheme: light)').matches) document.documentElement.classList.add('light');
   const $ = (s) => document.querySelector(s);
   const send = (m) => window.ipc && window.ipc.postMessage(m);
+  const fmt = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024))); return (b / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
+  const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s'; };
+  const mk = (tag, css, text) => { const e = document.createElement(tag); Object.assign(e.style, css); if (text != null) e.textContent = text; return e; };
   // localStorage ist in der Leisten-Webview nicht immer verfügbar – nie ohne Schutz zugreifen.
   const storeGet = (k) => { try { return storeGet(k); } catch (e) { return null; } };
   const storeSet = (k, v) => { try { storeSet(k, v); } catch (e) {} };
@@ -625,6 +645,110 @@
     barMenu(ev, ev.target.closest('.tab'), inInput);
   });
 
+  // Downloads in der Leiste: Pill im User-Space-Button + Quickview-Panel (Firefox-Stil).
+  let dlActive = 0, dlList = [], dlPanelEl = null, dlExpanded = false;
+  const DL_RING = 2 * Math.PI * 9;
+  const closeDlPanel = () => {
+    if (!dlPanelEl) return;
+    dlPanelEl.remove();
+    dlPanelEl = null;
+    document.removeEventListener('mousedown', dlOutside, true);
+    document.removeEventListener('keydown', dlKeys, true);
+    // Leiste wieder zurückfalten – aber nur, wenn das Popout sie selbst ausgebreitet hat.
+    if (dlExpanded) { dlExpanded = false; send('uspaceclose'); }
+  };
+  const dlOutside = (e) => {
+    if (!dlPanelEl || dlPanelEl.contains(e.target) || e.target.closest('#ccbtn')) return;
+    closeDlPanel();
+  };
+  const dlKeys = (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    closeDlPanel();
+  };
+  const fillDlPanel = () => {
+    if (!dlPanelEl) return;
+    const T = panelTheme();
+    Object.assign(dlPanelEl.style, { background: T.bg, color: T.fg, borderColor: T.stroke });
+    dlPanelEl.textContent = '';
+    dlPanelEl.append(mk('div', { padding: '2px 4px 10px', fontSize: '13px', fontWeight: '600' }, 'Downloads'));
+    const smallBtn = (label, fn) => {
+      const b = mk('button', { border: '1px solid ' + T.stroke, background: T.btn, color: T.fg,
+        borderRadius: '8px', height: '30px', padding: '0 10px', font: 'inherit', fontSize: '12px',
+        cursor: 'pointer', flex: 'none' }, label);
+      b.onclick = fn;
+      return b;
+    };
+    if (!dlList.length) {
+      dlPanelEl.append(mk('div', { padding: '4px 4px 14px', color: T.sub, fontSize: '13px' },
+        dlActive ? 'Läuft im Hintergrund – Details im User Space.' : 'Keine laufenden Downloads.'));
+    }
+    for (const d of dlList) {
+      const pct = d.total ? Math.min(100, Math.round(d.received / d.total * 100)) : 0;
+      const card = mk('div', { padding: '10px 12px', margin: '6px 0', borderRadius: '10px',
+        border: '1px solid ' + T.stroke, display: 'flex', flexDirection: 'column', gap: '8px' });
+      const top = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', minWidth: '0' });
+      const ic = mk('div', { flex: 'none', display: 'grid', color: 'var(--accent)' });
+      ic.innerHTML = '<svg class="icon"><use href="#i-download"/></svg>';
+      top.append(ic,
+        mk('div', { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap', fontSize: '13px', fontWeight: '500' }, d.name || d.url),
+        smallBtn(d.paused ? 'Fortsetzen' : 'Pause', () => send('cc:dl' + (d.paused ? 'resume ' : 'pause ') + d.id)),
+        smallBtn('Abbrechen', () => send('cc:dlcancel ' + d.id)));
+      const track = mk('div', { height: '6px', borderRadius: '999px', background: T.stroke, overflow: 'hidden' });
+      track.append(mk('div', { height: '100%', borderRadius: '999px', width: (pct || 4) + '%',
+        background: 'var(--accent)', transition: 'width .3s ease' }));
+      card.append(top, track,
+        mk('div', { color: T.sub, fontSize: '11px' },
+          (d.paused ? 'Pausiert · ' : (d.speed ? fmt(d.speed) + '/s · ' : '')) + pct + '%' +
+          (d.total ? ' · ' + fmt(d.received) + ' / ' + fmt(d.total) : '')));
+      dlPanelEl.append(card);
+    }
+    const foot = mk('div', { display: 'flex', gap: '8px', paddingTop: '8px' });
+    foot.append(smallBtn('Alle Downloads', () => { closeDlPanel(); send('downloadsview'); }),
+      smallBtn('User Space', () => { closeDlPanel(); send('commandcenter'); }));
+    dlPanelEl.append(foot);
+  };
+  const toggleDlPanel = () => {
+    if (dlPanelEl) { closeDlPanel(); return; }
+    const T = panelTheme();
+    const box = document.createElement('div');
+    box.id = '__profox_dlq';
+    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', width: '390px',
+      maxWidth: 'calc(100vw - 16px)', padding: '10px', borderRadius: '12px',
+      border: '1px solid ' + T.stroke, background: T.bg, color: T.fg,
+      boxShadow: '0 12px 32px rgba(0,0,0,.45)',
+      font: '13px "Montserrat","Segoe UI",system-ui,sans-serif' });
+    document.body.append(box);
+    dlPanelEl = box;
+    const r = $('#dlq').getBoundingClientRect();
+    box.style.right = Math.max(8, innerWidth - r.right) + 'px';
+    box.style.top = (r.bottom + 8) + 'px';
+    fillDlPanel();
+    // Chrome-Webview auf das ganze Fenster ausdehnen, sonst wird das Popout an der Leiste abgeschnitten.
+    dlExpanded = !document.documentElement.classList.contains('uopen');
+    if (dlExpanded) send('barmenu');
+    document.addEventListener('mousedown', dlOutside, true);
+    document.addEventListener('keydown', dlKeys, true);
+  };
+  let dlLastPct = -1;
+  const renderDlPill = () => {
+    const q = $('#dlq');
+    q.hidden = dlActive <= 0;
+    if (dlActive <= 0) {
+      dlLastPct = -1;
+      return;
+    }
+    const d = dlList.find((x) => x.state === 'progress') || dlList[0];
+    const pct = d && d.total ? Math.min(1, d.received / d.total) : 0;
+    const step = Math.round(pct * 100);
+    if (step !== dlLastPct) {
+      dlLastPct = step;
+      $('#dlringbar').style.strokeDashoffset = String(DL_RING * (1 - pct));
+    }
+    q.title = 'Downloads' + (d ? ': ' + (d.name || d.url) : '');
+  };
+
   window.profox = {
     setTabs(list, activeId, h, grps) {
       tabs = list; active = activeId;
@@ -676,10 +800,11 @@
       };
       root.classList.toggle('light', !app.overlay && lum(bg) > 150);
     },
-    setDownloads(n) {
-      const b = $('#dlbadge');
-      b.textContent = n > 0 ? String(n) : '';
-      b.style.display = n > 0 ? 'grid' : 'none';
+    setDownloads(n, list) {
+      dlActive = n || 0;
+      dlList = Array.isArray(list) ? list : [];
+      renderDlPill();
+      if (dlPanelEl) fillDlPanel();
     },
     setStar(on) {
       const s = $('#star');
@@ -719,9 +844,6 @@
     const tabs = data.tabs || [], downloads = data.downloads || [], users = data.users || [],
       bookmarks = data.bookmarks || [], history = data.history || [], apps = data.apps || [],
       torrents = data.torrents || [], torrentProxy = data.torrentProxy || '';
-    const fmt = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(u.length - 1, Math.floor(Math.log(b) / Math.log(1024))); return (b / 1024 ** i).toFixed(i ? 1 : 0) + ' ' + u[i]; };
-    const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s'; };
-    const mk = (tag, css, text) => { const e = document.createElement(tag); Object.assign(e.style, css); if (text != null) e.textContent = text; return e; };
     const FONT = '"Montserrat","Segoe UI",system-ui,sans-serif';
     // TV-Skala: ein Satz Größen für den ganzen User Space – Desktop ist kein Compact-Fallback.
     const U = {
@@ -2163,41 +2285,31 @@
           [vBtn('Öffnen', () => post('cc:dlopen ' + last.id)),
            vBtn('Ordner', () => post('cc:dlshow ' + last.id))]);
       }
-      if (active.length) {
-        group('Aktiv (' + active.length + ')');
-        for (const d of active) {
+      // Laufende und pausierte Downloads als eine Liste: Name, Fortschrittsbalken, Speed.
+      const live = [...active, ...paused];
+      if (live.length) {
+        group('Laufend (' + live.length + ')');
+        for (const d of live) {
           const pct = d.total ? Math.round(d.received / d.total * 100) : 0;
-          const c = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
-            borderRadius: U.R, background: C.btn, display: 'flex', flexDirection: 'column', gap: '12px' });
-          const row = mk('div', { display: 'flex', alignItems: 'center', gap: '14px' });
+          const row = mk('div', { padding: '14px 18px', margin: '10px 0', border: '1px solid ' + C.stroke,
+            borderRadius: U.R, background: C.btn, display: 'flex', flexDirection: 'column', gap: '10px' });
+          const top = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', minWidth: '0' });
           const ic = mk('div', { color: ACCENT, display: 'grid', flex: 'none' });
-          ic.innerHTML = ICON('download', 24);
-          const mid = mk('div', { flex: '1', minWidth: '0' });
-          mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-            fontWeight: '600' }, d.name || d.url));
-          mid.append(mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '4px' },
-            (d.total ? pct + '% · ' : '') + fmt(d.received) + (d.total ? ' / ' + fmt(d.total) : '') +
-            ' · ' + fmt(d.speed) + '/s' +
-            (d.speed > 0 && d.total > d.received ? ' · noch ' + fmtTime((d.total - d.received) / d.speed) : '')));
-          row.append(ic, mid,
-            vBtn('Pause', () => post('cc:dlpause ' + d.id)),
+          ic.innerHTML = ICON('download', 20);
+          const name = mk('div', { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis',
+            whiteSpace: 'nowrap', fontWeight: '600' }, d.name || d.url);
+          const meta = mk('div', { color: C.sub, fontSize: U.FS_META, whiteSpace: 'nowrap', flex: 'none' },
+            (d.paused ? 'Pausiert · ' : fmt(d.speed) + '/s · ') + pct + '%' +
+            (d.total ? ' · ' + fmt(d.received) + ' / ' + fmt(d.total) : ''));
+          top.append(ic, name, meta,
+            vBtn(d.paused ? 'Fortsetzen' : 'Pause', () => post('cc:dl' + (d.paused ? 'resume' : 'pause') + ' ' + d.id)),
             vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id)));
-          const track = mk('div', { height: '10px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
-          track.append(mk('div', { height: '100%', borderRadius: '999px',
-            width: (d.total ? pct : 8) + '%',
+          const track = mk('div', { height: '8px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
+          track.append(mk('div', { height: '100%', borderRadius: '999px', width: (d.total ? pct : 8) + '%',
             background: 'linear-gradient(90deg, ' + ACCENT + ', color-mix(in srgb, ' + ACCENT + ' 55%, white))',
             transition: REDUCE ? 'none' : 'width .4s ' + EASE }));
-          c.append(row, track);
-          viewPane.append(c);
-        }
-      }
-      if (paused.length) {
-        group('Pausiert (' + paused.length + ')');
-        for (const d of paused) {
-          const pct = d.total ? Math.round(d.received / d.total * 100) : 0;
-          vRow(d.name || d.url, 'Pausiert · ' + (d.total ? pct + '% · ' : '') + fmt(d.received),
-            [vBtn('Fortsetzen', () => post('cc:dlresume ' + d.id)),
-             vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id))]);
+          row.append(top, track);
+          viewPane.append(row);
         }
       }
       if (done.length) {
@@ -3387,7 +3499,8 @@
   $('#reload').onclick = () => send('reload');
   $('#home').onclick = () => send('home');
   $('#newtab').onclick = () => send('newtab');
-  $('#ccbtn').onclick = () => send('commandcenter');
+  $('#ccbtn').onclick = () => { closeDlPanel(); send('commandcenter'); };
+  $('#dlq').onclick = () => toggleDlPanel();
   $('#star').onclick = () => send('bookmarktoggle');
   $('#min').onclick = () => send('min');
   $('#max').onclick = () => send('maxtoggle');

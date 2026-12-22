@@ -158,9 +158,19 @@ impl Downloads {
     }
 
     pub fn json(&self) -> String {
+        self.json_where(|_| true)
+    }
+
+    /// Nur laufende/pausierte Downloads für die Quickview in der Leiste.
+    pub fn active_json(&self) -> String {
+        self.json_where(|d| d.state == "progress")
+    }
+
+    fn json_where(&self, keep: impl Fn(&Download) -> bool) -> String {
         let arr: Vec<serde_json::Value> = self
             .list
             .iter()
+            .filter(|d| keep(d))
             .map(|d| {
                 serde_json::json!({
                     "id": d.id, "url": d.url, "path": d.path,

@@ -1659,9 +1659,10 @@ impl Browser {
     }
 
     fn push_downloads(&self) {
-        let active =
-            self.downloads.lock().unwrap().active_count() + self.torrents.active_count();
-        let _ = self.chrome.evaluate_script(&format!("profox.setDownloads({active});"));
+        let dl = self.downloads.lock().unwrap();
+        let active = dl.active_count() + self.torrents.active_count();
+        let list = dl.active_json();
+        let _ = self.chrome.evaluate_script(&format!("profox.setDownloads({active}, {list});"));
     }
 
     fn run_download_cmd(&mut self, msg: &str) {
@@ -3827,6 +3828,10 @@ impl Browser {
             }
             "bookmarksview" => {
                 self.uspace_view = Some("bookmarks".into());
+                self.show_user_space();
+            }
+            "downloadsview" => {
+                self.uspace_view = Some("downloads".into());
                 self.show_user_space();
             }
             "appexit" => self.exit_app(),
