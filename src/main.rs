@@ -1004,7 +1004,11 @@ fn ext_install(id: &str) -> Result<String, String> {
     if target.exists() {
         std::fs::remove_dir_all(&target).map_err(|e| format!("Ordner ersetzen: {e}"))?;
     }
-    archive.extract(&target).map_err(|e| format!("Entpacken: {e}"))?;
+    if let Err(e) = archive.extract(&target) {
+        // Kein halb entpackter Ordner zurücklassen: WebView2 verweigert das Laden dann komplett.
+        let _ = std::fs::remove_dir_all(&target);
+        return Err(format!("Entpacken: {e}"));
+    }
     Ok(format!("{name} {version} installiert – Neustart aktiviert sie."))
 }
 
@@ -1179,7 +1183,15 @@ fn build_tab(
             NewWindowResponse::Deny
         });
     // Interne Seiten mit Passwörtern (Login-Manager) laufen ohne Extensions.
-    let builder = if extensions { builder.with_browser_extensions_enabled(true) } else { builder };
+    // Der Extensions-Pfad muss auch hier gesetzt sein, sonst laufen Content-Scripts
+    // (z. B. Adblocker) in normalen Tabs gar nicht.
+    let builder = if extensions {
+        builder
+            .with_browser_extensions_enabled(true)
+            .with_extensions_path(data_dir().join("extensions"))
+    } else {
+        builder
+    };
     let webview = builder.with_html(start_html).build_as_child(window)?;
     downloads::attach(&webview, Arc::clone(downloads), proxy.clone());
     attach_favicon(&webview, id, proxy.clone());
@@ -4074,7 +4086,7 @@ fn main() -> wry::Result<()> {
             let _ = chrome_ipc.send_event(UserEvent::Chrome(req.body().clone()));
         })
         .with_browser_extensions_enabled(true)
-        .with_extensions_path(ext_dir)
+        .with_extensions_path(ext_dir.clone())
         .build_as_child(&window)?;
 
     let downloads = Arc::new(Mutex::new(downloads::Downloads::load(dir.join("downloads.json"))));
