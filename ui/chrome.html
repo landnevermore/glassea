@@ -218,6 +218,8 @@
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14"/><path d="M16 5v14"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
 </svg>
 <div id="tabrow">
   <div id="appident">
@@ -648,13 +650,16 @@
   // Downloads in der Leiste: Pill im User-Space-Button + Quickview-Panel (Firefox-Stil).
   let dlActive = 0, dlList = [], dlPanelEl = null, dlExpanded = false;
   // Zuletzt abgeschlossener Download, bis die Quickview einmal geöffnet wurde.
-  let dlDone = '', dlDoneShown = '';
+  let dlDone = '', dlDoneId = 0, dlDoneShown = '', dlDoneShownId = 0;
+  // Downloads, die nach dem Abschluss automatisch geöffnet werden sollen (Klick auf den Eintrag).
+  const dlAuto = new Set();
   const DL_RING = 2 * Math.PI * 9;
   const closeDlPanel = () => {
     if (!dlPanelEl) return;
     dlPanelEl.remove();
     dlPanelEl = null;
     dlDoneShown = '';
+    dlDoneShownId = 0;
     document.removeEventListener('mousedown', dlOutside, true);
     document.removeEventListener('keydown', dlKeys, true);
     // Leiste wieder zurückfalten – aber nur, wenn das Popout sie selbst ausgebreitet hat.
@@ -675,22 +680,34 @@
     Object.assign(dlPanelEl.style, { background: T.bg, color: T.fg, borderColor: T.stroke });
     dlPanelEl.textContent = '';
     dlPanelEl.append(mk('div', { padding: '2px 4px 10px', fontSize: '13px', fontWeight: '600' }, 'Downloads'));
-    const smallBtn = (label, fn) => {
-      const b = mk('button', { border: '1px solid ' + T.stroke, background: T.btn, color: T.fg,
-        borderRadius: '8px', height: '30px', padding: '0 10px', font: 'inherit', fontSize: '12px',
-        cursor: 'pointer', flex: 'none' }, label);
-      b.onclick = fn;
+    // Icon-Buttons wie in der Downloads-View: Pause/Fortsetzen, Abbrechen.
+    const ibtn = (sym, label, fn) => {
+      const b = mk('button', { width: '30px', height: '30px', display: 'grid', placeItems: 'center',
+        border: '1px solid ' + T.stroke, background: T.btn, color: T.fg, borderRadius: '8px',
+        cursor: 'pointer', flex: 'none' });
+      b.innerHTML = '<svg class="icon"><use href="#i-' + sym + '"/></svg>';
+      b.title = label;
+      b.setAttribute('aria-label', label);
+      b.onclick = (ev) => { ev.stopPropagation(); fn(); };
+      b.onmouseenter = () => b.style.background = T.hover;
+      b.onmouseleave = () => b.style.background = T.btn;
       return b;
+    };
+    const dlIcon = () => {
+      const ic = mk('div', { flex: 'none', display: 'grid', color: 'var(--accent)' });
+      ic.innerHTML = '<svg class="icon"><use href="#i-download"/></svg>';
+      return ic;
     };
     if (dlDoneShown) {
       const card = mk('div', { padding: '10px 12px', margin: '6px 0', borderRadius: '10px',
-        border: '1px solid ' + T.stroke, display: 'flex', alignItems: 'center', gap: '10px', minWidth: '0' });
-      const ic = mk('div', { flex: 'none', display: 'grid', color: 'var(--accent)' });
-      ic.innerHTML = '<svg class="icon"><use href="#i-download"/></svg>';
-      card.append(ic,
+        border: '1px solid ' + T.stroke, display: 'flex', alignItems: 'center', gap: '10px',
+        minWidth: '0', cursor: 'pointer' });
+      card.title = 'Datei öffnen';
+      card.onclick = () => { const id = dlDoneShownId; closeDlPanel(); if (id) send('cc:dlopen ' + id); };
+      card.append(dlIcon(),
         mk('div', { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis',
           whiteSpace: 'nowrap', fontSize: '13px', fontWeight: '500' }, dlDoneShown),
-        mk('div', { color: T.sub, fontSize: '11px', flex: 'none' }, 'Fertig'));
+        mk('div', { color: T.sub, fontSize: '11px', flex: 'none' }, 'Fertig · öffnen'));
       dlPanelEl.append(card);
     }
     if (!dlList.length && !dlDoneShown) {
@@ -699,23 +716,27 @@
     }
     for (const d of dlList) {
       const pct = d.total ? Math.min(100, Math.round(d.received / d.total * 100)) : 0;
+      const auto = dlAuto.has(d.id);
       const card = mk('div', { padding: '10px 12px', margin: '6px 0', borderRadius: '10px',
-        border: '1px solid ' + T.stroke, display: 'flex', flexDirection: 'column', gap: '8px' });
+        border: '1px solid ' + (auto ? 'var(--accent)' : T.stroke), cursor: 'pointer',
+        display: 'flex', flexDirection: 'column', gap: '8px' });
+      // Klick auf den Eintrag = nach dem Download öffnen (nochmal klicken schaltet ab).
+      card.title = auto ? 'Öffnet nach dem Download – Klick schaltet ab' : 'Klick: nach dem Download öffnen';
+      card.onclick = () => { if (auto) dlAuto.delete(d.id); else dlAuto.add(d.id); fillDlPanel(); };
       const top = mk('div', { display: 'flex', alignItems: 'center', gap: '10px', minWidth: '0' });
-      const ic = mk('div', { flex: 'none', display: 'grid', color: 'var(--accent)' });
-      ic.innerHTML = '<svg class="icon"><use href="#i-download"/></svg>';
-      top.append(ic,
+      top.append(dlIcon(),
         mk('div', { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis',
           whiteSpace: 'nowrap', fontSize: '13px', fontWeight: '500' }, d.name || d.url),
-        smallBtn(d.paused ? 'Fortsetzen' : 'Pause', () => send('cc:dl' + (d.paused ? 'resume ' : 'pause ') + d.id)),
-        smallBtn('Abbrechen', () => send('cc:dlcancel ' + d.id)));
+        ibtn(d.paused ? 'play' : 'pause', d.paused ? 'Fortsetzen' : 'Pause',
+          () => send('cc:dl' + (d.paused ? 'resume ' : 'pause ') + d.id)),
+        ibtn('x', 'Abbrechen', () => send('cc:dlcancel ' + d.id)));
       const track = mk('div', { height: '6px', borderRadius: '999px', background: T.stroke, overflow: 'hidden' });
       track.append(mk('div', { height: '100%', borderRadius: '999px', width: (pct || 4) + '%',
         background: 'var(--accent)', transition: 'width .3s ease' }));
       card.append(top, track,
         mk('div', { color: T.sub, fontSize: '11px' },
           (d.paused ? 'Pausiert · ' : (d.speed ? fmt(d.speed) + '/s · ' : '')) + pct + '%' +
-          (d.total ? ' · ' + fmt(d.received) + ' / ' + fmt(d.total) : '')));
+          (d.total ? ' · ' + fmt(d.received) + ' / ' + fmt(d.total) : '') + (auto ? ' · öffnet danach' : '')));
       dlPanelEl.append(card);
     }
     // Ein füllender Knopf statt mehrerer kleiner: führt zu allen Downloads im User Space.
@@ -731,7 +752,9 @@
     if (dlPanelEl) { closeDlPanel(); return; }
     // Ansehen zählt als gesehen: der fertige Download bleibt nur bis zum Öffnen als Icon.
     dlDoneShown = dlDone;
+    dlDoneShownId = dlDoneId;
     dlDone = '';
+    dlDoneId = 0;
     renderDlPill();
     const T = panelTheme();
     const box = document.createElement('div');
@@ -828,8 +851,21 @@
       renderDlPill();
       if (dlPanelEl) fillDlPanel();
     },
-    setDownloadDone(name) {
-      dlDone = name || '';
+    setDownloadDone(id, name) {
+      // Im Popout aktiviertes "nach dem Download öffnen" jetzt ausführen.
+      if (dlAuto.has(id)) {
+        dlAuto.delete(id);
+        send('cc:dlopen ' + id);
+      }
+      if (dlPanelEl) {
+        // Popout ist offen = gesehen: fertigen Eintrag direkt dort anzeigen.
+        dlDoneShown = name || '';
+        dlDoneShownId = id || 0;
+        fillDlPanel();
+      } else {
+        dlDone = name || '';
+        dlDoneId = id || 0;
+      }
       renderDlPill();
     },
     setStar(on) {

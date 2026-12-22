@@ -322,15 +322,15 @@ fn attach_inner(
                                 .file_name()
                                 .map(|f| f.to_string_lossy().to_string())
                                 .unwrap_or_else(|| e.url.clone());
-                            done = Some((name, e.state));
+                            done = Some((e.id, name, e.state));
                         }
                     }
                     if done.is_some() {
                         d.save();
                     }
                     drop(d);
-                    if let Some((name, st)) = done {
-                        let _ = proxy_c.send_event(UserEvent::DownloadDone(name, st));
+                    if let Some((id, name, st)) = done {
+                        let _ = proxy_c.send_event(UserEvent::DownloadDone(id, name, st));
                     }
                 }
             }

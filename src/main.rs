@@ -474,8 +474,8 @@ enum UserEvent {
     FirefoxImport(Option<firefox::FirefoxData>, Vec<credentials::Login>, String, Option<bookmarks::Store>),
     WebSuggest(u64, String, Vec<String>),
     Downloads,
-    /// Fertiger/fehlgeschlagener Download für den Toast: (Name, "done" | "failed").
-    DownloadDone(String, &'static str),
+    /// Fertiger/fehlgeschlagener Download: (ID, Name, "done" | "failed").
+    DownloadDone(u32, String, &'static str),
     CredBreach(usize, u32),
     /// Update-Prüfung: Ok((version, notes)) = heruntergeladen, Err("") = aktuell, Err(text) = Fehler.
     Update(Result<(String, String), String>),
@@ -4350,13 +4350,13 @@ fn main() -> wry::Result<()> {
                         browser.push_downloads();
                     }
                 }
-                UserEvent::DownloadDone(name, state) => {
+                UserEvent::DownloadDone(id, name, state) => {
                     if state == "done" {
                         browser.toast("download", "Download fertig", &name);
                         // Icon bleibt sichtbar, bis die Quickview einmal geöffnet wurde.
                         let _ = browser
                             .chrome
-                            .evaluate_script(&format!("profox.setDownloadDone({});", js_str(&name)));
+                            .evaluate_script(&format!("profox.setDownloadDone({}, {});", id, js_str(&name)));
                         browser.push_downloads();
                     } else {
                         browser.toast("error", "Download fehlgeschlagen", &name);
