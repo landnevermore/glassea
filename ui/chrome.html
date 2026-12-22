@@ -2279,77 +2279,48 @@
     });
 
     const openDownloads = () => openView('Downloads', () => {
-      const active = downloads.filter((d) => d.state === 'progress');
-      const paused = downloads.filter((d) => d.state === 'paused');
-      const done = downloads.filter((d) => d.state === 'done');
-      const failed = downloads.filter((d) => d.state === 'failed');
       const group = (t) => viewPane.append(mk('div', { margin: '20px 0 10px', fontSize: U.FS_META, fontWeight: '600', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       if (!downloads.length && !torrents.length) {
         vEmpty('download', 'Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.');
         return;
       }
-      // Stats aus den Feldern, die der Download-Manager ohnehin liefert – nichts extra gespeichert.
-      const loaded = downloads.reduce((n, d) => n + (d.received || 0), 0);
-      const last = done[done.length - 1];
-      const strip = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-        gap: U.GAP, margin: '8px 0 16px' });
-      const stat = (label, value) => {
-        const c = mk('div', { padding: '16px 18px', borderRadius: U.R,
-          border: '1px solid ' + C.stroke, background: C.btn });
-        c.append(mk('div', { fontSize: '26px', fontWeight: '700' }, value),
-          mk('div', { fontSize: U.FS_META, color: C.sub, marginTop: '4px' }, label));
-        strip.append(c);
-      };
-      stat('Übertragen gesamt', fmt(loaded));
-      stat('Abgeschlossen', String(done.length));
-      stat('Aktiv', String(active.length + paused.length));
-      if (failed.length) stat('Fehlgeschlagen', String(failed.length));
-      viewPane.append(strip);
-      if (last) {
-        vRow(last.name || last.url, 'Letzter Download · ' + fmt(last.received),
-          [vBtn('Öffnen', () => post('cc:dlopen ' + last.id)),
-           vBtn('Ordner', () => post('cc:dlshow ' + last.id))]);
-      }
-      // Laufende und pausierte Downloads als eine Liste: Name, Fortschrittsbalken, Speed.
-      const live = [...active, ...paused];
-      if (live.length) {
-        group('Laufend (' + live.length + ')');
-        for (const d of live) {
-          const pct = d.total ? Math.round(d.received / d.total * 100) : 0;
-          const row = mk('div', { padding: '14px 18px', margin: '10px 0', border: '1px solid ' + C.stroke,
-            borderRadius: U.R, background: C.btn, display: 'flex', flexDirection: 'column', gap: '10px' });
-          const top = mk('div', { display: 'flex', alignItems: 'center', gap: '12px', minWidth: '0' });
-          const ic = mk('div', { color: ACCENT, display: 'grid', flex: 'none' });
-          ic.innerHTML = ICON('download', 20);
-          const name = mk('div', { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap', fontWeight: '600' }, d.name || d.url);
-          const meta = mk('div', { color: C.sub, fontSize: U.FS_META, whiteSpace: 'nowrap', flex: 'none' },
-            (d.paused ? 'Pausiert · ' : fmt(d.speed) + '/s · ') + pct + '%' +
-            (d.total ? ' · ' + fmt(d.received) + ' / ' + fmt(d.total) : ''));
-          top.append(ic, name, meta,
-            vBtn(d.paused ? 'Fortsetzen' : 'Pause', () => post('cc:dl' + (d.paused ? 'resume' : 'pause') + ' ' + d.id)),
+      // Eine Liste für alle Downloads: Dateiname, Fortschrittsbalken, Speed/Status.
+      const rank = (d) => d.state === 'progress' ? (d.paused ? 1 : 0) : d.state === 'failed' ? 2 : 3;
+      const list = [...downloads].sort((a, b) => rank(a) - rank(b));
+      const box = mk('div', { border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, overflow: 'hidden' });
+      list.forEach((d, i) => {
+        const live = d.state === 'progress';
+        const pct = d.total ? Math.round(d.received / d.total * 100) : d.state === 'done' ? 100 : 0;
+        const row = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '12px 16px',
+          borderBottom: i < list.length - 1 ? '1px solid ' + C.stroke : 'none', minWidth: '0' });
+        const ic = mk('div', { color: d.state === 'failed' ? C.danger : ACCENT, display: 'grid', flex: 'none' });
+        ic.innerHTML = ICON('download', 20);
+        const mid = mk('div', { flex: '1', minWidth: '0', display: 'flex', flexDirection: 'column', gap: '8px' });
+        mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+          fontWeight: '600' }, d.name || d.url));
+        const track = mk('div', { height: '6px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
+        track.append(mk('div', { height: '100%', borderRadius: '999px', width: Math.max(pct, live ? 4 : 0) + '%',
+          background: d.state === 'failed' ? C.danger : 'linear-gradient(90deg, ' + ACCENT + ', color-mix(in srgb, ' + ACCENT + ' 55%, white))',
+          transition: REDUCE ? 'none' : 'width .4s ' + EASE }));
+        mid.append(track);
+        const meta = mk('div', { textAlign: 'right', color: C.sub, fontSize: U.FS_META, whiteSpace: 'nowrap',
+          flex: 'none', lineHeight: '1.6' });
+        meta.append(mk('div', {}, live ? (d.paused ? 'Pausiert' : fmt(d.speed) + '/s')
+          : d.state === 'done' ? 'Fertig' : 'Fehlgeschlagen'));
+        meta.append(mk('div', {}, pct + '%' + (d.received ? ' · ' + fmt(d.received) + (d.total ? ' / ' + fmt(d.total) : '') : '')));
+        row.append(ic, mid, meta);
+        if (live) {
+          row.append(vBtn(d.paused ? 'Fortsetzen' : 'Pause', () => post('cc:dl' + (d.paused ? 'resume' : 'pause') + ' ' + d.id)),
             vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id)));
-          const track = mk('div', { height: '8px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
-          track.append(mk('div', { height: '100%', borderRadius: '999px', width: (d.total ? pct : 8) + '%',
-            background: 'linear-gradient(90deg, ' + ACCENT + ', color-mix(in srgb, ' + ACCENT + ' 55%, white))',
-            transition: REDUCE ? 'none' : 'width .4s ' + EASE }));
-          row.append(top, track);
-          viewPane.append(row);
+        } else if (d.state === 'done') {
+          row.append(vBtn('Öffnen', () => post('cc:dlopen ' + d.id)), vBtn('Ordner', () => post('cc:dlshow ' + d.id)));
+        } else {
+          row.append(vBtn('Ordner', () => post('cc:dlshow ' + d.id)));
         }
-      }
-      if (done.length) {
-        group('Abgeschlossen (' + done.length + ')');
-        for (const d of done) {
-          vRow(d.name || d.url, 'Fertig · ' + fmt(d.received),
-            [vBtn('Öffnen', () => post('cc:dlopen ' + d.id)), vBtn('Ordner', () => post('cc:dlshow ' + d.id))]);
-        }
-      }
-      if (failed.length) {
-        group('Fehlgeschlagen (' + failed.length + ')');
-        for (const d of failed) vRow(d.name || d.url, 'Fehlgeschlagen',
-          [vBtn('Ordner', () => post('cc:dlshow ' + d.id))]);
-      }
+        box.append(row);
+      });
+      viewPane.append(box);
       if (torrents.length) {
         group('Torrents (' + torrents.length + ')');
         if (!torrentProxy) {
