@@ -1285,32 +1285,48 @@
       const group = (t) => viewPane.append(mk('div', { margin: '20px 0 10px', fontSize: U.FS_META, fontWeight: '600', color: C.sub,
         textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       const exts = data.extensions || [];
-      const mv2 = exts.filter((e) => e.mv === 2).length;
-      const strip = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
-        gap: U.GAP, margin: '8px 0 16px' });
-      const stat = (label, value) => {
-        const c = mk('div', { padding: '16px 18px', borderRadius: U.R,
-          border: '1px solid ' + C.stroke, background: C.btn });
-        c.append(mk('div', { fontSize: '26px', fontWeight: '700' }, value),
-          mk('div', { fontSize: U.FS_META, color: C.sub, marginTop: '4px' }, label));
-        strip.append(c);
-      };
-      stat('Installiert', String(exts.length));
-      stat('Manifest V3', String(exts.length - mv2));
-      if (mv2) stat('Nicht ladbar (V2)', String(mv2));
-      viewPane.append(strip);
-
       group('Installiert' + (exts.length ? ' (' + exts.length + ')' : ''));
       if (!exts.length) {
         vEmpty('puzzle', 'Keine Extensions installiert',
           'Chrome-/Edge-Extension als Ordner ablegen oder unten aus dem Store installieren – danach Glassea neu starten.');
       }
+      // Karten statt Zeilen: Icon, Name, Beschreibung, Version und Aktionen pro Extension.
+      const grid = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))',
+        gap: U.GAP, margin: '4px 0 8px' });
       exts.forEach((e) => {
-        const del = vBtn('Entfernen', () => confirmBtn(del, 'Wirklich entfernen?', () => post('cc:extremove ' + (e.folder || e.name))));
-        vRow(e.name || e.folder,
+        const card = mk('div', { display: 'flex', flexDirection: 'column', gap: '14px', padding: '18px 20px',
+          border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, minWidth: '0' });
+        const top = mk('div', { display: 'flex', gap: '16px', alignItems: 'center', minWidth: '0' });
+        const ic = mk('div', { width: '44px', height: '44px', borderRadius: '10px', flex: 'none',
+          display: 'grid', placeItems: 'center', overflow: 'hidden', color: ACCENT, background: C.hover });
+        if (e.icon) {
+          const img = mk('img', { width: '44px', height: '44px', display: 'block' });
+          img.src = e.icon;
+          img.onerror = () => { ic.textContent = ''; ic.innerHTML = ICON('puzzle', 24); };
+          ic.append(img);
+        } else {
+          ic.innerHTML = ICON('puzzle', 24);
+        }
+        const mid = mk('div', { flex: '1', minWidth: '0' });
+        mid.append(mk('div', { fontWeight: '600', fontSize: '16px', overflow: 'hidden',
+          textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, e.name || e.folder));
+        mid.append(mk('div', { color: C.sub, fontSize: U.FS_META, marginTop: '4px' },
           'v' + (e.version || '?') + ' · Manifest V' + (e.mv || '?') +
-          (e.mv === 2 ? ' · wird von Chromium nicht mehr geladen' : ''), [del]);
+          (e.mv === 2 ? ' · wird von Chromium nicht mehr geladen' : '')));
+        top.append(ic, mid);
+        card.append(top);
+        if (e.description) {
+          card.append(mk('div', { color: C.sub, fontSize: U.FS_META, lineHeight: '1.5',
+            display: '-webkit-box', WebkitLineClamp: '2', WebkitBoxOrient: 'vertical', overflow: 'hidden' },
+            e.description));
+        }
+        const acts = mk('div', { display: 'flex', gap: '10px', flexWrap: 'wrap' });
+        const del = vBtn('Entfernen', () => confirmBtn(del, 'Wirklich entfernen?', () => post('cc:extremove ' + (e.folder || e.name))));
+        acts.append(del);
+        card.append(acts);
+        grid.append(card);
       });
+      viewPane.append(grid);
 
       group('Installieren');
       const store = mk('div', { padding: '18px 20px', margin: '4px 0 12px', border: '1px solid ' + C.stroke,

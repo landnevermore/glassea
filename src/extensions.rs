@@ -40,7 +40,7 @@ pub fn prepare(dir: &Path) {
         if !path.is_dir() || !name.contains("__MSG_") {
             continue;
         }
-        let Some((real, _, _)) = describe(&path) else { continue };
+        let Some((real, _, _, _)) = describe(&path) else { continue };
         let Some(folder) = folder_name(&real) else { continue };
         let target = dir.join(folder);
         if target != path && !target.exists() {
@@ -49,17 +49,49 @@ pub fn prepare(dir: &Path) {
     }
 }
 
-/// Name, Version und Manifest-Version einer entpackten Extension.
-pub fn describe(dir: &Path) -> Option<(String, String, u64)> {
+/// Name, Beschreibung, Version und Manifest-Version einer entpackten Extension.
+pub fn describe(dir: &Path) -> Option<(String, String, String, u64)> {
     let raw = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
     let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
     let locale = v["default_locale"].as_str().unwrap_or("en");
-    let name = msg_name(v["name"].as_str().unwrap_or(""), locale, |loc| {
-        std::fs::read_to_string(dir.join("_locales").join(loc).join("messages.json")).ok()
-    });
+    let localize = |key: &str| {
+        msg_name(v[key].as_str().unwrap_or(""), locale, |loc| {
+            std::fs::read_to_string(dir.join("_locales").join(loc).join("messages.json")).ok()
+        })
+    };
     let version = v["version"].as_str().unwrap_or("?").to_string();
     let mv = v["manifest_version"].as_u64().unwrap_or(0);
-    Some((name, version, mv))
+    Some((localize("name"), localize("description"), version, mv))
+}
+
+/// Icon der Extension als Data-URL: die Leisten-Webview darf keine lokalen Dateien laden.
+pub fn icon_data_url(dir: &Path) -> Option<String> {
+    let raw = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let icons = v["icons"].as_object()?;
+    let sizes: Vec<(u64, &str)> = icons
+        .iter()
+        .filter_map(|(k, val)| Some((k.parse().ok()?, val.as_str()?)))
+        .collect();
+    // Größtes Icon bis 128px (scharf, aber als Data-URL klein), sonst das kleinste.
+    let (_, rel) = sizes
+        .iter()
+        .filter(|(s, _)| *s <= 128)
+        .max_by_key(|(s, _)| *s)
+        .or_else(|| sizes.iter().min_by_key(|(s, _)| *s))?;
+    let path = dir.join(rel);
+    let bytes = std::fs::read(&path).ok()?;
+    let mime = match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase().as_str() {
+        "svg" => "image/svg+xml",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        _ => "image/png",
+    };
+    use base64::Engine;
+    Some(format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(&bytes)
+    ))
 }
 
 /// Löst `__MSG_key__` über die messages.json einer Locale auf (Chrome-Konvention,
