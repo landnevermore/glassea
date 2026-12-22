@@ -2984,7 +2984,7 @@
     bodyWrap.append(content, viewPane);
     mainRow.append(rail, bodyWrap);
     card.append(bar, mainRow);
-    bgLayers.push(bar, content); // nur Content/Bar hinter einem View inert - die Rail bleibt erreichbar
+    bgLayers.push(content); // nur der Content hinter einem View inert – Header (Schließen) und Rail bleiben bedienbar
     back.append(card);
     document.body.append(back);
     uspaceEl = back;
