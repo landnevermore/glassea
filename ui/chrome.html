@@ -647,6 +647,58 @@
     barMenu(ev, ev.target.closest('.tab'), inInput);
   });
 
+  // Schnellzugriff: Rechtsklick auf die User-Space-Pill öffnet die wichtigsten Seiten direkt.
+  const quickMenu = (ev) => {
+    closeBarMenu(false);
+    ev.preventDefault();
+    document.documentElement.classList.add('uopen');
+    send('barmenu'); // Leiste expandieren, damit das Menü nicht abgeschnitten wird
+    const T = panelTheme();
+    const box = document.createElement('div');
+    Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', minWidth: '250px', padding: '8px',
+      borderRadius: '10px', background: T.bg, color: T.fg, border: '1px solid ' + T.stroke,
+      boxShadow: '0 12px 32px rgba(0,0,0,.45)', maxHeight: 'calc(100vh - 100px)', overflowY: 'auto',
+      font: '14px "Montserrat","Segoe UI",system-ui,sans-serif' });
+    const entries = [
+      ['Start', 'home', 'commandcenter'],
+      ['Lesezeichen', 'bookmark', 'uspaceview bookmarks'],
+      ['Downloads', 'download', 'uspaceview downloads'],
+      ['Verlauf', 'clock', 'uspaceview history'],
+      ['Passwörter', 'key', 'uspaceview credentials'],
+      ['Apps', 'grid', 'uspaceview apps'],
+      ['Extensions', 'puzzle', 'uspaceview extensions'],
+      ['Module', 'layout', 'uspaceview modules'],
+      ['Widgets', 'layout', 'uspaceview widgets'],
+      ['Profil', 'user', 'uspaceview profile'],
+      ['Einstellungen', 'gear', 'uspaceview settings'],
+    ];
+    for (const [label, icon, cmd] of entries) {
+      const el = document.createElement('button');
+      el.setAttribute('role', 'menuitem');
+      el.tabIndex = -1;
+      Object.assign(el.style, { display: 'flex', alignItems: 'center', gap: '12px', width: '100%',
+        textAlign: 'left', border: '0', background: 'none', color: 'inherit', padding: '10px 14px',
+        borderRadius: '8px', font: 'inherit', cursor: 'pointer' });
+      const ic = document.createElement('span');
+      ic.style.cssText = 'display:inline-flex;flex:none;color:var(--accent)';
+      ic.innerHTML = ICON(icon, 17);
+      const tx = document.createElement('span');
+      tx.textContent = label;
+      el.append(ic, tx);
+      el.onmouseenter = () => el.style.background = 'rgba(127,127,127,.18)';
+      el.onmouseleave = () => el.style.background = 'none';
+      // Erst navigieren, dann ohne Kollaps schließen: die geöffnete View übernimmt die Leiste.
+      el.onclick = () => { send(cmd); closeBarMenu(false); };
+      box.append(el);
+    }
+    const r = $('#ccwrap').getBoundingClientRect();
+    box.style.right = Math.max(8, innerWidth - r.right) + 'px';
+    box.style.top = (r.bottom + 8) + 'px';
+    document.body.append(box);
+    barMenuEl = box;
+  };
+  $('#ccwrap').addEventListener('contextmenu', (ev) => { ev.stopPropagation(); quickMenu(ev); });
+
   // Downloads in der Leiste: Pill im User-Space-Button + Quickview-Panel (Firefox-Stil).
   let dlActive = 0, dlList = [], dlPanelEl = null, dlExpanded = false;
   // Zuletzt abgeschlossener Download, bis die Quickview einmal geöffnet wurde.

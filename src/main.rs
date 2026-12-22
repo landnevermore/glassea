@@ -3830,6 +3830,14 @@ impl Browser {
                 self.uspace_view = Some("bookmarks".into());
                 self.show_user_space();
             }
+            // Schnellzugriff aus der Leiste: User Space direkt mit einer View öffnen.
+            "uspaceview" => {
+                let view = arg.trim();
+                if !view.is_empty() {
+                    self.uspace_view = Some(view.into());
+                    self.show_user_space();
+                }
+            }
             "downloadsview" => {
                 self.uspace_view = Some("downloads".into());
                 self.show_user_space();
