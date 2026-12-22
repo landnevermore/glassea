@@ -1283,10 +1283,13 @@
     const openExtensions = () => openView('Extensions', () => {
       const exts = data.extensions || [];
       if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen oder aus dem Store installieren und Glassea neu starten.');
-      exts.forEach((n) => vRow(n, 'Entpackte Extension', []));
+      exts.forEach((e) => vRow(e.name || e.folder,
+        'v' + (e.version || '?') + ' · Manifest V' + (e.mv || '?') +
+        (e.mv === 2 ? ' · V2 wird von Chromium nicht mehr geladen' : ''), []));
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
       vRow('Neu starten', 'Extensions werden erst nach einem Neustart aktiv', [vBtn('Glassea neu starten', () => post('cc:restart'))]);
+      vRow('Aktiv prüfen', 'Nach dem Neustart wirkt die Extension auf normalen Seiten – z. B. Werbeblocker an einer Werbeseite testen. WebView2 bietet keine API, um geladene Extensions abzufragen.', []);
       // Store-Installation: dieselbe View, keine zweite Extensions-Ansicht.
       const store = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
         borderRadius: U.R, background: C.btn });

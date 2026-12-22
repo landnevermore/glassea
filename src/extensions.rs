@@ -31,6 +31,71 @@ pub fn prepare(dir: &Path) {
             sanitize_firefox_manifest(&target);
         }
     }
+    // Alte Installationen lagen unter dem rohen Platzhalter (__MSG_name__):
+    // umbenennen, sobald der echte Name aus _locales aufgelöst werden kann.
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    for entry in rd.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if !path.is_dir() || !name.contains("__MSG_") {
+            continue;
+        }
+        let Some((real, _, _)) = describe(&path) else { continue };
+        let Some(folder) = folder_name(&real) else { continue };
+        let target = dir.join(folder);
+        if target != path && !target.exists() {
+            let _ = std::fs::rename(&path, &target);
+        }
+    }
+}
+
+/// Name, Version und Manifest-Version einer entpackten Extension.
+pub fn describe(dir: &Path) -> Option<(String, String, u64)> {
+    let raw = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
+    let locale = v["default_locale"].as_str().unwrap_or("en");
+    let name = msg_name(v["name"].as_str().unwrap_or(""), locale, |loc| {
+        std::fs::read_to_string(dir.join("_locales").join(loc).join("messages.json")).ok()
+    });
+    let version = v["version"].as_str().unwrap_or("?").to_string();
+    let mv = v["manifest_version"].as_u64().unwrap_or(0);
+    Some((name, version, mv))
+}
+
+/// Löst `__MSG_key__` über die messages.json einer Locale auf (Chrome-Konvention,
+/// Key case-insensitive, Fallback auf englische Locales). Ohne Platzhalter: unverändert.
+pub fn msg_name(raw: &str, locale: &str, mut load: impl FnMut(&str) -> Option<String>) -> String {
+    let Some(key) = raw.strip_prefix("__MSG_").and_then(|s| s.strip_suffix("__")) else {
+        return raw.to_string();
+    };
+    let mut tries = vec![locale.to_string()];
+    for fb in ["en", "en_US", "en_GB"] {
+        if !tries.iter().any(|t| t == fb) {
+            tries.push(fb.to_string());
+        }
+    }
+    for loc in tries {
+        let Some(json) = load(&loc) else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) else { continue };
+        let entry = v.get(key).or_else(|| {
+            v.as_object()
+                .and_then(|o| o.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, val)| val))
+        });
+        if let Some(m) = entry.and_then(|e| e["message"].as_str()) {
+            return m.to_string();
+        }
+    }
+    key.to_string()
+}
+
+/// Ordnername aus dem Manifest-Namen: nur dateisystem-taugliche Zeichen.
+pub fn folder_name(name: &str) -> Option<String> {
+    let s: String = name
+        .chars()
+        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '_' })
+        .collect();
+    let s = s.trim().trim_matches('.').to_string();
+    (!s.is_empty()).then_some(s)
 }
 
 fn payload_offset(ext: &str, b: &[u8]) -> Option<usize> {
@@ -68,4 +133,23 @@ fn sanitize_firefox_manifest(target: &Path) {
          Chromium-Engine (WebView2) laufen sie nur, wenn sie kompatibel sind\n\
          (MV3 + chrome.*-API). Nicht kompatible Extensions werden beim Start ignoriert.\n",
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolves_localized_name_case_insensitive() {
+        let name = msg_name("__MSG_name__", "en_US", |loc| {
+            (loc == "en_US").then(|| r#"{ "NAME": { "message": "AdBlock" } }"#.to_string())
+        });
+        assert_eq!(name, "AdBlock");
+    }
+
+    #[test]
+    fn keeps_plain_name_and_unresolved_key() {
+        assert_eq!(msg_name("AdBlock", "en", |_| None), "AdBlock");
+        assert_eq!(msg_name("__MSG_missing__", "en", |_| None), "missing");
+    }
 }

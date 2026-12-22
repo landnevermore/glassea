@@ -711,7 +711,7 @@ struct Browser {
     bm_undo: Option<Vec<bookmarks::Entry>>,
     history: Vec<(String, String)>, // eigener Verlauf + Firefox-Import, neueste zuerst
     history_path: PathBuf,
-    extensions: Vec<String>,     // einmal beim Start gelesen (Änderungen brauchen Neustart)
+    extensions: Vec<serde_json::Value>, // einmal beim Start gelesen (Änderungen brauchen Neustart)
     import_browsers: Vec<(&'static str, PathBuf)>, // chromium_roots() einmal gecacht
     pin_busy: bool,              // PIN-Prüfung läuft gerade im Thread
     accent: String,
@@ -941,16 +941,22 @@ fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("profox-data"))
 }
 
-/// Installierte Extensions (Unterordner von profox-data\extensions).
-fn extensions_list() -> Vec<String> {
-    std::fs::read_dir(data_dir().join("extensions"))
-        .map(|rd| {
-            rd.filter_map(|e| e.ok())
-                .filter(|e| e.path().is_dir())
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
+/// Installierte Extensions (Unterordner von profox-data\extensions) mit Manifest-Daten.
+fn extensions_list() -> Vec<serde_json::Value> {
+    let mut out: Vec<serde_json::Value> = std::fs::read_dir(data_dir().join("extensions"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| {
+            let folder = e.file_name().to_string_lossy().into_owned();
+            let (name, version, mv) = extensions::describe(&e.path())
+                .unwrap_or_else(|| (folder.clone(), "?".into(), 0));
+            serde_json::json!({ "name": name, "version": version, "mv": mv, "folder": folder })
         })
-        .unwrap_or_default()
+        .collect();
+    out.sort_by_key(|v| v["name"].as_str().unwrap_or("").to_lowercase());
+    out
 }
 
 /// Chrome-Web-Store-IDs: genau 32 Zeichen, nur a-p.
@@ -982,9 +988,18 @@ fn ext_install(id: &str) -> Result<String, String> {
         f.read_to_string(&mut raw).map_err(|e| format!("manifest.json: {e}"))?;
         serde_json::from_str(&raw).map_err(|e| format!("manifest.json: {e}"))?
     };
-    let name = manifest["name"].as_str().unwrap_or(id);
+    let name = extensions::msg_name(
+        manifest["name"].as_str().unwrap_or(id),
+        manifest["default_locale"].as_str().unwrap_or("en"),
+        |loc| {
+            let mut f = archive.by_name(&format!("_locales/{loc}/messages.json")).ok()?;
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut f, &mut s).ok()?;
+            Some(s)
+        },
+    );
     let version = manifest["version"].as_str().unwrap_or("?");
-    let folder = ext_folder_name(name).unwrap_or_else(|| id.to_string());
+    let folder = extensions::folder_name(&name).unwrap_or_else(|| id.to_string());
     let target = data_dir().join("extensions").join(&folder);
     if target.exists() {
         std::fs::remove_dir_all(&target).map_err(|e| format!("Ordner ersetzen: {e}"))?;
@@ -1006,16 +1021,6 @@ fn crx_payload_offset(b: &[u8]) -> Option<usize> {
         3 => Some(12 + u32_at(8)? as usize),
         _ => None,
     }
-}
-
-/// Ordnername aus dem Manifest-Namen: nur dateisystem-taugliche Zeichen.
-fn ext_folder_name(name: &str) -> Option<String> {
-    let s: String = name
-        .chars()
-        .map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '_' })
-        .collect();
-    let s = s.trim().trim_matches('.').to_string();
-    (!s.is_empty()).then_some(s)
 }
 
 fn js_str(s: &str) -> String {
@@ -4458,9 +4463,9 @@ mod tests {
         crx2.resize(46, 0);
         assert_eq!(super::crx_payload_offset(&crx2), Some(46));
         assert_eq!(super::crx_payload_offset(b"PK\x03\x04"), None);
-        assert_eq!(super::ext_folder_name("uBlock Origin").as_deref(), Some("uBlock Origin"));
-        assert_eq!(super::ext_folder_name("a/b:c").as_deref(), Some("a_b_c"));
-        assert_eq!(super::ext_folder_name("..."), None);
+        assert_eq!(super::extensions::folder_name("uBlock Origin").as_deref(), Some("uBlock Origin"));
+        assert_eq!(super::extensions::folder_name("a/b:c").as_deref(), Some("a_b_c"));
+        assert_eq!(super::extensions::folder_name("..."), None);
     }
 
     #[test]
