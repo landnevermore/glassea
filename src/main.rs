@@ -1881,6 +1881,25 @@ impl Browser {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = crate::hidden(std::process::Command::new("explorer")).arg(&dir).spawn();
             }
+            "cc:extremove" => {
+                // Nur direkte Unterordner des Extensions-Ordners, nie Pfade mit Trennern.
+                let folder = arg.trim();
+                let target = data_dir().join("extensions").join(folder);
+                if folder.is_empty() || folder.contains(['/', '\\']) || !target.is_dir() {
+                    self.toast("error", "Extensions", "Unbekannte Extension");
+                } else {
+                    match std::fs::remove_dir_all(&target) {
+                        Ok(()) => {
+                            self.extensions = extensions_list();
+                            self.toast("success", "Extensions", &format!("{folder} entfernt – Neustart beendet sie."));
+                            if self.uspace {
+                                self.show_user_space();
+                            }
+                        }
+                        Err(e) => self.toast("error", "Extensions", &format!("Entfernen: {e}")),
+                    }
+                }
+            }
             "cc:restart" => {
                 restart_app();
                 *cf = ControlFlow::Exit;

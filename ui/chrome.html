@@ -1283,13 +1283,28 @@
     const openExtensions = () => openView('Extensions', () => {
       const exts = data.extensions || [];
       if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen oder aus dem Store installieren und Glassea neu starten.');
-      exts.forEach((e) => vRow(e.name || e.folder,
-        'v' + (e.version || '?') + ' · Manifest V' + (e.mv || '?') +
-        (e.mv === 2 ? ' · V2 wird von Chromium nicht mehr geladen' : ''), []));
+      exts.forEach((e) => {
+        let armed = false, timer = 0;
+        const b = vBtn('Entfernen', () => {
+          if (!armed) {
+            armed = true;
+            b.textContent = 'Wirklich entfernen?';
+            timer = setTimeout(() => { armed = false; b.textContent = 'Entfernen'; }, 4000);
+            return;
+          }
+          clearTimeout(timer);
+          b.disabled = true;
+          post('cc:extremove ' + (e.folder || e.name));
+        });
+        vRow(e.name || e.folder,
+          'v' + (e.version || '?') + ' · Manifest V' + (e.mv || '?') +
+          (e.mv === 2 ? ' · V2 wird von Chromium nicht mehr geladen' : ''), [b]);
+      });
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
       vRow('Neu starten', 'Extensions werden erst nach einem Neustart aktiv', [vBtn('Glassea neu starten', () => post('cc:restart'))]);
       vRow('Aktiv prüfen', 'Nach dem Neustart wirkt die Extension auf normalen Seiten – z. B. Werbeblocker an einer Werbeseite testen. WebView2 bietet keine API, um geladene Extensions abzufragen.', []);
+      vRow('Einstellungen', 'Options-Seiten von Extensions kann WebView2 nicht anzeigen – ändern nur über Neuinstallation oder die Dateien im Extensions-Ordner.', []);
       // Store-Installation: dieselbe View, keine zweite Extensions-Ansicht.
       const store = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
         borderRadius: U.R, background: C.btn });
