@@ -2279,67 +2279,147 @@
     });
 
     const openDownloads = () => openView('Downloads', () => {
-      const group = (t) => viewPane.append(mk('div', { margin: '20px 0 10px', fontSize: U.FS_META, fontWeight: '600', color: C.sub,
-        textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       if (!downloads.length && !torrents.length) {
         vEmpty('download', 'Keine Downloads', 'Dateien, die Glassea herunterlädt, erscheinen hier.');
         return;
       }
-      // Eine Liste für alle Downloads: Dateiname, Fortschrittsbalken, Speed/Status.
-      const rank = (d) => d.state === 'progress' ? (d.paused ? 1 : 0) : d.state === 'failed' ? 2 : 3;
-      const list = [...downloads].sort((a, b) => rank(a) - rank(b));
-      const box = mk('div', { border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, overflow: 'hidden' });
-      list.forEach((d, i) => {
-        const live = d.state === 'progress';
-        const pct = d.total ? Math.round(d.received / d.total * 100) : d.state === 'done' ? 100 : 0;
-        const row = mk('div', { display: 'flex', alignItems: 'center', gap: '14px', padding: '12px 16px',
-          borderBottom: i < list.length - 1 ? '1px solid ' + C.stroke : 'none', minWidth: '0' });
-        const ic = mk('div', { color: d.state === 'failed' ? C.danger : ACCENT, display: 'grid', flex: 'none' });
-        ic.innerHTML = ICON('download', 20);
-        const mid = mk('div', { flex: '1', minWidth: '0', display: 'flex', flexDirection: 'column', gap: '8px' });
-        mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
-          fontWeight: '600' }, d.name || d.url));
-        const track = mk('div', { height: '6px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
-        track.append(mk('div', { height: '100%', borderRadius: '999px', width: Math.max(pct, live ? 4 : 0) + '%',
-          background: d.state === 'failed' ? C.danger : 'linear-gradient(90deg, ' + ACCENT + ', color-mix(in srgb, ' + ACCENT + ' 55%, white))',
-          transition: REDUCE ? 'none' : 'width .4s ' + EASE }));
-        mid.append(track);
-        const meta = mk('div', { textAlign: 'right', color: C.sub, fontSize: U.FS_META, whiteSpace: 'nowrap',
-          flex: 'none', lineHeight: '1.6' });
-        meta.append(mk('div', {}, live ? (d.paused ? 'Pausiert' : fmt(d.speed) + '/s')
-          : d.state === 'done' ? 'Fertig' : 'Fehlgeschlagen'));
-        meta.append(mk('div', {}, pct + '%' + (d.received ? ' · ' + fmt(d.received) + (d.total ? ' / ' + fmt(d.total) : '') : '')));
-        row.append(ic, mid, meta);
-        if (live) {
-          row.append(vBtn(d.paused ? 'Fortsetzen' : 'Pause', () => post('cc:dl' + (d.paused ? 'resume' : 'pause') + ' ' + d.id)),
-            vBtn('Abbrechen', () => post('cc:dlcancel ' + d.id)));
-        } else if (d.state === 'done') {
-          row.append(vBtn('Öffnen', () => post('cc:dlopen ' + d.id)), vBtn('Ordner', () => post('cc:dlshow ' + d.id)));
-        } else {
-          row.append(vBtn('Ordner', () => post('cc:dlshow ' + d.id)));
-        }
-        box.append(row);
-      });
-      viewPane.append(box);
-      if (torrents.length) {
-        group('Torrents (' + torrents.length + ')');
-        if (!torrentProxy) {
-          vRow('Kein SOCKS5-Proxy', 'Deine IP ist im Torrent-Swarm sichtbar. Proxy unter Einstellungen setzen oder ein VPN nutzen.', []);
-        }
-        for (const t of torrents) {
-          const pct = t.total ? Math.round(t.received / t.total * 100) : 0;
-          const live = t.state === 'progress';
-          const acts = (t.state === 'done' || t.state === 'failed')
-            ? [vBtn('Ordner', () => post('cc:torshow ' + t.id))]
-            : [vBtn(live ? 'Pause' : 'Fortsetzen', () => post((live ? 'cc:torpause ' : 'cc:torresume ') + t.id)),
-               vBtn('Abbrechen', () => post('cc:torcancel ' + t.id))];
-          const status = t.state === 'done' ? 'Fertig · ' + fmt(t.received)
-            : t.state === 'failed' ? 'Fehlgeschlagen' + (t.error ? ': ' + t.error : '')
-            : t.state === 'paused' ? 'Pausiert · ' + (t.total ? pct + '% · ' : '') + fmt(t.received)
-            : (t.total ? pct + '% · ' : '') + fmt(t.received) + (t.total ? ' / ' + fmt(t.total) : '') + ' · ' + fmt(t.speed) + '/s';
-          vRow(t.name || t.url, status, acts);
-        }
+      const filter = vInput(viewPane, 'Downloads durchsuchen…');
+      filter.setAttribute('aria-label', 'Downloads durchsuchen');
+      filter.style.margin = '10px 0 0';
+      // Zeitfilter: dieselben Bereiche wie die Datumsgruppen.
+      const timeSel = mk('select', { width: '100%', boxSizing: 'border-box', padding: '12px 16px', margin: '10px 0',
+        minHeight: U.ROW, border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, color: C.fg,
+        font: 'inherit', fontSize: U.FS, outline: 'none' });
+      for (const [val, label] of [['all', 'Alle Zeiten'], ['today', 'Heute'], ['yesterday', 'Gestern'],
+        ['7', 'Letzte 7 Tage'], ['30', 'Letzte 30 Tage']]) {
+        const o = document.createElement('option');
+        o.value = val;
+        o.textContent = label;
+        timeSel.append(o);
       }
+      timeSel.setAttribute('aria-label', 'Zeitraum');
+      viewPane.append(timeSel);
+      viewFocus.push(timeSel);
+      const listBox = mk('div');
+      viewPane.append(listBox);
+      const base = viewFocus.length;
+      // Icon-Buttons statt Text: feste Breite in jeder Zeile, damit die Fortschrittsbalken gleich lang bleiben.
+      const iconBtn = (icon, label, fn) => {
+        const b = mk('button', { width: '36px', height: '36px', display: 'grid', placeItems: 'center',
+          border: '1px solid ' + C.stroke, background: C.btn, color: C.fg, borderRadius: '9px',
+          cursor: 'pointer', flex: 'none' });
+        b.innerHTML = ICON(icon, 16);
+        b.title = label;
+        b.setAttribute('aria-label', label);
+        b.onclick = fn;
+        b.onmouseenter = () => b.style.background = C.hover;
+        b.onmouseleave = () => b.style.background = C.btn;
+        viewFocus.push(b);
+        return b;
+      };
+      const dayLabel = (d) => {
+        if (!d.started) return 'Unbekannt';
+        const t = new Date(d.started * 1000), now = new Date();
+        const same = (a, b) => a.toDateString() === b.toDateString();
+        if (same(t, now)) return 'Heute';
+        const y = new Date(now); y.setDate(now.getDate() - 1);
+        if (same(t, y)) return 'Gestern';
+        return t.toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' });
+      };
+      const rank = (d) => d.state === 'progress' ? (d.paused ? 1 : 0) : d.state === 'failed' ? 2 : 3;
+      const draw = () => {
+        viewFocus.length = base;
+        listBox.textContent = '';
+        const q = filter.value.trim().toLowerCase();
+        const match = (s) => !q || String(s || '').toLowerCase().includes(q);
+        const dayStart = (offset) => { const t = new Date(); t.setHours(0, 0, 0, 0); t.setDate(t.getDate() - offset); return t.getTime() / 1000; };
+        const timeOk = (d) => {
+          const s = d.started || 0;
+          if (timeSel.value === 'today') return s >= dayStart(0);
+          if (timeSel.value === 'yesterday') return s >= dayStart(1) && s < dayStart(0);
+          if (timeSel.value === '7') return s >= dayStart(6);
+          if (timeSel.value === '30') return s >= dayStart(29);
+          return true;
+        };
+        const list = downloads.filter((d) => (match(d.name) || match(d.url)) && timeOk(d))
+          .sort((a, b) => rank(a) - rank(b) || (b.started || 0) - (a.started || 0));
+        const tors = torrents.filter((t) => match(t.name) || match(t.url));
+        if (!list.length && !tors.length) {
+          listBox.append(mk('div', { padding: '24px 12px', color: C.sub, fontSize: U.FS_META }, 'Keine Treffer.'));
+          return;
+        }
+        const section = (t) => listBox.append(mk('div', { margin: '18px 0 10px', fontSize: U.FS_META, fontWeight: '600',
+          color: C.sub, textTransform: 'uppercase', letterSpacing: '.6px' }, t));
+        const boxes = [];
+        let curDay = null, box = null;
+        for (const d of list) {
+          const live = d.state === 'progress';
+          const day = live ? 'Laufend' : dayLabel(d);
+          if (day !== curDay) {
+            curDay = day;
+            section(day);
+            box = mk('div', { border: '1px solid ' + C.stroke, borderRadius: U.R, background: C.btn, overflow: 'hidden' });
+            listBox.append(box);
+            boxes.push(box);
+          }
+          const pct = d.total ? Math.round(d.received / d.total * 100) : d.state === 'done' ? 100 : 0;
+          const row = mk('div', { display: 'flex', alignItems: 'center', gap: '16px', padding: '12px 16px',
+            borderBottom: '1px solid ' + C.stroke, minWidth: '0' });
+          const ic = mk('div', { color: d.state === 'failed' ? C.danger : ACCENT, display: 'grid', flex: 'none' });
+          ic.innerHTML = ICON('download', 20);
+          const mid = mk('div', { flex: '1', minWidth: '0', display: 'flex', flexDirection: 'column', gap: '6px' });
+          mid.append(mk('div', { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap',
+            fontWeight: '600' }, d.name || d.url));
+          // Infos unter dem Namen statt am Rand – der Balken bekommt dadurch überall dieselbe Länge.
+          mid.append(mk('div', { color: C.sub, fontSize: U.FS_META, whiteSpace: 'nowrap', overflow: 'hidden',
+            textOverflow: 'ellipsis' },
+            live ? ((d.paused ? 'Pausiert' : fmt(d.speed) + '/s') + ' · ' + pct + '%' +
+              (d.total ? ' · ' + fmt(d.received) + ' / ' + fmt(d.total) : ''))
+              : (d.state === 'done' ? 'Fertig' : 'Fehlgeschlagen') + ' · ' + pct + '%' +
+              (d.received ? ' · ' + fmt(d.received) : '')));
+          const track = mk('div', { height: '6px', borderRadius: '999px', background: C.stroke, overflow: 'hidden' });
+          track.append(mk('div', { height: '100%', borderRadius: '999px', width: Math.max(pct, live ? 4 : 0) + '%',
+            background: d.state === 'failed' ? C.danger : 'linear-gradient(90deg, ' + ACCENT + ', color-mix(in srgb, ' + ACCENT + ' 55%, white))',
+            transition: REDUCE ? 'none' : 'width .4s ' + EASE }));
+          mid.append(track);
+          const acts = mk('div', { display: 'flex', gap: '8px', flex: 'none', justifyContent: 'flex-end', width: '80px' });
+          if (live) {
+            acts.append(iconBtn(d.paused ? 'play' : 'pause', d.paused ? 'Fortsetzen' : 'Pause',
+              () => post('cc:dl' + (d.paused ? 'resume' : 'pause') + ' ' + d.id)),
+              iconBtn('x', 'Abbrechen', () => post('cc:dlcancel ' + d.id)));
+          } else if (d.state === 'done') {
+            acts.append(iconBtn('external', 'Öffnen', () => post('cc:dlopen ' + d.id)),
+              iconBtn('folder', 'Ordner', () => post('cc:dlshow ' + d.id)));
+          } else {
+            acts.append(iconBtn('folder', 'Ordner', () => post('cc:dlshow ' + d.id)));
+          }
+          row.append(ic, mid, acts);
+          box.append(row);
+        }
+        for (const b of boxes) if (b.lastChild) b.lastChild.style.borderBottom = 'none';
+        if (tors.length) {
+          section('Torrents (' + tors.length + ')');
+          if (!torrentProxy) {
+            rowShell(listBox, 'Kein SOCKS5-Proxy', 'Deine IP ist im Torrent-Swarm sichtbar. Proxy unter Einstellungen setzen oder ein VPN nutzen.', [], { compact: true, focusList: viewFocus });
+          }
+          for (const t of tors) {
+            const pct = t.total ? Math.round(t.received / t.total * 100) : 0;
+            const live = t.state === 'progress';
+            const acts = (t.state === 'done' || t.state === 'failed')
+              ? [iconBtn('folder', 'Ordner', () => post('cc:torshow ' + t.id))]
+              : [iconBtn(live ? 'pause' : 'play', live ? 'Pause' : 'Fortsetzen', () => post((live ? 'cc:torpause ' : 'cc:torresume ') + t.id)),
+                 iconBtn('x', 'Abbrechen', () => post('cc:torcancel ' + t.id))];
+            const status = t.state === 'done' ? 'Fertig · ' + fmt(t.received)
+              : t.state === 'failed' ? 'Fehlgeschlagen' + (t.error ? ': ' + t.error : '')
+              : t.state === 'paused' ? 'Pausiert · ' + (t.total ? pct + '% · ' : '') + fmt(t.received)
+              : (t.total ? pct + '% · ' : '') + fmt(t.received) + (t.total ? ' / ' + fmt(t.total) : '') + ' · ' + fmt(t.speed) + '/s';
+            rowShell(listBox, t.name || t.url, status, acts, { compact: true, focusList: viewFocus });
+          }
+        }
+      };
+      filter.oninput = draw;
+      timeSel.onchange = draw;
+      draw();
     });
     const openHistory = () => openView('Verlauf', () => {
       if (!history.length) {
@@ -3132,6 +3212,7 @@
       bookmark: '<path d="M19 21l-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
       clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
       pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+      play: '<path d="M7 4.5v15l12-7.5z"/>',
       x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
       folder: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
       external: '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',

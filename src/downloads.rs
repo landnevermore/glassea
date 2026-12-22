@@ -30,6 +30,7 @@ pub struct Download {
     pub paused: bool,
     pub can_resume: bool,
     pub speed: f64, // Bytes/s
+    pub started: u64, // Unix-Zeit in Sekunden (Download-Beginn, für die Datumsgruppen)
     op: Option<ICoreWebView2DownloadOperation>,
     last_bytes: u64,
     last_time: Instant,
@@ -44,6 +45,8 @@ struct Saved {
     total: u64,
     received: u64,
     state: String,
+    #[serde(default)]
+    started: u64,
 }
 
 #[derive(Default)]
@@ -124,6 +127,7 @@ impl Downloads {
                     paused: false,
                     can_resume: false,
                     speed: 0.0,
+                    started: s.started,
                     op: None,
                     last_bytes: 0,
                     last_time: Instant::now(),
@@ -146,6 +150,7 @@ impl Downloads {
                 path: d.path.clone(),
                 total: d.total,
                 received: d.received,
+                started: d.started,
                 state: d.state.to_string(),
             })
             .collect();
@@ -176,7 +181,7 @@ impl Downloads {
                     "id": d.id, "url": d.url, "path": d.path,
                     "name": std::path::Path::new(&d.path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(),
                     "total": d.total, "received": d.received, "state": d.state,
-                    "paused": d.paused, "canResume": d.can_resume, "speed": d.speed.round(),
+                    "paused": d.paused, "canResume": d.can_resume, "speed": d.speed.round(), "started": d.started,
                 })
             })
             .collect();
@@ -255,6 +260,10 @@ fn attach_inner(
                 paused: false,
                 can_resume: can_resume(&op),
                 speed: 0.0,
+                started: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|x| x.as_secs())
+                    .unwrap_or(0),
                 op: Some(op.clone()),
                 last_bytes: 0,
                 last_time: Instant::now(),
@@ -361,6 +370,7 @@ mod tests {
             paused: false,
             can_resume: false,
             speed: 0.0,
+            started: 0,
             op: None,
             last_bytes: 0,
             last_time: Instant::now(),
