@@ -229,7 +229,6 @@
   <button id="newtab" title="Neuer Tab (Ctrl+T)" aria-label="Neuer Tab"><svg class="icon"><use href="#i-plus"/></svg></button>
   <div id="actions">
     <div id="ccwrap">
-      <button id="ccbtn" title="User Space (Ctrl+K)" aria-label="User Space"><svg class="icon"><use href="#i-command"/></svg></button>
       <button id="dlq" title="Downloads" aria-label="Downloads" hidden>
         <svg id="dlring" width="22" height="22" viewBox="0 0 22 22" aria-hidden="true">
           <circle cx="11" cy="11" r="9" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2"/>
@@ -238,6 +237,7 @@
         </svg>
         <svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>
       </button>
+      <button id="ccbtn" title="User Space (Ctrl+K)" aria-label="User Space"><svg class="icon"><use href="#i-command"/></svg></button>
     </div>
     <div id="winbtns" class="island">
       <button class="wbtn" id="min" title="Minimieren" aria-label="Minimieren">&#xE921;</button>
@@ -704,10 +704,14 @@
           (d.total ? ' · ' + fmt(d.received) + ' / ' + fmt(d.total) : '')));
       dlPanelEl.append(card);
     }
-    const foot = mk('div', { display: 'flex', gap: '8px', paddingTop: '8px' });
-    foot.append(smallBtn('Alle Downloads', () => { closeDlPanel(); send('downloadsview'); }),
-      smallBtn('User Space', () => { closeDlPanel(); send('commandcenter'); }));
-    dlPanelEl.append(foot);
+    // Ein füllender Knopf statt mehrerer kleiner: führt zu allen Downloads im User Space.
+    const all = mk('button', { width: '100%', height: '36px', marginTop: '8px', border: '1px solid ' + T.stroke,
+      background: T.btn, color: T.fg, borderRadius: '9px', font: 'inherit', fontSize: '13px', cursor: 'pointer' },
+      'Alle Downloads');
+    all.onclick = () => { closeDlPanel(); send('downloadsview'); };
+    all.onmouseenter = () => all.style.background = T.hover;
+    all.onmouseleave = () => all.style.background = T.btn;
+    dlPanelEl.append(all);
   };
   const toggleDlPanel = () => {
     if (dlPanelEl) { closeDlPanel(); return; }
