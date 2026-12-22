@@ -1246,8 +1246,8 @@
       if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen oder aus dem Store installieren und Glassea neu starten.');
       exts.forEach((n) => vRow(n, 'Entpackte Extension', []));
       vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
-      vRow('Neu starten', 'Extensions werden erst nach einem Neustart aktiv', [vBtn('Glassea neu starten', () => post('cc:restart'))]);
         [vBtn('Öffnen', () => post('cc:openfolder'))]);
+      vRow('Neu starten', 'Extensions werden erst nach einem Neustart aktiv', [vBtn('Glassea neu starten', () => post('cc:restart'))]);
       // Store-Installation: dieselbe View, keine zweite Extensions-Ansicht.
       const store = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
         borderRadius: U.R, background: C.btn });
