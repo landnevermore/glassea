@@ -647,11 +647,14 @@
 
   // Downloads in der Leiste: Pill im User-Space-Button + Quickview-Panel (Firefox-Stil).
   let dlActive = 0, dlList = [], dlPanelEl = null, dlExpanded = false;
+  // Zuletzt abgeschlossener Download, bis die Quickview einmal geöffnet wurde.
+  let dlDone = '', dlDoneShown = '';
   const DL_RING = 2 * Math.PI * 9;
   const closeDlPanel = () => {
     if (!dlPanelEl) return;
     dlPanelEl.remove();
     dlPanelEl = null;
+    dlDoneShown = '';
     document.removeEventListener('mousedown', dlOutside, true);
     document.removeEventListener('keydown', dlKeys, true);
     // Leiste wieder zurückfalten – aber nur, wenn das Popout sie selbst ausgebreitet hat.
@@ -679,7 +682,18 @@
       b.onclick = fn;
       return b;
     };
-    if (!dlList.length) {
+    if (dlDoneShown) {
+      const card = mk('div', { padding: '10px 12px', margin: '6px 0', borderRadius: '10px',
+        border: '1px solid ' + T.stroke, display: 'flex', alignItems: 'center', gap: '10px', minWidth: '0' });
+      const ic = mk('div', { flex: 'none', display: 'grid', color: 'var(--accent)' });
+      ic.innerHTML = '<svg class="icon"><use href="#i-download"/></svg>';
+      card.append(ic,
+        mk('div', { flex: '1', minWidth: '0', overflow: 'hidden', textOverflow: 'ellipsis',
+          whiteSpace: 'nowrap', fontSize: '13px', fontWeight: '500' }, dlDoneShown),
+        mk('div', { color: T.sub, fontSize: '11px', flex: 'none' }, 'Fertig'));
+      dlPanelEl.append(card);
+    }
+    if (!dlList.length && !dlDoneShown) {
       dlPanelEl.append(mk('div', { padding: '4px 4px 14px', color: T.sub, fontSize: '13px' },
         dlActive ? 'Läuft im Hintergrund – Details im User Space.' : 'Keine laufenden Downloads.'));
     }
@@ -715,6 +729,10 @@
   };
   const toggleDlPanel = () => {
     if (dlPanelEl) { closeDlPanel(); return; }
+    // Ansehen zählt als gesehen: der fertige Download bleibt nur bis zum Öffnen als Icon.
+    dlDoneShown = dlDone;
+    dlDone = '';
+    renderDlPill();
     const T = panelTheme();
     const box = document.createElement('div');
     box.id = '__profox_dlq';
@@ -738,19 +756,19 @@
   let dlLastPct = -1;
   const renderDlPill = () => {
     const q = $('#dlq');
-    q.hidden = dlActive <= 0;
-    if (dlActive <= 0) {
+    q.hidden = dlActive <= 0 && !dlDone;
+    if (dlActive <= 0 && !dlDone) {
       dlLastPct = -1;
       return;
     }
     const d = dlList.find((x) => x.state === 'progress') || dlList[0];
-    const pct = d && d.total ? Math.min(1, d.received / d.total) : 0;
+    const pct = d && d.total ? Math.min(1, d.received / d.total) : (dlDone ? 1 : 0);
     const step = Math.round(pct * 100);
     if (step !== dlLastPct) {
       dlLastPct = step;
       $('#dlringbar').style.strokeDashoffset = String(DL_RING * (1 - pct));
     }
-    q.title = 'Downloads' + (d ? ': ' + (d.name || d.url) : '');
+    q.title = dlDone && dlActive <= 0 ? 'Download fertig: ' + dlDone : 'Downloads' + (d ? ': ' + (d.name || d.url) : '');
   };
 
   window.profox = {
@@ -809,6 +827,10 @@
       dlList = Array.isArray(list) ? list : [];
       renderDlPill();
       if (dlPanelEl) fillDlPanel();
+    },
+    setDownloadDone(name) {
+      dlDone = name || '';
+      renderDlPill();
     },
     setStar(on) {
       const s = $('#star');

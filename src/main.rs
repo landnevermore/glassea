@@ -4353,6 +4353,11 @@ fn main() -> wry::Result<()> {
                 UserEvent::DownloadDone(name, state) => {
                     if state == "done" {
                         browser.toast("download", "Download fertig", &name);
+                        // Icon bleibt sichtbar, bis die Quickview einmal geöffnet wurde.
+                        let _ = browser
+                            .chrome
+                            .evaluate_script(&format!("profox.setDownloadDone({});", js_str(&name)));
+                        browser.push_downloads();
                     } else {
                         browser.toast("error", "Download fehlgeschlagen", &name);
                     }
