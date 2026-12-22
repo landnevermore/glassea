@@ -26,8 +26,23 @@ und `tabs`. Für mehrere Fenster muss das aufgeteilt werden.
 4. **Politur:** Tab-Leisten-Reihenfolge pro Fenster, Fokus, Positionsübergabe an das neue Fenster.
 
 ## Randbedingungen
-
 - Eine Webview lässt sich nicht zwischen Fenstern umhängen → Inhalt wird neu geladen (Cookies/Session
   bleiben über das gemeinsame Profil erhalten).
 - Multi-Instance über mehrere Prozesse ist wegen des WebView2-Profil-Locks keine Option.
 - Tear-off braucht die CLI-Argument-Unterstützung nicht zwingend, teilt sich aber den Fenster-Aufbau.
+
+## Split-View (Multiview)
+
+Zwei Tabs gleichzeitig im selben Fenster: der aktive Tab plus ein zweiter, angehefteter Tab.
+
+- **State:** `Browser.split: Option<(TabId, Seite)>` mit Seite `left | right | top | bottom`.
+  Die Seite bestimmt, wo der zweite Tab liegt; der aktive Tab nimmt die andere Hälfte.
+- **Layout:** `Browser::layout()` berechnet zwei Rects (halbe Fläche minus 2px Trennlinie) und setzt
+  Bounds/Sichtbarkeit beider Webviews. Andere Tabs bleiben versteckt.
+- **Bedienung:** Rechtsklick auf einen Tab → Split links/rechts/oben/unten, bzw. Split beenden.
+  Der Tab-Strip markiert beide Tabs mit Akzent-Rahmen und Split-Icon (`tab.split`).
+- **Rollen:** Beim Aktivieren des zweiten Tabs tauschen die Rollen (Seite spiegelt sich), statt den
+  Split zu schließen. Tab schließen/neu → Split endet.
+- **Grenze:** v1 nur im Hauptfenster; der angeheftete Tab ist klickbar, die Adressleiste zeigt den
+  aktiven Tab.
+

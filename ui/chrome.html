@@ -73,6 +73,10 @@
     transition: background .1s, transform .15s ease; }
   .tab .x svg.icon { width: 11px; height: 11px; }
   .tab .x:hover { background: var(--layer); color: var(--text); }
+  /* Split-View: beide Tabs einer Fläche markiert, kleines Layout-Icon am Tab. */
+  .tab .sp { display: none; color: var(--accent); flex: none; }
+  .tab.split .sp { display: grid; }
+  .tab.split { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
   /* Gemeinsame DnD-Engine (ui/dnd.js) */
   .dropline { position: absolute; top: 10px; bottom: 10px; width: 2px; border-radius: 2px;
     background: var(--accent); display: none; z-index: 6; pointer-events: none; }
@@ -220,6 +224,7 @@
   <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
   <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14"/><path d="M16 5v14"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/></symbol>
 </svg>
 <div id="tabrow">
   <div id="appident">
@@ -450,13 +455,15 @@
           send('activate ' + t.id);
         };
         const fav = document.createElement('div'); fav.className = 'fav';
+        const sp = document.createElement('span'); sp.className = 'sp';
+        sp.innerHTML = '<svg class="icon"><use href="#i-split"/></svg>';
         const tt = document.createElement('div'); tt.className = 't';
         const x = document.createElement('button'); x.className = 'x';
         x.innerHTML = '<svg class="icon"><use href="#i-x"/></svg>';
         x.setAttribute('aria-label', 'Tab schließen');
         magnetize(x);
         x.onclick = (e) => { e.stopPropagation(); send('close ' + t.id); };
-        el.append(fav, tt, x);
+        el.append(fav, sp, tt, x);
         el.onclick = () => send('activate ' + t.id);
         // Mittelklick schließt den Tab (und unterdrückt das Autoscroll-Cursor).
         el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
@@ -474,6 +481,8 @@
       }
       // Nur die veränderlichen Teile aktualisieren, Element bleibt stehen.
       el.classList.toggle('active', t.id === active);
+      el.classList.toggle('split', !!t.split);
+      el.dataset.split = t.split || '';
       el.setAttribute('aria-selected', t.id === active ? 'true' : 'false');
       const title = t.title || 'Neuer Tab';
       const tt = el.querySelector('.t');
@@ -562,6 +571,11 @@
       'Neuer Ordner': ['folder', MARK],
       'Rückgängig (Ctrl+Z)': ['arrowleft', EDIT],
       'Lesezeichen-Zentrum': ['bookmark', MARK],
+      'Split links': ['layout', CMD],
+      'Split rechts': ['layout', CMD],
+      'Split oben': ['layout', CMD],
+      'Split unten': ['layout', CMD],
+      'Split beenden': ['x', DANGER],
     };
     const item = (label, fn) => {
       const meta = META[label] || ['globe', NAV];
@@ -587,6 +601,15 @@
     if (tabEl) {
       item('Tab aktivieren', () => { send('activate ' + tabEl.dataset.tabid); closeBarMenu(); });
       item('Tab schließen', () => { send('close ' + tabEl.dataset.tabid); closeBarMenu(); });
+      // Split-View: anderen Tab andocken oder bestehenden Split lösen.
+      if (tabEl.dataset.split) {
+        item('Split beenden', () => { send('cc:splitclose'); closeBarMenu(); });
+      } else if (tabEl.dataset.tabid !== String(active)) {
+        for (const [label, side] of [['Split links', 'left'], ['Split rechts', 'right'],
+          ['Split oben', 'top'], ['Split unten', 'bottom']]) {
+          item(label, () => { send('cc:splitset ' + tabEl.dataset.tabid + ' ' + side); closeBarMenu(); });
+        }
+      }
       sep();
     } else if (inInput) {
       item('Ausschneiden', () => { document.execCommand('cut'); closeBarMenu(); });

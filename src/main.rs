@@ -595,7 +595,7 @@ impl SubWindow {
             return;
         }
         self.tabs_dirty = false;
-        let list = self.tabs.iter().map(tab_json).collect::<Vec<_>>().join(",");
+        let list = self.tabs.iter().map(|t| tab_json(t, "")).collect::<Vec<_>>().join(",");
         let _ = self.chrome.evaluate_script(&format!(
             "window.profox && profox.setTabs([{list}], {}, {}, [{groups}]);",
             self.active, CHROME_H
@@ -604,16 +604,17 @@ impl SubWindow {
 }
 
 /// Tab als JSON für die Tab-Leiste (chrome.html: setTabs).
-fn tab_json(t: &Tab) -> String {
+fn tab_json(t: &Tab, split: &str) -> String {
     format!(
-        "{{\"id\":{},\"title\":{},\"url\":{},\"icon\":{},\"light\":{},\"bg\":{},\"gid\":{}}}",
+        "{{\"id\":{},\"title\":{},\"url\":{},\"icon\":{},\"light\":{},\"bg\":{},\"gid\":{},\"split\":{}}}",
         t.id,
         js_str(&t.title),
         js_str(&t.url),
         js_str(&t.favicon),
         t.light,
         js_str(&t.bg),
-        t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into())
+        t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into()),
+        js_str(split)
     )
 }
 
@@ -716,6 +717,8 @@ struct Browser {
     pin_busy: bool,              // PIN-Prüfung läuft gerade im Thread
     accent: String,
     peek: bool,
+    /// Splitscreen im Hauptfenster: (zweiter Tab, Seite: left|right|top|bottom).
+    split: Option<(u64, String)>,
     chrome_shown: bool,
     uspace: bool,            // User-Space-Panel offen -> Chrome-Webview deckt das ganze Fenster
     bar_menu: bool,          // Kontextmenü der Lesezeichenleiste offen -> Leiste expandiert
@@ -1277,15 +1280,55 @@ impl Browser {
             bar
         };
         let content_h = h.saturating_sub(top);
+        // Splitscreen: aktiver Tab plus ein zweiter Tab, nebeneinander oder übereinander.
+        // Ungültige Paare (Tab geschlossen/aktiv) werden hier nur ignoriert.
+        let split = self
+            .split
+            .clone()
+            .filter(|(sec, _)| *sec != self.active && self.tabs.iter().any(|t| t.id == *sec));
+        let pane = |x: u32, y: u32, pw: u32, ph: u32| Rect {
+            position: Position::Physical(PhysicalPosition::new(x as i32, y as i32)),
+            size: Size::Physical(PhysicalSize::new(pw, ph)),
+        };
+        let gap = 2u32; // sichtbare Trennlinie zwischen den beiden Flächen
+        let half_w = w / 2;
+        let half_h = content_h / 2;
+        let (primary, secondary) = match split.as_ref().map(|(_, s)| s.as_str()) {
+            Some("left") => (
+                pane(half_w + gap, top, w - half_w - gap, content_h),
+                pane(0, top, half_w.saturating_sub(gap), content_h),
+            ),
+            Some("top") => (
+                pane(0, top + half_h + gap, w, content_h - half_h - gap),
+                pane(0, top, w, half_h.saturating_sub(gap)),
+            ),
+            Some("bottom") => (
+                pane(0, top, w, half_h.saturating_sub(gap)),
+                pane(0, top + half_h + gap, w, content_h - half_h - gap),
+            ),
+            // "right" ist der Standard, wenn keine gültige Seite gesetzt ist.
+            _ => (
+                pane(0, top, half_w.saturating_sub(gap), content_h),
+                pane(half_w + gap, top, w - half_w - gap, content_h),
+            ),
+        };
         for t in &self.tabs {
-            // Versteckte Tabs brauchen keine Bounds: beim Aktivieren layoutet activate() neu.
-            if t.id == self.active {
-                let _ = t.webview.set_bounds(Rect {
-                    position: Position::Physical(PhysicalPosition::new(0, top as i32)),
-                    size: Size::Physical(PhysicalSize::new(w, content_h)),
-                });
+            let bounds = if t.id == self.active {
+                Some(primary.clone())
+            } else if split.as_ref().map(|(sec, _)| *sec == t.id).unwrap_or(false) {
+                Some(secondary.clone())
+            } else {
+                None
+            };
+            match bounds {
+                Some(r) => {
+                    let _ = t.webview.set_bounds(r);
+                    let _ = t.webview.set_visible(true);
+                }
+                None => {
+                    let _ = t.webview.set_visible(false);
+                }
             }
-            let _ = t.webview.set_visible(t.id == self.active);
         }
         // Content-Webviews werden nach der Chrome-Webview erzeugt und liegen im
         // Z-Order darüber -> Chrome-Leiste nach jedem Layout wieder nach oben.
@@ -1363,7 +1406,19 @@ impl Browser {
             return;
         }
         self.tabs_dirty = false;
-        let list = self.tabs.iter().map(tab_json).collect::<Vec<_>>().join(",");
+        let list = self
+            .tabs
+            .iter()
+            .map(|t| {
+                let side = match &self.split {
+                    Some((sec, side)) if *sec == t.id => side.as_str(),
+                    Some(_) if t.id == self.active => "primary",
+                    _ => "",
+                };
+                tab_json(t, side)
+            })
+            .collect::<Vec<_>>()
+            .join(",");
         let groups = self.groups_json();
         let _ = self.chrome.evaluate_script(&format!(
             "window.profox && profox.setTabs([{list}], {}, {}, [{groups}]);",
@@ -1425,6 +1480,7 @@ impl Browser {
             }
             self.tabs.push(tab);
             self.active = id;
+            self.split = None;
         }
         self.layout();
         self.raise_chrome();
@@ -1883,6 +1939,31 @@ impl Browser {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = crate::hidden(std::process::Command::new("explorer")).arg(&dir).spawn();
             }
+            // Splitscreen: zweiten Tab neben den aktiven legen (left/right/top/bottom).
+            "cc:splitset" => {
+                let mut it = arg.split_whitespace();
+                let id = it.next().and_then(|v| v.parse::<u64>().ok());
+                let side = it.next().unwrap_or("right");
+                let valid = matches!(side, "left" | "right" | "top" | "bottom");
+                match id {
+                    Some(id) if valid && id != self.active && self.tabs.iter().any(|t| t.id == id) => {
+                        self.split = Some((id, side.to_string()));
+                        if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
+                            let _ = t.webview.set_memory_usage_level(wry::MemoryUsageLevel::Normal);
+                        }
+                        self.layout();
+                        self.push_tabs();
+                    }
+                    _ => self.toast("error", "Split", "Nur ein anderer Tab kann angeheftet werden"),
+                }
+            }
+            "cc:splitclose" => {
+                if self.split.take().is_some() {
+                    self.layout();
+                    self.push_tabs();
+                    self.focus_active();
+                }
+            }
             "cc:extremove" => {
                 // Nur direkte Unterordner des Extensions-Ordners, nie Pfade mit Trennern.
                 let folder = arg.trim();
@@ -2034,7 +2115,12 @@ impl Browser {
         match self.tab_owner(id) {
             Some(0) => {
                 let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
+                let was_active = self.active == id;
+                let was_split = self.split.as_ref().map(|(sec, _)| *sec == id).unwrap_or(false);
                 self.tabs.remove(idx);
+                if was_active || was_split {
+                    self.split = None;
+                }
                 if self.tabs.is_empty() {
                     // Mit offenen Nebenfenstern bleibt die App am Leben -> Hauptfenster neu starten.
                     if self.windows.is_empty() {
@@ -2715,10 +2801,23 @@ impl Browser {
 
     fn activate(&mut self, id: u64) {
         if self.tabs.iter().any(|t| t.id == id) {
+            // Split offen: den anderen Tab aktivieren tauscht die Rollen statt den Split zu schließen.
+            if let Some((sec, side)) = self.split.take() {
+                if id == sec {
+                    let other = match side.as_str() {
+                        "left" => "right",
+                        "right" => "left",
+                        "top" => "bottom",
+                        _ => "top",
+                    };
+                    self.split = Some((self.active, other.to_string()));
+                }
+            }
             self.active = id;
-            // Speicher: nur der aktive Tab läuft auf Normal, alle anderen auf Low.
+            // Speicher: sichtbare Tabs (aktiv + Split) laufen auf Normal, alle anderen auf Low.
             for t in &self.tabs {
-                let _ = t.webview.set_memory_usage_level(if t.id == id {
+                let visible = t.id == id || self.split.as_ref().map(|(s, _)| *s == t.id).unwrap_or(false);
+                let _ = t.webview.set_memory_usage_level(if visible {
                     wry::MemoryUsageLevel::Normal
                 } else {
                     wry::MemoryUsageLevel::Low
@@ -4186,6 +4285,7 @@ fn main() -> wry::Result<()> {
         pin_busy: false,
         accent,
         peek: false,
+        split: None,
         chrome_shown: true,
         uspace: false,
         bar_menu: false,
