@@ -353,11 +353,15 @@
     return img;
   };
 
+  // Keyed Reconcile statt Neuaufbau: vorhandene Tab-Elemente werden wiederverwendet,
+  // damit beim neuen Tab nichts flackert (kein Favicon-Reload, kein DOM-Abriss).
+  const tabEls = new Map();
+  const grpEls = new Map();
   function renderTabs() {
-    document.querySelectorAll('.tab, .tgroup').forEach((e) => e.remove());
     const strip = $('#tabs');
     const gmap = {};
     for (const g of groups) gmap[g.id] = g;
+    for (const id of [...grpEls.keys()]) if (!gmap[id]) grpEls.delete(id);
     const hexA = (hex, a) => {
       const m = /^#([0-9a-f]{6})$/i.exec(hex || '');
       if (!m) return 'rgba(96,205,255,' + a + ')';
@@ -365,6 +369,7 @@
       return 'rgba(' + (n >> 16) + ',' + ((n >> 8) & 255) + ',' + (n & 255) + ',' + a + ')';
     };
     const nodes = [];
+    const shown = new Set();
     let cur = null, holder = null;
     for (const t of tabs) {
       const g = t.gid ? gmap[t.gid] : null;
@@ -373,13 +378,21 @@
         cur = gid;
         holder = null;
         if (g) {
-          holder = document.createElement('div');
-          holder.className = 'tgroup';
+          holder = grpEls.get(g.id);
+          if (!holder) {
+            holder = document.createElement('div');
+            holder.className = 'tgroup';
+            grpEls.set(g.id, holder);
+          }
           holder.style.cssText = 'display:flex;align-items:center;gap:4px;padding:3px;border-radius:10px;' +
             'border:1px solid ' + hexA(g.color, .35) + ';background:' + hexA(g.color, .12) +
             ';transition:background .15s ease';
-          const gc = document.createElement('button');
-          gc.className = 'gchip';
+          let gc = holder.querySelector('.gchip');
+          if (!gc) {
+            gc = document.createElement('button');
+            gc.className = 'gchip';
+            holder.append(gc);
+          }
           gc.title = g.collapsed ? 'Gruppe ausklappen' : 'Gruppe einklappen';
           gc.style.cssText = 'display:flex;align-items:center;gap:6px;border:0;background:none;' +
             'color:var(--text);padding:4px 8px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer;flex:none';
@@ -390,73 +403,99 @@
           gc.onmouseenter = () => gc.style.background = hexA(g.color, .2);
           gc.onmouseleave = () => gc.style.background = 'none';
           const first = tabs.find((t) => t.gid === g.id);
-          if (first) {
-            gc.ondragover = (e) => { e.preventDefault(); gc.style.background = hexA(g.color, .3); };
-            gc.ondragleave = () => gc.style.background = 'none';
-            gc.ondrop = (e) => {
-              e.preventDefault(); e.stopPropagation();
-              gc.style.background = 'none';
-              const src = e.dataTransfer.getData('text/plain');
-              if (src) send('tabgroup ' + src + ' ' + first.id);
-            };
-          }
-          holder.append(gc);
+          gc.ondragover = first ? (e) => { e.preventDefault(); gc.style.background = hexA(g.color, .3); } : null;
+          gc.ondragleave = first ? () => gc.style.background = 'none' : null;
+          gc.ondrop = first ? (e) => {
+            e.preventDefault(); e.stopPropagation();
+            gc.style.background = 'none';
+            const src = e.dataTransfer.getData('text/plain');
+            if (src) send('tabgroup ' + src + ' ' + first.id);
+          } : null;
           nodes.push(holder);
         }
       }
       if (g && g.collapsed) continue;
-      const el = document.createElement('div');
-      el.className = 'tab' + (t.id === active ? ' active' : '');
-      el.tabIndex = 0;
-      el.setAttribute('role', 'tab');
+      let el = tabEls.get(t.id);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'tab';
+        el.tabIndex = 0;
+        el.setAttribute('role', 'tab');
+        el.dataset.tabid = t.id;
+        el.onkeydown = (e) => {
+          if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
+          e.preventDefault();
+          send('activate ' + t.id);
+        };
+        const fav = document.createElement('div'); fav.className = 'fav';
+        const tt = document.createElement('div'); tt.className = 't';
+        const x = document.createElement('button'); x.className = 'x';
+        x.innerHTML = '<svg class="icon"><use href="#i-x"/></svg>';
+        x.setAttribute('aria-label', 'Tab schließen');
+        magnetize(x);
+        x.onclick = (e) => { e.stopPropagation(); send('close ' + t.id); };
+        el.append(fav, tt, x);
+        el.onclick = () => send('activate ' + t.id);
+        // Mittelklick schließt den Tab (und unterdrückt das Autoscroll-Cursor).
+        el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+        el.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); send('close ' + t.id); } });
+        // Drag & Drop über die gemeinsame Engine: sortieren (Linie) oder Tab gruppieren (Mitte).
+        stdDnd(el, {
+          type: 'tab', id: () => String(t.id),
+          get: () => tabs.map((x) => String(x.id)),
+          set: () => {},
+          apply: (o, moved) => { const idx = o.indexOf(moved); if (idx >= 0) send('tabmove ' + moved + ' ' + idx); },
+          onSwap: (src, target) => send('tabgroup ' + src + ' ' + target),
+          axis: 'x',
+        });
+        tabEls.set(t.id, el);
+      }
+      // Nur die veränderlichen Teile aktualisieren, Element bleibt stehen.
+      el.classList.toggle('active', t.id === active);
       el.setAttribute('aria-selected', t.id === active ? 'true' : 'false');
-      el.onkeydown = (e) => {
-        if (e.target !== el || (e.key !== 'Enter' && e.key !== ' ')) return;
-        e.preventDefault();
-        send('activate ' + t.id);
-      };
-      const fav = document.createElement('div'); fav.className = 'fav';
       const title = t.title || 'Neuer Tab';
+      const tt = el.querySelector('.t');
+      if (tt.textContent !== title) tt.textContent = title;
+      const fav = el.querySelector('.fav');
       let host = '';
       try { host = new URL(t.url).hostname; } catch (e) {}
       // Echtes Icon von WebView2 zuerst, sonst klassisch /favicon.ico raten.
       const iconSrc = t.icon || (host ? 'https://' + host + '/favicon.ico' : '');
-      if (iconSrc) {
-        const img = document.createElement('img');
-        img.src = iconSrc;
-        img.onerror = () => {
-          img.remove();
+      if (fav.dataset.src !== iconSrc) {
+        fav.dataset.src = iconSrc;
+        fav.textContent = '';
+        fav.style.background = '';
+        if (iconSrc) {
+          const img = document.createElement('img');
+          img.src = iconSrc;
+          img.onerror = () => {
+            img.remove();
+            fav.style.background = `hsl(${hue(title)} 80% 68%)`;
+          };
+          fav.append(img);
+        } else {
           fav.style.background = `hsl(${hue(title)} 80% 68%)`;
-        };
-        fav.append(img);
-      } else {
-        fav.style.background = `hsl(${hue(title)} 80% 68%)`;
+        }
+        fav.dataset.title = title;
+      } else if (fav.dataset.title !== title) {
+        fav.dataset.title = title;
+        if (!fav.querySelector('img')) fav.style.background = `hsl(${hue(title)} 80% 68%)`;
       }
-      const tt = document.createElement('div'); tt.className = 't';
-      tt.textContent = title;
-      const x = document.createElement('button'); x.className = 'x';
-      x.innerHTML = '<svg class="icon"><use href="#i-x"/></svg>';
-      x.setAttribute('aria-label', 'Tab schließen');
-      magnetize(x);
-      x.onclick = (e) => { e.stopPropagation(); send('close ' + t.id); };
-      el.append(fav, tt, x);
-      el.dataset.tabid = t.id;
-      el.onclick = () => send('activate ' + t.id);
-      // Mittelklick schließt den Tab (und unterdrückt das Autoscroll-Cursor).
-      el.addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
-      el.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); send('close ' + t.id); } });
-      // Drag & Drop über die gemeinsame Engine: sortieren (Linie) oder Tab gruppieren (Mitte).
-      stdDnd(el, {
-        type: 'tab', id: () => String(t.id),
-        get: () => tabs.map((x) => String(x.id)),
-        set: () => {},
-        apply: (o, moved) => { const idx = o.indexOf(moved); if (idx >= 0) send('tabmove ' + moved + ' ' + idx); },
-        onSwap: (src, target) => send('tabgroup ' + src + ' ' + target),
-        axis: 'x',
-      });
       if (holder) holder.append(el); else nodes.push(el);
+      shown.add(el);
     }
-    for (const n of nodes) strip.append(n);
+    // Geschlossene Tabs und Tabs eingeklappter Gruppen aus dem DOM nehmen.
+    const live = new Set(tabs.map((t) => t.id));
+    for (const [id, el] of [...tabEls]) if (!live.has(id)) { el.remove(); tabEls.delete(id); }
+    for (const el of tabEls.values()) if (!shown.has(el)) el.remove();
+    // Reihenfolge angleichen: nur Elemente bewegen, die wirklich falsch stehen.
+    let prev = null;
+    for (const n of nodes) {
+      const ref = prev ? prev.nextSibling : strip.firstChild;
+      if (ref !== n) strip.insertBefore(n, ref);
+      prev = n;
+    }
+    for (const ch of [...strip.children]) if (!nodes.includes(ch)) ch.remove();
   }
 
   function setUrl(u) {
