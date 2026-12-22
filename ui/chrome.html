@@ -254,6 +254,11 @@
       ? 'linear-gradient(' + bg + ' 0 ' + barH + 'px, transparent ' + barH + 'px)'
       : 'transparent';
   };
+  // Leistenfarbe + Hell/Dunkel-Kontrast immer gemeinsam setzen (nie eins hängen lassen).
+  const syncBar = (t) => {
+    applyBarBg(t && t.bg ? t.bg : null);
+    document.documentElement.classList.toggle('light', !!(t && t.light));
+  };
   let bmPath = []; // Ordner-Pfad der Lesezeichen-View, überlebt Panel-Rebuilds
   let bmFlash = 0; // nach Move/Umbenennen kurz hervorheben
   let credPasses = {}, credNodes = {}, credBreach = {}; // nur in der Leiste
@@ -466,7 +471,7 @@
     barMenuEl.remove(); barMenuEl = null;
     document.documentElement.classList.remove('uopen');
     const t = tabs.find((t) => t.id === active);
-    if (t && t.bg) applyBarBg(t.bg);
+    syncBar(t);
     if (notify !== false) send('uspaceclose');
   };
   const barMenu = (ev, tabEl, inInput) => {
@@ -591,10 +596,7 @@
       if (t) setUrl(t.url);
       // Leiste setzt die oberste Seitenfarbe fort; bei hellen Seiten dunkle Schrift.
       // Im App-Modus gehört die Farbe der App-Titelleiste, nicht der Seite.
-      if (t && t.bg && !document.documentElement.classList.contains('appmode')) {
-        applyBarBg(t.bg);
-        document.documentElement.classList.toggle('light', !!t.light);
-      }
+      if (!document.documentElement.classList.contains('appmode')) syncBar(t);
     },
     setAppMode(app) {
       const root = document.documentElement;
@@ -604,9 +606,7 @@
         root.classList.remove('overlay');
         row.style.height = '';
         root.style.removeProperty('--app-fg');
-        const t = tabs.find((t) => t.id === active);
-        if (t && t.bg) { applyBarBg(t.bg); root.classList.toggle('light', !!t.light); }
-        else applyBarBg(null);
+        syncBar(tabs.find((t) => t.id === active));
         return;
       }
       root.classList.add('appmode');
@@ -657,7 +657,7 @@
     credPasses = {}; credNodes = {}; credBreach = {}; // nie über das Schließen hinaus halten
     document.documentElement.classList.remove('uopen');
     const t = tabs.find((t) => t.id === active);
-    if (t && t.bg) applyBarBg(t.bg);
+    syncBar(t);
     if (uspaceKeys) { document.removeEventListener('keydown', uspaceKeys, true); uspaceKeys = null; }
   };
   const closeUspace = () => { const open = !!uspaceEl; removeUspace(); if (open) send('uspaceclose'); };
@@ -2983,7 +2983,7 @@
     document.removeEventListener('mousemove', shelfMove);
     document.documentElement.classList.remove('uopen');
     const t = tabs.find((t) => t.id === active);
-    if (t && t.bg) applyBarBg(t.bg);
+    syncBar(t);
   };
   window.profox.showShelf = (list, startId) => {
     window.profox.hideShelf();
