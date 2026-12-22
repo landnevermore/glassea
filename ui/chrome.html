@@ -1281,32 +1281,39 @@
       }
     });
     const openExtensions = () => openView('Extensions', () => {
+      // Gleiche Bausteine wie Downloads/Settings: Gruppen-Header, Stats-Karten, vRow-Einträge.
+      const group = (t) => viewPane.append(mk('div', { margin: '20px 0 10px', fontSize: U.FS_META, fontWeight: '600', color: C.sub,
+        textTransform: 'uppercase', letterSpacing: '.6px' }, t));
       const exts = data.extensions || [];
-      if (!exts.length) vEmpty('puzzle', 'Keine Extensions installiert', 'Chrome-/Edge-Extension als Ordner ablegen oder aus dem Store installieren und Glassea neu starten.');
+      const mv2 = exts.filter((e) => e.mv === 2).length;
+      const strip = mk('div', { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))',
+        gap: U.GAP, margin: '8px 0 16px' });
+      const stat = (label, value) => {
+        const c = mk('div', { padding: '16px 18px', borderRadius: U.R,
+          border: '1px solid ' + C.stroke, background: C.btn });
+        c.append(mk('div', { fontSize: '26px', fontWeight: '700' }, value),
+          mk('div', { fontSize: U.FS_META, color: C.sub, marginTop: '4px' }, label));
+        strip.append(c);
+      };
+      stat('Installiert', String(exts.length));
+      stat('Manifest V3', String(exts.length - mv2));
+      if (mv2) stat('Nicht ladbar (V2)', String(mv2));
+      viewPane.append(strip);
+
+      group('Installiert' + (exts.length ? ' (' + exts.length + ')' : ''));
+      if (!exts.length) {
+        vEmpty('puzzle', 'Keine Extensions installiert',
+          'Chrome-/Edge-Extension als Ordner ablegen oder unten aus dem Store installieren – danach Glassea neu starten.');
+      }
       exts.forEach((e) => {
-        let armed = false, timer = 0;
-        const b = vBtn('Entfernen', () => {
-          if (!armed) {
-            armed = true;
-            b.textContent = 'Wirklich entfernen?';
-            timer = setTimeout(() => { armed = false; b.textContent = 'Entfernen'; }, 4000);
-            return;
-          }
-          clearTimeout(timer);
-          b.disabled = true;
-          post('cc:extremove ' + (e.folder || e.name));
-        });
+        const del = vBtn('Entfernen', () => confirmBtn(del, 'Wirklich entfernen?', () => post('cc:extremove ' + (e.folder || e.name))));
         vRow(e.name || e.folder,
           'v' + (e.version || '?') + ' · Manifest V' + (e.mv || '?') +
-          (e.mv === 2 ? ' · V2 wird von Chromium nicht mehr geladen' : ''), [b]);
+          (e.mv === 2 ? ' · wird von Chromium nicht mehr geladen' : ''), [del]);
       });
-      vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
-        [vBtn('Öffnen', () => post('cc:openfolder'))]);
-      vRow('Neu starten', 'Extensions werden erst nach einem Neustart aktiv', [vBtn('Glassea neu starten', () => post('cc:restart'))]);
-      vRow('Aktiv prüfen', 'Nach dem Neustart wirkt die Extension auf normalen Seiten – z. B. Werbeblocker an einer Werbeseite testen. WebView2 bietet keine API, um geladene Extensions abzufragen.', []);
-      vRow('Einstellungen', 'Options-Seiten von Extensions kann WebView2 nicht anzeigen – ändern nur über Neuinstallation oder die Dateien im Extensions-Ordner.', []);
-      // Store-Installation: dieselbe View, keine zweite Extensions-Ansicht.
-      const store = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
+
+      group('Installieren');
+      const store = mk('div', { padding: '18px 20px', margin: '4px 0 12px', border: '1px solid ' + C.stroke,
         borderRadius: U.R, background: C.btn });
       store.append(mk('div', { fontWeight: '600', fontSize: '17px' }, 'Chrome Web Store'));
       store.append(mk('div', { color: C.sub, fontSize: U.FS_META, margin: '6px 0 12px', lineHeight: '1.5' },
@@ -1328,7 +1335,16 @@
       storeRow.append(vBtn('Chrome Web Store öffnen', () => post('cc:extstore')), install);
       store.append(storeRow);
       viewPane.append(store);
-      vRow('Verwalten', 'Entfernen oder Aktualisieren: Dateien im Ordner ändern und Glassea neu starten.', []);
+
+      group('Verwaltung');
+      vRow('Extensions-Ordner', 'Öffnet profox-data\\extensions im Explorer',
+        [vBtn('Öffnen', () => post('cc:openfolder'))]);
+      vRow('Neu starten', 'Extensions werden erst nach einem Neustart aktiv',
+        [vBtn('Glassea neu starten', () => post('cc:restart'))]);
+
+      group('Hinweise');
+      vRow('Aktiv prüfen', 'Nach dem Neustart wirkt die Extension auf normalen Seiten – z. B. Werbeblocker an einer Werbeseite testen. WebView2 bietet keine API, um geladene Extensions abzufragen.', []);
+      vRow('Einstellungen', 'Options-Seiten von Extensions kann WebView2 nicht anzeigen – ändern nur über Neuinstallation oder die Dateien im Extensions-Ordner.', []);
     });
     const openApps = () => openView('Apps', () => {
       const cur = tabs.find((t) => t.active) || {};
