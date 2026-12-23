@@ -693,6 +693,21 @@ fn cursor_pos() -> Option<(i32, i32)> {
     None
 }
 
+/// Eigene Taskbar-Identität für gestartete Web-Apps (sonst gruppiert Windows sie mit dem Browser).
+#[cfg(windows)]
+fn set_app_user_model_id(id: &str) {
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn SetCurrentProcessExplicitAppUserModelID(appid: *const u16) -> i32;
+    }
+    let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        SetCurrentProcessExplicitAppUserModelID(wide.as_ptr());
+    }
+}
+#[cfg(not(windows))]
+fn set_app_user_model_id(_id: &str) {}
+
 /// Top-Level-HWND unter einem Bildschirmpunkt: Webview-Kinder bis zum Wurzelfenster hochlaufen.
 #[cfg(windows)]
 fn root_window_at(x: i32, y: i32) -> Option<isize> {
@@ -4392,6 +4407,11 @@ fn main() -> wry::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let app_id = args.iter().position(|a| a == "--app").and_then(|i| args.get(i + 1)).cloned();
     if let Some(id) = app_id {
+        // Eigene Taskbar-Gruppe pro Web-App - sonst hängt sie am Glassea-Browser-Icon.
+        set_app_user_model_id(&format!(
+            "Glassea.App.{}",
+            extensions::folder_name(&id).unwrap_or_else(|| "app".into())
+        ));
         browser.open_app(&event_loop, &id);
         // Standalone: nur das App-Fenster zeigen - es fühlt sich wie eine eigene App an.
         browser.standalone = true;

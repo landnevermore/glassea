@@ -11,7 +11,11 @@ Ziel: PWAs getrennt behandeln, an die Taskleiste heften, Favicon zuverlässig sp
 - **Desktop-/Startmenü-Verknüpfungen:** In der Apps-View pro App „Desktop“ oder „Startmenü“ – die
   `.lnk` startet `glassea.exe --app <id>` mit gespeichertem Icon (`profox-data/apps/<id>/icon.ico`,
   aus Data-URL oder HTTP-Icon als PNG→ICO). Entfernen löscht Verknüpfungen und App-Daten mit.
-- Noch offen: AppUserModelID in der Verknüpfung, Icon-Aktualisierung, Devkit.
+- **Eigene Taskbar-Identität:** Beim `--app`-Start setzt der Prozess eine eigene
+  AppUserModelID (`Glassea.App.<id>`), damit Windows die Web-App nicht mit dem Browser-Fenster
+  in einer Taskbar-Gruppe zusammenfasst.
+- Noch offen: AppUserModelID auch in der Verknüpfung selbst (für die perfekte Icon-/Namenszuordnung),
+  Icon-Aktualisierung, Devkit.
 
 ## Getrennte Behandlung
 
