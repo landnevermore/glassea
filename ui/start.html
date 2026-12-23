@@ -485,21 +485,32 @@
   (() => {
   const $ = (id) => document.getElementById(id);
   const q = $('q'), sugg = $('sugg');
-  /* Favicon: Glas-Wellen-Logo in Akzentfarbe (wie das Fenster-Icon eingefärbt). */
+  /* Favicon: Glas-Wellen-Logo in Akzentfarbe (wie das Fenster-Icon eingefärbt) – jetzt als Globus. */
   (() => {
     const a = (getComputedStyle(document.documentElement).getPropertyValue('--accent') || '').trim() || '#60cdff';
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">' +
-      '<defs><linearGradient id="w" x1="0" y1="0" x2="1" y2="0">' +
+      '<defs>' +
+      '<linearGradient id="w" x1="0" y1="0" x2="1" y2="0">' +
       '<stop offset="0" stop-color="#fff" stop-opacity=".95"/><stop offset=".55" stop-color="' + a + '"/>' +
       '<stop offset="1" stop-color="' + a + '" stop-opacity=".5"/></linearGradient>' +
       '<linearGradient id="g" x1="0" y1="0" x2="1" y2="0">' +
       '<stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/>' +
-      '</linearGradient></defs>' +
-      '<path d="M0 24 C 9 16, 19 32, 31 24 S 53 16, 64 22 L 64 64 L 0 64 Z" fill="url(#g)" opacity=".5"/>' +
-      '<path d="M0 32 C 10 24, 21 40, 33 32 S 54 24, 64 30 L 64 64 L 0 64 Z" fill="url(#w)" opacity=".7"/>' +
-      '<path d="M0 42 C 11 34, 22 50, 34 42 S 55 34, 64 40 L 64 64 L 0 64 Z" fill="url(#g)" opacity=".55"/>' +
-      '<path d="M0 52 C 12 44, 24 60, 36 52 S 56 44, 64 50 L 64 64 L 0 64 Z" fill="url(#w)" opacity=".85"/>' +
-      '<path d="M0 32 C 10 24, 21 40, 33 32 S 54 24, 64 30" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.2"/>' +
+      '</linearGradient>' +
+      '<clipPath id="c"><circle cx="32" cy="32" r="26"/></clipPath>' +
+      '</defs>' +
+      // Globus-Körper aus Glas, Wellen darin eingeschlossen.
+      '<circle cx="32" cy="32" r="26" fill="url(#g)" opacity=".25"/>' +
+      '<g clip-path="url(#c)">' +
+      '<path d="M0 26 C 9 18, 19 34, 31 26 S 53 18, 64 24 L 64 64 L 0 64 Z" fill="url(#g)" opacity=".5"/>' +
+      '<path d="M0 34 C 10 26, 21 42, 33 34 S 54 26, 64 32 L 64 64 L 0 64 Z" fill="url(#w)" opacity=".7"/>' +
+      '<path d="M0 44 C 11 36, 22 52, 34 44 S 55 36, 64 42 L 64 64 L 0 64 Z" fill="url(#g)" opacity=".55"/>' +
+      '<path d="M0 54 C 12 46, 24 62, 36 54 S 56 46, 64 52 L 64 64 L 0 64 Z" fill="url(#w)" opacity=".85"/>' +
+      '</g>' +
+      // Längen- und Breitenkreise: der Globus.
+      '<ellipse cx="32" cy="32" rx="13" ry="26" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.2"/>' +
+      '<ellipse cx="32" cy="32" rx="26" ry="10" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1"/>' +
+      '<path d="M6 32 H58" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.2"/>' +
+      '<circle cx="32" cy="32" r="26" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="2"/>' +
       '</svg>';
     const link = document.createElement('link');
     link.rel = 'icon'; link.type = 'image/svg+xml';
