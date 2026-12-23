@@ -653,6 +653,15 @@ fn cursor_pos() -> Option<(i32, i32)> {
     None
 }
 
+/// Split-Verhältnis aus dem Profil (Zahl oder String, 15–85 %).
+fn split_pos_from(profile: &serde_json::Value) -> f64 {
+    let v = profile.get("settings").and_then(|s| s.get("splitpos"));
+    let n = v
+        .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())))
+        .unwrap_or(0.5);
+    n.clamp(0.15, 0.85)
+}
+
 /// Split-Seite aus der Cursorposition im Fenster (fensterlokal, physische Pixel):
 /// nur innerhalb einer 20%-Zone am Rand, sonst None. Oben zählt erst unter der Leiste.
 fn snap_side_at(lx: i32, ly: i32, w: i32, h: i32, bar: i32) -> Option<&'static str> {
@@ -2797,6 +2806,14 @@ impl Browser {
         if self.split_drag {
             self.split_drag = false;
             mouse_capture(&self.window, false);
+            // Verhältnis merken: beim nächsten Start steht die Trennlinie wieder dort.
+            if let Some(o) = self.profile.as_object_mut() {
+                let s = o.entry("settings").or_insert_with(|| serde_json::json!({}));
+                if let Some(so) = s.as_object_mut() {
+                    so.insert("splitpos".into(), serde_json::json!(format!("{:.4}", self.split_pos)));
+                }
+            }
+            self.save_profile();
         }
     }
 
@@ -4425,6 +4442,8 @@ fn main() -> wry::Result<()> {
         last_layout: (init_size.width, init_size.height, init_scale),
         last_maximized: init_maximized,
     };
+    // Gemerktes Split-Verhältnis aus dem Profil übernehmen.
+    browser.split_pos = split_pos_from(&browser.profile);
     browser.layout();
     browser.push_tabs();
     browser.flush_tabs();
@@ -4766,6 +4785,15 @@ mod tests {
         assert_eq!(super::snap_side_at(600, 100, 1200, 800, 76), Some("top"));
         assert_eq!(super::snap_side_at(600, 400, 1200, 800, 76), None);
         assert_eq!(super::snap_side_at(60, 30, 1200, 800, 76), None); // in der Leiste
+    }
+
+    #[test]
+    fn split_pos_reads_profile_and_clamps() {
+        let p = |v: serde_json::Value| serde_json::json!({ "settings": { "splitpos": v } });
+        assert_eq!(super::split_pos_from(&p(serde_json::json!("0.3"))), 0.3);
+        assert_eq!(super::split_pos_from(&p(serde_json::json!(0.7))), 0.7);
+        assert_eq!(super::split_pos_from(&p(serde_json::json!("0.01"))), 0.15);
+        assert_eq!(super::split_pos_from(&serde_json::json!({})), 0.5);
     }
 
     #[test]
