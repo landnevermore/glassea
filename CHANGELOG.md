@@ -5,6 +5,30 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
+### Added
+- Download quickview in the toolbar: while a download runs the User Space pill grows a download icon with a progress ring; the popout lists the downloads with icon actions (pause, cancel), a per-entry "open when done" toggle (click the entry) and a full-width "Alle Downloads" button.
+- The download icon stays after a finished download until the popout was opened once.
+- Downloads in the User Space as one list with filename, progress bar and speed, grouped by date, with a search field and a time filter.
+- Extensions: Chrome Web Store integration (the store's install button is taken over, or paste an ID/link), localized extension names from `_locales`, and cards with the extension's own icon, description, version and manifest version.
+- Extensions can be removed from the User Space, and a restart button activates newly installed ones.
+- Quick access menu on the User Space pill (right click) opening every main view directly.
+- Draggable tab strip: tabs keep their fixed width, so neighbours no longer jump when a title arrives.
+
+### Changed
+- The bookmark shelf hot zone now comes from the real bottom edge of the page.
+- The Extensions view was reworked in the standard User Space design (grouped sections, full-width actions).
+
+### Fixed
+- The CRX download endpoint returned no content; it now uses `acceptformat=crx3`.
+- Extensions are registered once per profile instead of on every tab webview, which made AdBlock reopen its promo tabs in a loop.
+- Extensions are only re-registered when a new one appears; incomplete extraction is discarded instead of leaving a broken folder.
+- The first tab rendered an empty bookmark list.
+- The bar background and light/dark state are applied together, so light-to-dark switches no longer stick.
+- The tab shadow is no longer clipped by the toolbar.
+- The window/taskbar icon and the start-page logo use the new globe mark (archived old logo under `assets/brand/`).
+
 ## [0.4.1] - 2026-12-20
 
 ### Fixed
