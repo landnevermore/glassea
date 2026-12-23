@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tao::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
-use tao::event::{Event, WindowEvent};
+use tao::event::{ElementState, Event, MouseButton, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Window, WindowBuilder};
 use wry::{
@@ -739,6 +739,9 @@ struct Browser {
     peek: bool,
     /// Splitscreen im Hauptfenster: (zweiter Tab, Seite: left|right|top|bottom).
     split: Option<(u64, String)>,
+    split_pos: f64,      // Trennlinie 0..1 (von links/oben)
+    split_drag: bool,    // Trennlinie wird gerade gezogen
+    split_cursor: (f64, f64), // letzte Cursorposition (Physisch, Fenster-lokal)
     chrome_shown: bool,
     uspace: bool,            // User-Space-Panel offen -> Chrome-Webview deckt das ganze Fenster
     bar_menu: bool,          // Kontextmenü der Lesezeichenleiste offen -> Leiste expandiert
@@ -799,6 +802,27 @@ fn accent_color() -> Option<String> {
     Some(format!("#{:02x}{:02x}{:02x}", (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff))
 }
 
+
+/// Maus-Capture für das Ziehen der Split-Trennlinie (hält Events beim Hauptfenster).
+#[cfg(windows)]
+fn mouse_capture(window: &Window, on: bool) {
+    use tao::platform::windows::WindowExtWindows;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn SetCapture(hwnd: isize) -> isize;
+        fn ReleaseCapture() -> i32;
+    }
+    let hwnd = window.hwnd();
+    unsafe {
+        if on {
+            SetCapture(hwnd);
+        } else {
+            ReleaseCapture();
+        }
+    }
+}
+#[cfg(not(windows))]
+fn mouse_capture(_window: &Window, _on: bool) {}
 
 /// Setzt ein DWM-Window-Attribut (u32-Wert) über dwmapi.
 #[cfg(windows)]
@@ -1310,30 +1334,31 @@ impl Browser {
             position: Position::Physical(PhysicalPosition::new(x as i32, y as i32)),
             size: Size::Physical(PhysicalSize::new(pw, ph)),
         };
-        let gap = 2u32; // sichtbare Trennlinie zwischen den beiden Flächen
-        let half_w = w / 2;
-        let half_h = content_h / 2;
+        let gap = (10.0 * scale) as u32; // sichtbare Trennlinie zwischen den beiden Flächen (auch Greifzone)
+        let pos = self.split_pos.clamp(0.15, 0.85);
+        let mid_w = (w as f64 * pos) as u32;
+        let mid_h = (content_h as f64 * pos) as u32;
         let (primary, secondary) = match split.as_ref().map(|(_, s)| s.as_str()) {
             None => (
                 pane(0, top, w, content_h),
                 pane(0, top, 0, 0),
             ),
             Some("left") => (
-                pane(half_w + gap, top, w - half_w - gap, content_h),
-                pane(0, top, half_w.saturating_sub(gap), content_h),
+                pane(mid_w + gap, top, w - mid_w - gap, content_h),
+                pane(0, top, mid_w.saturating_sub(gap), content_h),
             ),
             Some("top") => (
-                pane(0, top + half_h + gap, w, content_h - half_h - gap),
-                pane(0, top, w, half_h.saturating_sub(gap)),
+                pane(0, top + mid_h + gap, w, content_h - mid_h - gap),
+                pane(0, top, w, mid_h.saturating_sub(gap)),
             ),
             Some("bottom") => (
-                pane(0, top, w, half_h.saturating_sub(gap)),
-                pane(0, top + half_h + gap, w, content_h - half_h - gap),
+                pane(0, top, w, mid_h.saturating_sub(gap)),
+                pane(0, top + mid_h + gap, w, content_h - mid_h - gap),
             ),
             // "right" ist der Standard, wenn keine gültige Seite gesetzt ist.
             _ => (
-                pane(0, top, half_w.saturating_sub(gap), content_h),
-                pane(half_w + gap, top, w - half_w - gap, content_h),
+                pane(0, top, mid_w.saturating_sub(gap), content_h),
+                pane(mid_w + gap, top, w - mid_w - gap, content_h),
             ),
         };
         for t in &self.tabs {
@@ -2724,6 +2749,55 @@ impl Browser {
         let pos = self.window.outer_position().ok()?;
         let (w, h, scale) = self.size();
         snap_side_at(x - pos.x, y - pos.y, w as i32, h as i32, (CHROME_H * scale) as i32)
+    }
+
+    /// Position der Split-Trennlinie (Fenster-Pixel): (vertikal?, Koordinate).
+    fn split_divider(&self) -> Option<(bool, f64)> {
+        let (sec, side) = self.split.as_ref()?;
+        if *sec == self.active || !self.tabs.iter().any(|t| t.id == *sec) {
+            return None;
+        }
+        let (w, h, scale) = self.size();
+        let bar = (CHROME_H * scale) as f64;
+        let pos = self.split_pos.clamp(0.15, 0.85);
+        match side.as_str() {
+            "top" | "bottom" => Some((false, bar + (h as f64 - bar) * pos)),
+            _ => Some((true, w as f64 * pos)),
+        }
+    }
+
+    /// Maus bewegt: während des Ziehens die Trennlinie verschieben.
+    fn split_cursor_moved(&mut self, x: f64, y: f64) {
+        self.split_cursor = (x, y);
+        if !self.split_drag {
+            return;
+        }
+        let (w, h, scale) = self.size();
+        let bar = (CHROME_H * scale) as f64;
+        let pos = match self.split.as_ref().map(|(_, s)| s.as_str()) {
+            Some("top") | Some("bottom") => (y - bar) / (h as f64 - bar).max(1.0),
+            _ => x / w.max(1) as f64,
+        };
+        self.split_pos = pos.clamp(0.15, 0.85);
+        self.layout();
+    }
+
+    /// Maustaste gedrückt: nahe der Trennlinie beginnt das Ziehen (mit Maus-Capture).
+    fn split_press(&mut self) {
+        let Some((vertical, at)) = self.split_divider() else { return };
+        let (x, y) = self.split_cursor;
+        let near = if vertical { (x - at).abs() <= 8.0 } else { (y - at).abs() <= 8.0 };
+        if near {
+            self.split_drag = true;
+            mouse_capture(&self.window, true);
+        }
+    }
+
+    fn split_release(&mut self) {
+        if self.split_drag {
+            self.split_drag = false;
+            mouse_capture(&self.window, false);
+        }
     }
 
     /// `tabdrop|tabtear|tabmerge` aus der Chrome-Leiste parsen.
@@ -4332,6 +4406,9 @@ fn main() -> wry::Result<()> {
         accent,
         peek: false,
         split: None,
+        split_pos: 0.5,
+        split_drag: false,
+        split_cursor: (0.0, 0.0),
         chrome_shown: true,
         uspace: false,
         bar_menu: false,
@@ -4419,6 +4496,22 @@ fn main() -> wry::Result<()> {
                     if key != w.last_layout {
                         w.last_layout = key;
                         w.layout();
+                    }
+                }
+            }
+            // Trennlinie im Split: Position merken, beim Ziehen mit Maus-Capture verschieben.
+            Event::WindowEvent { window_id, event: WindowEvent::CursorMoved { position, .. }, .. } => {
+                if window_id == browser.window.id() {
+                    browser.split_cursor_moved(position.x, position.y);
+                }
+            }
+            Event::WindowEvent { window_id,
+                event: WindowEvent::MouseInput { state, button: MouseButton::Left, .. }, .. } => {
+                if window_id == browser.window.id() {
+                    match state {
+                        ElementState::Pressed => browser.split_press(),
+                        ElementState::Released => browser.split_release(),
+                        _ => {}
                     }
                 }
             }
