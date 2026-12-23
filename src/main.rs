@@ -849,8 +849,7 @@ fn accent_color() -> Option<String> {
 }
 
 
-/// Maus-Capture für das Ziehen der Split-Trennlinie (hält Events beim Hauptfenster).
-#[cfg(windows)]
+/// Maus-Capture für das Ziehen der Split-Trennlinie (hält Events beim Hauptfenster).#[cfg(windows)]
 fn mouse_capture(window: &Window, on: bool) {
     use tao::platform::windows::WindowExtWindows;
     #[link(name = "user32")]
