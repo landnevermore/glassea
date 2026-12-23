@@ -10,14 +10,16 @@ Die Implementierung ist geteilt: `ui/toast.js` wird per Platzhalter `__TOAST_JS_
 
 ## Optik
 
-- Unten rechts, gestapelt (`#__profox_toast_host`, `position: fixed; right/bottom: 12px`).
-- Gleiche Palette wie Leiste/User Space: dunkle Karte `rgba(32,31,39,.98)` bzw. helle
-  `rgba(249,249,249,.99)`, 1px Rand, Radius 12, weicher Schatten.
-- Icon-Badge pro Art mit Akzentfarbe: `info`/`download` blau, `success` grün,
+- Unten rechts im Fenster (`#__profox_toast_host`, `position: fixed; right/bottom: 16px`) – immer
+  dieselbe Position, egal welche Meldung kommt.
+- **Genau ein Toast**: eine neue Meldung ersetzt die vorherige sofort; nur die Art (Icon/Farbe)
+  wechselt. Kein Stapel, kein Fluten.
+- Island-Optik wie Leiste/User Space: dunkle Karte `rgba(30,30,34,.92)` bzw. helle
+  `rgba(249,249,249,.95)`, Glas-Blur, 1px Rand, Radius 10, weicher Schatten mit Innen-Highlight.
+- Linke Akzentkante + Icon-Badge in der Art-Farbe: `info`/`download` blau, `success` grün,
   `error` rot, `key` gelb.
-- Einblenden von rechts (16px + Fade, 180 ms), Klick schließt sofort.
+- Einblenden von unten (8px + Fade, 180 ms), Klick schließt sofort.
 - Auto-Schließen: 5 s, Fehler 8 s, optional eigener `timeout`.
-- Maximal 4 sichtbar – ältere fliegen raus, der Bildschirm wird nie geflutet.
 
 ## Wo es erscheint
 

@@ -18,11 +18,11 @@
     host.setAttribute('role', 'status');
     host.setAttribute('aria-live', 'polite');
     host.setAttribute('aria-atomic', 'true');
-    Object.assign(host.style, { position: 'fixed', right: '12px', bottom: '12px',
+    Object.assign(host.style, { position: 'fixed', right: '16px', bottom: '16px',
       zIndex: '2147483647', pointerEvents: 'none' });
     const root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
     box = document.createElement('div');
-    Object.assign(box.style, { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' });
+    Object.assign(box.style, { display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' });
     root.append(box);
     (document.body || document.documentElement).append(host);
   };
@@ -33,32 +33,34 @@
     const dark = !matchMedia('(prefers-color-scheme: light)').matches;
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
     const el = document.createElement('div');
-    Object.assign(el.style, { pointerEvents: 'auto', display: 'flex', gap: '10px', alignItems: 'flex-start',
-      minWidth: '240px', maxWidth: '380px', padding: '12px 14px', borderRadius: '12px',
-      background: dark ? 'rgba(32,31,39,.98)' : 'rgba(249,249,249,.99)',
-      color: dark ? '#fff' : 'rgba(0,0,0,.8956)',
-      border: '1px solid ' + (dark ? 'rgba(255,255,255,.08)' : 'rgba(0,0,0,.06)'),
-      boxShadow: '0 12px 32px rgba(0,0,0,.45)', cursor: 'pointer',
-      font: '13px "Montserrat","Segoe UI",system-ui,sans-serif',
-      opacity: '0', transform: 'translateX(16px)', transition: reduce ? 'none' : 'opacity .18s ease, transform .18s ease' });
+    // Island-Optik wie Leiste/User Space: 10px Radius, Glas mit Blur, Akzentkante links.
+    Object.assign(el.style, { pointerEvents: 'auto', display: 'flex', gap: '12px', alignItems: 'flex-start',
+      minWidth: '250px', maxWidth: '400px', padding: '12px 16px 12px 13px', borderRadius: '10px',
+      background: dark ? 'rgba(30,30,34,.92)' : 'rgba(249,249,249,.95)',
+      color: dark ? 'rgba(255,255,255,.96)' : 'rgba(0,0,0,.8956)',
+      border: '1px solid ' + (dark ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.07)'),
+      borderLeft: '3px solid ' + COLORS[kind],
+      boxShadow: '0 12px 32px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.05)',
+      backdropFilter: 'blur(22px) saturate(1.35)', WebkitBackdropFilter: 'blur(22px) saturate(1.35)',
+      cursor: 'pointer', font: '13px "Montserrat","Segoe UI",system-ui,sans-serif',
+      opacity: '0', transform: 'translateY(8px)', transition: reduce ? 'none' : 'opacity .18s ease, transform .18s ease' });
     if (kind === 'error') el.setAttribute('role', 'alert');
     const ic = document.createElement('div');
     Object.assign(ic.style, { flex: 'none', display: 'grid', placeItems: 'center', width: '26px', height: '26px',
-      borderRadius: '8px', marginTop: '1px', color: COLORS[kind],
-      background: 'color-mix(in srgb, ' + COLORS[kind] + ' 16%, transparent)' });
+      borderRadius: '8px', marginTop: '0', color: COLORS[kind],
+      background: 'color-mix(in srgb, ' + COLORS[kind] + ' 15%, transparent)' });
     ic.innerHTML = '<svg aria-hidden="true" focusable="false" style="width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round" viewBox="0 0 24 24">' + ICONS[kind] + '</svg>';
     const mid = document.createElement('div');
-    Object.assign(mid.style, { minWidth: '0', display: 'flex', flexDirection: 'column', gap: '2px' });
+    Object.assign(mid.style, { minWidth: '0', display: 'flex', flexDirection: 'column', gap: '3px' });
     if (title) {
       const t = document.createElement('div');
-      t.style.fontWeight = '600';
-      t.style.overflowWrap = 'anywhere';
+      Object.assign(t.style, { fontWeight: '600', letterSpacing: '.2px', overflowWrap: 'anywhere' });
       t.textContent = title;
       mid.append(t);
     }
     if (text) {
       const x = document.createElement('div');
-      Object.assign(x.style, { opacity: '.7', fontSize: '12px', overflowWrap: 'anywhere' });
+      Object.assign(x.style, { opacity: '.72', fontSize: '12px', lineHeight: '1.45', overflowWrap: 'anywhere' });
       x.textContent = text;
       mid.append(x);
     }
@@ -67,7 +69,7 @@
     const kill = () => {
       clearTimeout(timer);
       el.style.opacity = '0';
-      el.style.transform = 'translateX(16px)';
+      el.style.transform = 'translateY(8px)';
       setTimeout(() => el.remove(), 200);
     };
     el.onclick = kill;
@@ -76,10 +78,11 @@
       if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kill(); }
     };
     box.append(el);
-    while (box.children.length > 4) box.firstChild.remove(); // nie den Bildschirm fluten
+    // Genau ein Toast: die neue Meldung ersetzt die alte – gleiche Position, nur die Art wechselt.
+    for (const old of [...box.children]) if (old !== el) old.remove();
     const arm = () => { clearTimeout(timer); timer = setTimeout(kill, timeout || (kind === 'error' ? 8000 : 5000)); };
-    el.onmouseenter = () => clearTimeout(timer);
-    el.onmouseleave = arm;
+    el.onmouseenter = () => { clearTimeout(timer); el.style.borderColor = COLORS[kind]; };
+    el.onmouseleave = () => { el.style.borderColor = dark ? 'rgba(255,255,255,.09)' : 'rgba(0,0,0,.07)'; arm(); };
     el.onfocus = () => clearTimeout(timer);
     el.onblur = arm;
     arm();
