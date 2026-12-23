@@ -46,6 +46,8 @@
   :root.appmode #appident { display: flex; }
   :root.appmode.overlay #appident { display: none; }
   :root.appmode #tabs, :root.appmode #newtab, :root.appmode #searchrow, :root.appmode #ccbtn { display: none; }
+  /* Leere Pill (kein User Space, kein laufender Download) nicht als Strich stehen lassen. */
+  :root.appmode #ccwrap:not(:has(#dlq:not([hidden]))) { display: none; }
   :root.appmode #tabrow { padding: 0 6px 0 10px; }
   :root.appmode #tabrow .wbtn, :root.appmode #tabrow .btn { color: var(--app-fg, var(--muted)); }
   :root.appmode #closewin:hover { color: #fff; }
