@@ -130,6 +130,30 @@ pub fn folder_name(name: &str) -> Option<String> {
     (!s.is_empty()).then_some(s)
 }
 
+/// Sind alle Extension-Ordner schon im WebView2-Profil registriert?
+/// Erneutes AddBrowserExtension bei jedem Start lässt Extensions wie AdBlock glauben,
+/// sie seien neu installiert (→ Werbe-Tabs pro Start).
+pub fn all_registered(dir: &Path, prefs: &Path) -> bool {
+    let Ok(raw) = std::fs::read_to_string(prefs) else { return false };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return false };
+    let Some(settings) = v["extensions"]["settings"].as_object() else { return false };
+    let paths: Vec<String> = settings
+        .values()
+        .filter_map(|e| e["path"].as_str().map(|p| p.to_lowercase()))
+        .collect();
+    let dirs: Vec<_> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .collect();
+    !dirs.is_empty()
+        && dirs
+            .iter()
+            .all(|d| paths.iter().any(|p| p == &d.to_string_lossy().to_lowercase()))
+}
+
 fn payload_offset(ext: &str, b: &[u8]) -> Option<usize> {
     if ext != "crx" {
         return Some(0);

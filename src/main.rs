@@ -950,6 +950,13 @@ fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("profox-data"))
 }
 
+/// Sind die Extensions im WebView2-Profil schon registriert? Erneutes Hinzufügen bei jedem
+/// Start lässt Extensions wie AdBlock glauben, sie seien neu installiert (→ Werbe-Tabs).
+fn extensions_registered() -> bool {
+    let dir = data_dir().join("extensions");
+    let prefs = data_dir().join("webview").join("EBWebView").join("Default").join("Secure Preferences");
+    extensions::all_registered(&dir, &prefs)
+}
 /// Installierte Extensions (Unterordner von profox-data\extensions) mit Manifest-Daten.
 fn extensions_list() -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = std::fs::read_dir(data_dir().join("extensions"))
@@ -2393,8 +2400,13 @@ impl Browser {
                 let _ = proxy.send_event(UserEvent::ChromeAt(id, req.body().clone()));
             })
             // Gleiche Environment-Optionen wie die Haupt-Leiste, sonst 0x8007139F beim 2. Fenster.
-            .with_browser_extensions_enabled(true)
-            .with_extensions_path(data_dir().join("extensions"))
+            .with_browser_extensions_enabled(true);
+        let chrome = if extensions_registered() {
+            chrome
+        } else {
+            chrome.with_extensions_path(data_dir().join("extensions"))
+        };
+        let chrome = chrome
             .build_as_child(&window)
             .ok()?;
         let s = window.inner_size();
@@ -4133,9 +4145,13 @@ fn main() -> wry::Result<()> {
         .with_ipc_handler(move |req| {
             let _ = chrome_ipc.send_event(UserEvent::Chrome(req.body().clone()));
         })
-        .with_browser_extensions_enabled(true)
-        .with_extensions_path(ext_dir.clone())
-        .build_as_child(&window)?;
+        .with_browser_extensions_enabled(true);
+    let chrome = if extensions_registered() {
+        chrome
+    } else {
+        chrome.with_extensions_path(ext_dir.clone())
+    };
+    let chrome = chrome.build_as_child(&window)?;
 
     let downloads = Arc::new(Mutex::new(downloads::Downloads::load(dir.join("downloads.json"))));
     let torrents = torrents::Torrents::new(&dir, proxy.clone());
@@ -4531,6 +4547,24 @@ mod tests {
         assert_eq!(super::extensions::folder_name("uBlock Origin").as_deref(), Some("uBlock Origin"));
         assert_eq!(super::extensions::folder_name("a/b:c").as_deref(), Some("a_b_c"));
         assert_eq!(super::extensions::folder_name("..."), None);
+    }
+
+    #[test]
+    fn all_registered_checks_profile_paths() {
+        let dir = std::env::temp_dir().join("glassea-ext-reg-test");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("extensions").join("AdBlock")).unwrap();
+        let prefs = dir.join("prefs.json");
+        std::fs::write(&prefs, "{}").unwrap();
+        assert!(!super::extensions::all_registered(&dir.join("extensions"), &prefs), "leeres Profil = nicht registriert");
+        let path = dir.join("extensions").join("AdBlock");
+        let json = serde_json::json!({ "extensions": { "settings": {
+            "abc": { "path": path.to_string_lossy() } } } });
+        std::fs::write(&prefs, json.to_string()).unwrap();
+        assert!(super::extensions::all_registered(&dir.join("extensions"), &prefs), "registriert");
+        std::fs::create_dir_all(dir.join("extensions").join("Neu")).unwrap();
+        assert!(!super::extensions::all_registered(&dir.join("extensions"), &prefs), "neue Extension = wieder hinzufügen");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
