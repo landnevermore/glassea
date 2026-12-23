@@ -139,12 +139,20 @@ fn find_url(items: &[Entry], url: &str) -> Option<u64> {
 
 impl Store {
     pub fn load(path: &Path) -> Option<Self> {
-        serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+        let raw = std::fs::read(path).ok()?;
+        match serde_json::from_slice(&raw) {
+            Ok(s) => Some(s),
+            Err(_) => {
+                // Kaputte Datei nie still verwerfen: Original als .corrupt behalten.
+                let _ = std::fs::rename(path, path.with_extension("json.corrupt"));
+                None
+            }
+        }
     }
 
     pub fn save(&self, path: &Path) {
         if let Ok(json) = serde_json::to_vec(self) {
-            let _ = std::fs::write(path, json);
+            let _ = crate::write_atomic(path, &json);
         }
     }
 

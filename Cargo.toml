@@ -1,6 +1,6 @@
 [package]
 name = "glassea"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2024"
 
 [dependencies]
@@ -18,7 +18,7 @@ sha2 = "0.11.3"
 tao = "0.38.0"
 ureq = "2"
 webview2-com = "0.39.1"
-windows = { version = "0.101.0", features = ["Win32_Security_Cryptography", "Win32_Foundation"] }
+windows = { version = "0.101.0", features = ["Win32_Security_Cryptography", "Win32_Foundation", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 windows-core = "0.62"
 wry = "0.58.2"
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }

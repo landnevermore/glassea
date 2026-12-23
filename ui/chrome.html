@@ -304,8 +304,8 @@
   const fmtTime = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s'; };
   const mk = (tag, css, text) => { const e = document.createElement(tag); Object.assign(e.style, css); if (text != null) e.textContent = text; return e; };
   // localStorage ist in der Leisten-Webview nicht immer verfügbar – nie ohne Schutz zugreifen.
-  const storeGet = (k) => { try { return storeGet(k); } catch (e) { return null; } };
-  const storeSet = (k, v) => { try { storeSet(k, v); } catch (e) {} };
+  const storeGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
   // Eine Suchmaschine für Leiste und User Space (nicht zweimal hartkodiert).
   // Werte kommen aus dem Profil (Rust), weil localStorage in der Leisten-Webview gesperrt ist.
@@ -418,9 +418,17 @@
           gc.title = g.collapsed ? 'Gruppe ausklappen' : 'Gruppe einklappen';
           gc.style.cssText = 'display:flex;align-items:center;gap:6px;border:0;background:none;' +
             'color:var(--text);padding:4px 8px;border-radius:7px;font:inherit;font-size:12px;cursor:pointer;flex:none';
-          gc.innerHTML = '<span style="width:8px;height:8px;border-radius:50%;background:' + g.color + ';flex:none"></span>' +
-            '<span style="overflow:hidden;text-overflow:ellipsis;max-width:90px">' + g.name + '</span>' +
-            '<span style="opacity:.6">' + (g.collapsed ? '\u25B8 ' + tabs.filter((t) => t.gid === g.id).length : '\u25BE') + '</span>';
+          gc.replaceChildren();
+          const dot = document.createElement('span');
+          dot.style.cssText = 'width:8px;height:8px;border-radius:50%;flex:none';
+          dot.style.background = g.color;
+          const nm = document.createElement('span');
+          nm.style.cssText = 'overflow:hidden;text-overflow:ellipsis;max-width:90px';
+          nm.textContent = g.name;
+          const ar = document.createElement('span');
+          ar.style.opacity = '.6';
+          ar.textContent = g.collapsed ? '\u25B8 ' + tabs.filter((t) => t.gid === g.id).length : '\u25BE';
+          gc.append(dot, nm, ar);
           gc.onclick = () => send('tabgroupcollapse ' + g.id);
           gc.onmouseenter = () => gc.style.background = hexA(g.color, .2);
           gc.onmouseleave = () => gc.style.background = 'none';
@@ -1477,7 +1485,7 @@
         ['Verlauf', openHistory], ['Module', openModules]]
         .map(([l, fn]) => vBtn(l, fn)));
       group('Lokale Daten zurücksetzen');
-      for (const [l, k] of [['Widgets', W_KEY], ['KI-Adresse', AI_KEY], ['Notiz', 'profox.note'], ['Module', MOD_KEY]]) {
+      for (const [l, k] of [['Widgets', W_KEY], ['Notiz', 'profox.note'], ['Module', MOD_KEY]]) {
         const b = vBtn(l, () => {
           if (b.dataset.armed !== '1') {
             b.dataset.armed = '1';
@@ -1674,30 +1682,6 @@
           apply: syncRows, axis: 'y', handle: grip, keys: grip });
         updateRow(id);
       }
-      const box = mk('div', { padding: '18px 20px', margin: '12px 0', border: '1px solid ' + C.stroke,
-        borderRadius: U.R, background: C.btn });
-      box.append(mk('div', { fontWeight: '600', fontSize: '17px' }, 'KI-Adresse'));
-      const inp = vInput(box, 'https://…?q=');
-      inp.value = aiUrl();
-      inp.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); inp.value = aiUrl(); } };
-      box.append(mk('div', { color: C.sub, fontSize: U.FS_META, margin: '6px 0 14px', lineHeight: '1.5' },
-        'Der eingegebene Text wird als Query-Parameter angehängt, z. B. https://chatgpt.com/?q= oder https://duckduckgo.com/?q='));
-      const row = mk('div', { display: 'flex', justifyContent: 'flex-end', gap: '12px' });
-      const saveAi = () => {
-        const v = inp.value.trim();
-        if (v && !/^https?:\/\/[^\s]+\?q=/.test(v)) {
-          inp.style.borderColor = C.danger;
-          inp.focus();
-          return;
-        }
-        storeSet(AI_KEY, v || AI_DEFAULT);
-        inp.value = v || AI_DEFAULT;
-        inp.style.borderColor = C.stroke;
-        window.profox.toast('success', 'KI-Adresse', 'Gespeichert');
-      };
-      row.append(vBtn('Standard', () => { inp.value = AI_DEFAULT; saveAi(); }), vBtn('Speichern', saveAi));
-      box.append(row);
-      viewPane.append(box);
     });
     const vInput = (parent, ph, type) => {
       const i = mk('input', { width: '100%', boxSizing: 'border-box', padding: '14px 16px', margin: '10px 0',
@@ -2598,9 +2582,8 @@
       ['Startseite', 'startseite home start', () => post('cc:home')],
     ];
 
-    // Startseiten-Widgets: Katalog, Sichtbarkeit und KI-Adresse in localStorage.
-    const W_KEY = 'profox.widgets', AI_KEY = 'profox.aiUrl';
-    const AI_DEFAULT = 'https://www.perplexity.ai/search?q=';
+    // Startseiten-Widgets: Katalog und Sichtbarkeit in localStorage.
+    const W_KEY = 'profox.widgets';
     const W_DEFAULT_OFF = ['note', 'apps'];
     const widgetState = () => {
       try { return JSON.parse(storeGet(W_KEY) || '{}'); } catch (e) { return {}; }
@@ -2627,15 +2610,6 @@
       s.order = order;
       storeSet(W_KEY, JSON.stringify(s));
     };
-    const aiUrl = () => storeGet(AI_KEY) || AI_DEFAULT;
-    const wInput = (ph) => {
-      const i = mk('input', { flex: '1', minWidth: '0', padding: '12px 14px', minHeight: U.ROW, borderRadius: U.R,
-        border: '1px solid ' + C.stroke, background: 'transparent', color: C.fg, font: 'inherit', fontSize: U.FS, outline: 'none' });
-      i.placeholder = ph;
-      i.onfocus = () => i.style.borderColor = ACCENT;
-      i.onblur = () => i.style.borderColor = C.stroke;
-      return i;
-    };
     const wLink = (label, fn) => {
       const a = mk('button', { border: '0', padding: '0', background: 'none', color: ACCENT, minHeight: U.ROW,
         display: 'inline-flex', alignItems: 'center', fontSize: '15px', cursor: 'pointer', marginTop: 'auto', font: 'inherit', textAlign: 'left' }, label);
@@ -2659,28 +2633,6 @@
       return r;
     };
     const WIDGETS = [
-      { id: 'ai', label: 'KI fragen', icon: 'globe', build: (c) => {
-        const row = mk('div', { display: 'flex', gap: '10px' });
-        const inp = wInput('Fragen oder eingeben…');
-        const go = () => {
-          const q = inp.value.trim();
-          if (!q) { inp.focus(); return; }
-          post('cc:nav ' + aiUrl() + encodeURIComponent(q));
-          closeUspace();
-        };
-        inp.onkeydown = (e) => { if (e.key === 'Enter') go(); };
-        const goBtn = mk('button', { width: U.ROW, height: U.ROW, display: 'grid', placeItems: 'center',
-          flex: 'none', border: '1px solid ' + C.stroke, background: C.btn, color: ACCENT,
-          borderRadius: U.R, cursor: 'pointer' });
-        goBtn.innerHTML = ICON('chevronright', 20);
-        goBtn.setAttribute('aria-label', 'Frage absenden');
-        goBtn.onclick = go;
-        goBtn.onmouseenter = () => goBtn.style.background = C.hover;
-        goBtn.onmouseleave = () => goBtn.style.background = C.btn;
-        row.append(inp, goBtn);
-        focusables.push(inp, goBtn);
-        c.append(row, wLink('KI-Adresse ändern', openWidgets));
-      } },
       { id: 'downloads', label: 'Downloads', icon: 'download', build: (c) => {
         const active = downloads.filter((d) => d.state === 'progress');
         const done = downloads.filter((d) => d.state === 'done');

@@ -5,6 +5,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-23
+
+### Security
+- Der Passwort-Store wird beim Start geladen; ist er nicht lesbar, ist Speichern gesperrt (sonst hätte der nächste Save alle alten Passwörter überschrieben). `save_store` meldet Fehler statt sie zu verschlucken.
+- `cc:extremove` akzeptiert nur noch direkte Unterordner des Extensions-Ordners (canonicalized) – `..` kann das Profil nicht mehr löschen.
+- Content-IPC: `startcfg` nur von der eingebauten Startseite, `extinstall` nur von der Chrome-Web-Store-Domain.
+- Kein cmd.exe mehr für Download-Dateinamen und `openExternal`: `ShellExecuteW` statt Kommandozeilen-Injection.
+- Extension-Manifest-Pfade (Icon, `managed_schema`) dürfen den Extension-Ordner nicht verlassen; Icon-Read auf 1 MiB begrenzt.
+- CRX-Header-Längen werden geprüft statt zu paniken (kein Slice außerhalb der Datei).
+- Tab-Gruppen-Chips bauen ihr DOM mit `createElement`/`textContent` statt `innerHTML` (XSS im privilegierten Chrome-Webview).
+- Links aus Fremddaten (Widget-Links, Feed-Karten, Such-Vorschläge, Startseiten-Tiles) werden nur bei http(s) verlinkt.
+
+### Fixed
+- `storeGet`/`storeSet` riefen sich selbst auf – Einstellungen im User Space werden jetzt wirklich gespeichert.
+- Tastatur-Reorder (Alt+Pfeile) auf Tabs wirft keine TypeError mehr.
+- JSON-Stores (bookmarks, pwa, downloads, history, profile, start.json) schreiben atomar; kaputte Dateien werden als `.corrupt` behalten statt still überschrieben.
+
+### Removed
+- KI-Modul im User Space (KI-Adresse, KI-Widget) – Produktentscheidung: Glassea ist kein AI-Browser.
+
 ## [0.5.0] - 2026-12-23
 
 ### Added
@@ -98,7 +118,8 @@ First tagged release of Glassea.
 - PWA support and BitTorrent downloads (librqbit).
 - Shared toast notification system (`ui/toast.js`) and unified design tokens (`ui/theme.css`).
 
-[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.4.1...main
+[Unreleased]: https://github.com/landnevermore/glassea/compare/v0.6.0...main
+[0.6.0]: https://github.com/landnevermore/glassea/compare/v0.5.0...v0.6.0
 [0.4.1]: https://github.com/landnevermore/glassea/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/landnevermore/glassea/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/landnevermore/glassea/compare/v0.2.0...v0.3.0

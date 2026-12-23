@@ -271,16 +271,23 @@ pub struct Store {
 
 impl Store {
     pub fn load(path: &Path) -> Store {
-        let apps = std::fs::read_to_string(path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let apps = match std::fs::read_to_string(path) {
+            Ok(s) => match serde_json::from_str(&s) {
+                Ok(v) => v,
+                Err(_) => {
+                    // Kaputte Datei nie still verwerfen: Original als .corrupt behalten.
+                    let _ = std::fs::rename(path, path.with_extension("json.corrupt"));
+                    Vec::new()
+                }
+            },
+            Err(_) => Vec::new(),
+        };
         Store { apps, path: path.to_path_buf() }
     }
 
     pub fn save(&self) {
         if let Ok(json) = serde_json::to_string_pretty(&self.apps) {
-            let _ = std::fs::write(&self.path, json);
+            let _ = crate::write_atomic(&self.path, json.as_bytes());
         }
     }
 

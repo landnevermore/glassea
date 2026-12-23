@@ -42,7 +42,7 @@ function stdDnd(el, opt) {
     const j = i + dir;
     if (i < 0 || j < 0 || j >= order.length) return false;
     order.splice(i, 1); order.splice(j, 0, opt.id());
-    opt.set(order); opt.commit?.(); opt.apply(); keys.focus();
+    opt.set(order); opt.commit?.(); opt.apply(order, opt.id()); keys.focus();
     return true;
   };
   // Pfeiltasten: auf dem Griff direkt, sonst mit Alt (der Fokus-Engine gehört die reine Pfeiltaste).

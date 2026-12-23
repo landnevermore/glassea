@@ -88,7 +88,8 @@ window.GWidgets = (() => {
       if (!links.length) list.append(mk('p', 'gw-empty', 'Noch keine Links'));
       for (const l of links.slice(0, 8)) {
         const a = mk('a', 'gw-row');
-        a.href = l.url;
+        // Nur echte Web-URLs verlinken – Konfig-Text kann javascript: enthalten.
+        if (/^https?:\/\//i.test(l.url)) a.href = l.url;
         a.dataset.f = '';
         a.append(mk('span', '', l.title || l.url));
         list.append(a);

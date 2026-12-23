@@ -152,10 +152,17 @@ fn links(items: &[(String, String)], kind: &str, hot: &std::collections::HashSet
             } else {
                 String::new()
             };
+            // Bookmarklets (javascript:) und data:-URLs nicht verlinken – die Startseite hat window.ipc.
+            let href_attr = if url.starts_with("https://") || url.starts_with("http://") {
+                format!("href=\"{}\"", esc(url))
+            } else {
+                String::new()
+            };
             format!(
-                "<a class=\"tile{mark}\" data-f href=\"{u}\" title=\"{u}\" style=\"--h:{h}\" data-k=\"{kind}\">\
+                "<a class=\"tile{mark}\" data-f {href} title=\"{u}\" style=\"--h:{h}\" data-k=\"{kind}\">\
                  <span class=\"ava\">{l}{fav}</span><span class=\"meta\"><span class=\"ttl\">{t}</span>\
                  <span class=\"host\">{host}</span></span></a>",
+                href = href_attr,
                 u = esc(url),
                 t = esc(title),
                 l = esc(&letter),

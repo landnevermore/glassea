@@ -316,18 +316,23 @@ pub fn load_store(path: &Path) -> Result<Vec<Login>, String> {
     Ok(v.into_iter().map(|(origin, user, pass)| Login { origin, user, pass }).collect())
 }
 
-pub fn save_store(path: &Path, logins: &[Login]) {
+pub fn save_store(path: &Path, logins: &[Login]) -> Result<(), String> {
     let v: Vec<(&str, &str, &str)> =
         logins.iter().map(|l| (l.origin.as_str(), l.user.as_str(), l.pass.as_str())).collect();
-    let Ok(mut json) = serde_json::to_vec(&v) else { return };
+    let mut json = serde_json::to_vec(&v).map_err(|e| format!("Store serialisieren: {e}"))?;
     let blob = dpapi(&json, true);
     json.zeroize();
-    let Some(blob) = blob else { return };
+    let Some(blob) = blob else { return Err("Store verschlüsseln fehlgeschlagen (DPAPI)".into()) };
     // Atomar: Temp-Datei + Rename, damit ein Crash den Store nicht trunkiert.
     let tmp = path.with_extension("dat.tmp");
-    if std::fs::write(&tmp, &blob).is_ok() {
-        let _ = std::fs::rename(&tmp, path);
+    if let Err(e) = std::fs::write(&tmp, &blob) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("Store schreiben: {e}"));
     }
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Store ersetzen: {e}")
+    })
 }
 
 pub fn merge(existing: &mut Vec<Login>, imported: Vec<Login>) {

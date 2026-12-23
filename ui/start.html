@@ -523,6 +523,8 @@
   const searchUrl = (s) => 'https://www.google.com/search?q=' + encodeURIComponent(s);
   /* Nur http(s) öffnen – getippte javascript:/data:-URLs werden zur Suche. */
   const openUrl = (u) => { location.href = /^https?:\/\//i.test(u) ? u : searchUrl(u); };
+  /* Für hrefs aus Fremddaten (Feeds, Lesezeichen, Custom-Search): alles außer http(s) wird '#' . */
+  const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
 
   /* ---- Konfiguration: kommt aus profox-data/start.json (via Rust) ---- */
   const DEFAULTS = {
@@ -599,7 +601,7 @@
   /* Widgets: Meistbesucht, Zuletzt gesucht, Weiterlesen – aus vorhandenen Daten */
   function miniRow(tile, withHost) {
     const a = document.createElement('a');
-    a.className = 'qrow'; a.href = tile.href; a.dataset.f = ''; a.draggable = false;
+    a.className = 'qrow'; a.href = safeUrl(tile.href); a.dataset.f = ''; a.draggable = false;
     const ava = document.createElement('span'); ava.className = 'qava';
     const label = tile.querySelector('.ttl')?.textContent || '';
     ava.style.setProperty('--h', tile.style.getPropertyValue('--h') || String(hueOf(label)));
@@ -710,7 +712,7 @@
   function suggRow(item) {
     const a = document.createElement('a');
     a.className = 'sg';
-    a.href = item.url || '#';
+    a.href = safeUrl(item.url);
     a.setAttribute('role', 'option');
     a.setAttribute('aria-selected', 'false');
     a.append(iconBox(item.kind, item.title, item.url));
@@ -988,7 +990,7 @@
     }
     for (const it of items) {
       const a = document.createElement('a');
-      a.className = 'newscard'; a.href = it.url; a.dataset.f = '';
+      a.className = 'newscard'; a.href = safeUrl(it.url); a.dataset.f = '';
       if (it.img) {
         const img = document.createElement('img'); img.alt = ''; img.loading = 'lazy'; img.width = 320; img.height = 180; img.src = it.img;
         a.append(img);
@@ -1247,7 +1249,7 @@
   }
   function linkRow(title, url) {
     const a = mk('a', 'qrow');
-    a.href = url;
+    a.href = safeUrl(url);
     a.dataset.f = '';
     a.append(mk('span', 'qtitle', title || url));
     return a;

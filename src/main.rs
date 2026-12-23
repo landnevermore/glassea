@@ -789,6 +789,7 @@ struct Browser {
     last_dl_push: Option<Instant>,
     creds: Vec<credentials::Login>,
     cred_path: PathBuf,
+    cred_err: String,
     bm: bookmarks::Store,
     bm_path: PathBuf,
     pwa: pwa::Store,         // installierte Web-Apps (profox-data/pwa.json)
@@ -872,6 +873,29 @@ fn dwm_set(hwnd: isize, attr: u32, value: u32) -> i32 {
 }
 
 /// Entfernt Caption-Stile, damit DWM keine eigenen Fenster-Buttons über unsere Chrome-Leiste malt.
+/// Öffnet eine Datei oder URL über ShellExecuteW – kein cmd.exe, also keine Metazeichen-Injection.
+pub(crate) fn shell_open(target: &str) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let file = windows::core::HSTRING::from(target);
+        ShellExecuteW(None, windows::core::w!("open"), &file, None, None, SW_SHOWNORMAL);
+    }
+    #[cfg(not(windows))]
+    let _ = target;
+}
+
+/// Schreibt atomar (Temp-Datei + Rename), damit ein Crash die Datei nicht trunkiert.
+pub(crate) fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, data)?;
+    match std::fs::rename(&tmp, path) {
+        Ok(()) => Ok(()),
+        Err(e) => { let _ = std::fs::remove_file(&tmp); Err(e) }
+    }
+}
+
 /// Startet Glassea neu (z. B. damit eine installierte Extension aktiv wird).
 fn restart_app() {
     let Ok(exe) = std::env::current_exe() else { return };
@@ -1152,7 +1176,8 @@ fn ext_install(id: &str) -> Result<String, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
     let offset = crx_payload_offset(&bytes).ok_or("Kein gültiges CRX-Paket")?;
-    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&bytes[offset..]))
+    let payload = bytes.get(offset..).ok_or("Kein gültiges CRX-Paket")?;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(payload))
         .map_err(|e| format!("ZIP-Fehler: {e}"))?;
     let manifest: serde_json::Value = {
         let mut f = archive.by_name("manifest.json").map_err(|_| "manifest.json fehlt")?;
@@ -1811,7 +1836,7 @@ impl Browser {
 
     fn save_history(&self) {
         if let Ok(s) = serde_json::to_string(&self.history) {
-            let _ = std::fs::write(&self.history_path, s);
+            let _ = write_atomic(&self.history_path, s.as_bytes());
         }
     }
 
@@ -1939,7 +1964,7 @@ impl Browser {
                     let (origin, user, pass) = (f("origin"), f("user"), f("pass"));
                     if !origin.is_empty() && !pass.is_empty() {
                         self.creds.push(credentials::Login { origin, user, pass });
-                        credentials::save_store(&self.cred_path, &self.creds);
+                        self.save_creds();
                         self.uspace_view = Some("credentials".into());
                         self.show_user_space();
                     }
@@ -1949,7 +1974,7 @@ impl Browser {
                 if let Ok(i) = arg.parse::<usize>() {
                     if i < self.creds.len() {
                         drop(self.creds.remove(i));
-                        credentials::save_store(&self.cred_path, &self.creds);
+                        self.save_creds();
                         self.uspace_view = Some("credentials".into());
                         self.show_user_space();
                     }
@@ -2078,8 +2103,14 @@ impl Browser {
             "cc:extremove" => {
                 // Nur direkte Unterordner des Extensions-Ordners, nie Pfade mit Trennern.
                 let folder = arg.trim();
-                let target = data_dir().join("extensions").join(folder);
-                if folder.is_empty() || folder.contains(['/', '\\']) || !target.is_dir() {
+                let ext_dir = data_dir().join("extensions");
+                let target = ext_dir.join(folder);
+                // Canonicalize löst „..", „." und Windows-Tricks (Trailing Spaces/Dots) auf –
+                // nur ein direkter Unterordner des Extensions-Ordners darf gelöscht werden.
+                let inside = target.canonicalize().ok().zip(ext_dir.canonicalize().ok())
+                    .map(|(t, d)| t.parent() == Some(d.as_path()) && t.is_dir())
+                    .unwrap_or(false);
+                if folder.is_empty() || folder.contains(['/', '\\']) || !inside {
                     self.toast("error", "Extensions", "Unbekannte Extension");
                 } else {
                     match std::fs::remove_dir_all(&target) {
@@ -3475,12 +3506,11 @@ impl Browser {
         self.toast("key", "Passwörter", text);
     }
 
-    /// Ergebnis der Hintergrund-Update-Prüfung: Toast + User-Space-Karte aktualisieren.
+    /// Speichert das Shell-Profil (Name + Avatar) atomar.
     fn save_profile(&self) {
-        let _ = std::fs::write(
-            data_dir().join("profile.json"),
-            serde_json::to_string_pretty(&self.profile).unwrap_or_default(),
-        );
+        if let Ok(s) = serde_json::to_string_pretty(&self.profile) {
+            let _ = write_atomic(&data_dir().join("profile.json"), s.as_bytes());
+        }
     }
 
     /// Lädt eine Store-Extension im Thread; das Ergebnis kommt als `UserEvent::ExtDone`.
@@ -3527,10 +3557,12 @@ impl Browser {
                         Ok(imported) => {
                             let n = imported.len();
                             credentials::merge(&mut creds, imported);
-                            credentials::save_store(&cred_path, &creds);
-                            note = format!(
-                                "{n} Passwörter aus Firefox übernommen - User Space (Ctrl+K) oder Ctrl+Shift+P zum Ausfüllen."
-                            );
+                            note = match credentials::save_store(&cred_path, &creds) {
+                                Ok(()) => format!(
+                                    "{n} Passwörter aus Firefox übernommen - User Space (Ctrl+K) oder Ctrl+Shift+P zum Ausfüllen."
+                                ),
+                                Err(e) => format!("{n} Passwörter importiert, aber Speichern fehlgeschlagen: {e}"),
+                            };
                         }
                         Err(e) => note = format!("Passwort-Import: {e}"),
                     }
@@ -3602,8 +3634,19 @@ impl Browser {
         }
     }
 
+    /// Speichert die Passwörter – nie, wenn der Store beim Start nicht lesbar war (sonst Datenverlust).
+    fn save_creds(&mut self) {
+        if !self.cred_err.is_empty() {
+            self.toast("error", "Passwörter", "Store nicht lesbar – Speichern gesperrt. Datei sichern und neu starten.");
+            return;
+        }
+        if let Err(e) = credentials::save_store(&self.cred_path, &self.creds) {
+            self.toast("error", "Passwörter", &e);
+        }
+    }
+
     fn cred_after_change(&mut self) {
-        credentials::save_store(&self.cred_path, &self.creds);
+        self.save_creds();
         // Import läuft im Thread: Panel nicht aufreißen, wenn der Nutzer es schon geschlossen hat.
         if self.uspace {
             self.uspace_view = Some("credentials".into());
@@ -4073,6 +4116,10 @@ impl Browser {
         match msg {
             "focusurl" => self.focus_chrome_in(w),
             _ if msg.starts_with("startcfg ") => {
+                // Nur die eingebaute Startseite darf das – window.ipc hat jede Seite.
+                if !self.tab_ref(id).map(|t| t.is_start).unwrap_or(false) {
+                    return;
+                }
                 // Einstellungen der Startseite (Wetter-Anbieter, Ort, News-Quellen, Suchverlauf).
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&msg["startcfg ".len()..]) else { return };
                 if !v.is_object() {
@@ -4085,7 +4132,9 @@ impl Browser {
                 }
                 self.start_html = self.start_html.replace(&old, &new);
                 let path = data_dir().join("start.json");
-                let _ = std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap_or_default());
+                if let Ok(s) = serde_json::to_string_pretty(&v) {
+                    let _ = write_atomic(&path, s.as_bytes());
+                }
                 self.start_cfg = v;
             }
             "shelfhot" => {
@@ -4212,7 +4261,7 @@ impl Browser {
             _ if msg.starts_with("appexternal ") => {
                 let url = msg["appexternal ".len()..].trim();
                 if url.starts_with("https://") || url.starts_with("http://") {
-                    let _ = crate::hidden(std::process::Command::new("cmd")).args(["/C", "start", "", url]).spawn();
+                    shell_open(&url);
                 }
             }
             "appexit" => self.exit_app(),
@@ -4239,9 +4288,14 @@ impl Browser {
                 }
             }
             _ if msg.starts_with("extinstall ") => {
-                // Eigener Button auf der Chrome-Web-Store-Seite: gleiche Installation wie in der Extensions-View.
+                // Eigener Button auf der Chrome-Web-Store-Seite – nur von dort akzeptieren
+                // (window.ipc hat jede Seite, nicht nur der Store).
+                let from_store = self.tab_ref(id).map(|t| {
+                    t.url.starts_with("https://chromewebstore.google.com/")
+                        || t.url.starts_with("https://chrome.google.com/webstore")
+                }).unwrap_or(false);
                 let id = msg["extinstall ".len()..].trim().to_string();
-                if ext_id_ok(&id) {
+                if from_store && ext_id_ok(&id) {
                     self.spawn_ext_install(id);
                 }
             }
@@ -4264,10 +4318,18 @@ fn main() -> wry::Result<()> {
     let accent = accent_color().unwrap_or_else(|| "#60cdff".into());
 
     // Start-Panel lebt im Binary (with_html); Einstellungen der Startseite in profox-data/start.json.
-    let start_cfg: serde_json::Value = std::fs::read_to_string(data_dir().join("start.json"))
-        .ok()
-        .and_then(|s| serde_json::from_str(&s).ok())
-        .unwrap_or_else(|| serde_json::json!({}));
+    let start_path = data_dir().join("start.json");
+    let start_cfg: serde_json::Value = match std::fs::read_to_string(&start_path) {
+        Ok(s) => match serde_json::from_str(&s) {
+            Ok(v) => v,
+            Err(_) => {
+                // Kaputte Datei nicht still überschreiben lassen: Original als .corrupt behalten.
+                let _ = std::fs::rename(&start_path, start_path.with_extension("json.corrupt"));
+                serde_json::json!({})
+            }
+        },
+        Err(_) => serde_json::json!({}),
+    };
     // Startseite direkt mit den echten Lesezeichen bauen (sonst zeigt der erste Tab 0).
     let bm0 = bookmarks::Store::load(&data_dir().join("bookmarks.json")).unwrap_or_default();
     let mut flat = Vec::new();
@@ -4372,6 +4434,11 @@ fn main() -> wry::Result<()> {
     let init_scale = window.scale_factor();
     let init_maximized = window.is_maximized();
 
+    // Store beim Start laden: sonst würde der erste Save alle alten Passwörter überschreiben.
+    let (creds, cred_err) = match credentials::load_store(&cred_path) {
+        Ok(c) => (c, String::new()),
+        Err(e) => (vec![], e),
+    };
     let mut browser = Browser {
         window,
         chrome,
@@ -4400,7 +4467,8 @@ fn main() -> wry::Result<()> {
         downloads,
         torrents,
         last_dl_push: None,
-        creds: vec![],
+        creds,
+        cred_err,
         cred_path: cred_path.clone(),
         bm,
         bm_path: bm_path.clone(),

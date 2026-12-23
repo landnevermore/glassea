@@ -97,21 +97,29 @@ fn state_str(s: COREWEBVIEW2_DOWNLOAD_STATE) -> &'static str {
 }
 
 pub(crate) fn open(path: &str, reveal: bool) {
-    use std::process::Command;
-    let _ = if reveal {
-        crate::hidden(Command::new("explorer")).arg(format!("/select,{path}")).spawn()
+    if reveal {
+        let _ = crate::hidden(std::process::Command::new("explorer"))
+            .arg(format!("/select,\"{path}\""))
+            .spawn();
     } else {
-        crate::hidden(Command::new("cmd")).args(["/C", "start", "", path]).spawn()
-    };
+        crate::shell_open(path);
+    }
 }
 
 impl Downloads {
     /// Lädt die gespeicherten abgeschlossenen Downloads; neue IDs starten über den alten.
     pub fn load(path: PathBuf) -> Downloads {
-        let saved: Vec<Saved> = std::fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        let saved: Vec<Saved> = match std::fs::read_to_string(&path) {
+            Ok(s) => match serde_json::from_str(&s) {
+                Ok(v) => v,
+                Err(_) => {
+                    // Kaputte Datei nie still verwerfen: Original als .corrupt behalten.
+                    let _ = std::fs::rename(&path, path.with_extension("json.corrupt"));
+                    Vec::new()
+                }
+            },
+            Err(_) => Vec::new(),
+        };
         let mut next_id = 0;
         let list = saved
             .into_iter()
@@ -158,7 +166,7 @@ impl Downloads {
             done.drain(..done.len() - 50);
         }
         if let Ok(json) = serde_json::to_string_pretty(&done) {
-            let _ = std::fs::write(path, json);
+            let _ = crate::write_atomic(path, json.as_bytes());
         }
     }
 
