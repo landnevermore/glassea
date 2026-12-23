@@ -77,6 +77,16 @@ window.addEventListener('keydown', (e) => {
   if (m) { e.preventDefault(); e.stopImmediatePropagation(); window.ipc.postMessage(m); }
 }, true);
 
+// Lesezeichen-Shelf: Maus am unteren Rand melden. Rust entscheidet, ob diese Fläche
+// wirklich am Fensterboden liegt (in Split-View liegt die obere Fläche an der Trennlinie).
+let __shelfHot = 0;
+addEventListener('mousemove', (e) => {
+  const now = Date.now();
+  if (now - __shelfHot < 500 || e.clientY < innerHeight - 8) return;
+  __shelfHot = now;
+  try { window.ipc && window.ipc.postMessage('shelfhot'); } catch (_) {}
+}, { passive: true });
+
 // Oberste sichtbare Seitenfarbe an die Leiste melden: sie setzt die Seite oben fort.
 const topColor = () => {
   // Was berührt die oberste Kante? Erste deckende Hintergrundfarbe des Elements dort.
@@ -2817,6 +2827,30 @@ impl Browser {
         }
     }
 
+    /// Liegt die Fläche dieses Tabs am unteren Fensterrand? In Split-View oben/unten nur die untere.
+    fn pane_at_window_bottom(&self, id: u64) -> bool {
+        match &self.split {
+            Some((sec, side)) if *sec != self.active && self.tabs.iter().any(|t| t.id == *sec) => match side.as_str() {
+                "top" => id != *sec,   // aktiver Tab liegt unten
+                "bottom" => id == *sec, // zweiter Tab liegt unten
+                _ => true,             // links/rechts: beide Flächen reichen bis unten
+            },
+            _ => true,
+        }
+    }
+
+    /// Lesezeichen-Shelf am unteren Rand öffnen (Leiste expandiert dafür).
+    fn open_shelf(&mut self) {
+        if self.uspace {
+            return;
+        }
+        self.uspace = true;
+        self.layout();
+        self.raise_chrome();
+        let list = serde_json::to_string(&self.bm.items).unwrap_or_else(|_| "[]".into());
+        let _ = self.chrome.evaluate_script(&format!("profox.showShelf({list})"));
+    }
+
     /// `tabdrop|tabtear|tabmerge` aus der Chrome-Leiste parsen.
     fn handle_tab_drop_cmd(&mut self, _elwt: &EventLoopWindowTarget<UserEvent>, cmd: &str, arg: &str) {
         let mut it = arg.split_whitespace();
@@ -4105,6 +4139,12 @@ impl Browser {
                 let _ = std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap_or_default());
                 self.start_cfg = v;
             }
+            "shelfhot" => {
+                // Nur die Fläche am unteren Fensterrand öffnet das Shelf – nicht die Split-Trennlinie.
+                if w == 0 && !self.uspace && self.pane_at_window_bottom(id) {
+                    self.open_shelf();
+                }
+            }
             "commandcenter" => {
                 self.peek = false;
                 self.show_user_space();
@@ -4236,12 +4276,9 @@ impl Browser {
             }
             "shelfopen" => {
                 // Unterer Rand: Lesezeichen-Shelf über die volle Fensterbreite.
-                if !self.uspace {
-                    self.uspace = true;
-                    self.layout();
-                    self.raise_chrome();
-                    let list = serde_json::to_string(&self.bm.items).unwrap_or_else(|_| "[]".into());
-                    let _ = self.chrome.evaluate_script(&format!("profox.showShelf({list})"));
+                // Bei aktivem Split entscheidet die Seiten-Meldung 'shelfhot', welche Fläche am Boden liegt.
+                if self.split.is_none() {
+                    self.open_shelf();
                 }
             }
             _ if msg.starts_with("opennewtab ") => {
