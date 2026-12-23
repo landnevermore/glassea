@@ -653,6 +653,26 @@ fn cursor_pos() -> Option<(i32, i32)> {
     None
 }
 
+/// Split-Seite aus der Cursorposition im Fenster (fensterlokal, physische Pixel):
+/// nur innerhalb einer 20%-Zone am Rand, sonst None. Oben zählt erst unter der Leiste.
+fn snap_side_at(lx: i32, ly: i32, w: i32, h: i32, bar: i32) -> Option<&'static str> {
+    if w <= 0 || h <= bar || lx < 0 || ly < bar || lx >= w || ly >= h {
+        return None;
+    }
+    let zone = 0.2;
+    let cands = [
+        ("left", lx as f64 / w as f64),
+        ("right", (w - lx) as f64 / w as f64),
+        ("top", (ly - bar) as f64 / (h - bar) as f64),
+        ("bottom", (h - ly) as f64 / (h - bar) as f64),
+    ];
+    cands
+        .into_iter()
+        .filter(|(_, dist)| *dist < zone)
+        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+        .map(|(side, _)| side)
+}
+
 /// Top-Level-HWND unter einem Bildschirmpunkt: Webview-Kinder bis zum Wurzelfenster hochlaufen.
 #[cfg(windows)]
 fn root_window_at(x: i32, y: i32) -> Option<isize> {
@@ -2677,10 +2697,29 @@ impl Browser {
         // dnd.js liefert CSS-px; GetCursorPos ist physikalisch und exakt.
         let pt = cursor_pos().unwrap_or(((sx as f64 * scale) as i32, (sy as f64 * scale) as i32));
         match self.window_index_at(pt.0, pt.1) {
-            Some(t) if t == src => {} // im eigenen Fenster losgelassen
+            Some(t) if t == src => {
+                // Im eigenen Fenster über der Seitenfläche losgelassen: an den Rand = Split (Windows-Snap).
+                if src == 0 && tab_id != self.active {
+                    if let Some(side) = self.snap_side(pt.0, pt.1) {
+                        self.split = Some((tab_id, side.to_string()));
+                        if let Some(t) = self.tabs.iter().find(|t| t.id == tab_id) {
+                            let _ = t.webview.set_memory_usage_level(wry::MemoryUsageLevel::Normal);
+                        }
+                        self.layout();
+                        self.push_tabs();
+                    }
+                }
+            }
             Some(t) => self.merge_tab(tab_id, t),
             None => self.tear_off(elwt, tab_id, (pt.0 - 80, pt.1 - 12)),
         }
+    }
+
+    /// Split-Seite für einen Drop im Hauptfenster: nahe Rand (20%-Zone) der nächstgelegene.
+    fn snap_side(&self, x: i32, y: i32) -> Option<&'static str> {
+        let pos = self.window.outer_position().ok()?;
+        let (w, h, scale) = self.size();
+        snap_side_at(x - pos.x, y - pos.y, w as i32, h as i32, (CHROME_H * scale) as i32)
     }
 
     /// `tabdrop|tabtear|tabmerge` aus der Chrome-Leiste parsen.
@@ -2802,15 +2841,18 @@ impl Browser {
     fn activate(&mut self, id: u64) {
         if self.tabs.iter().any(|t| t.id == id) {
             // Split offen: den anderen Tab aktivieren tauscht die Rollen statt den Split zu schließen.
-            if let Some((sec, side)) = self.split.take() {
-                if id == sec {
-                    let other = match side.as_str() {
-                        "left" => "right",
-                        "right" => "left",
-                        "top" => "bottom",
-                        _ => "top",
-                    };
-                    self.split = Some((self.active, other.to_string()));
+            // Den aktiven Tab erneut anklicken darf den Split nicht beenden.
+            if id != self.active {
+                if let Some((sec, side)) = self.split.take() {
+                    if id == sec {
+                        let other = match side.as_str() {
+                            "left" => "right",
+                            "right" => "left",
+                            "top" => "bottom",
+                            _ => "top",
+                        };
+                        self.split = Some((self.active, other.to_string()));
+                    }
                 }
             }
             self.active = id;
@@ -4616,6 +4658,17 @@ mod tests {
         assert_eq!(super::extensions::folder_name("uBlock Origin").as_deref(), Some("uBlock Origin"));
         assert_eq!(super::extensions::folder_name("a/b:c").as_deref(), Some("a_b_c"));
         assert_eq!(super::extensions::folder_name("..."), None);
+    }
+
+    #[test]
+    fn snap_side_picks_nearest_edge_zone() {
+        // Fenster 1200x800, Leiste 76px: nur die 20%-Zonen am Rand snapen.
+        assert_eq!(super::snap_side_at(60, 400, 1200, 800, 76), Some("left"));
+        assert_eq!(super::snap_side_at(1140, 400, 1200, 800, 76), Some("right"));
+        assert_eq!(super::snap_side_at(600, 780, 1200, 800, 76), Some("bottom"));
+        assert_eq!(super::snap_side_at(600, 100, 1200, 800, 76), Some("top"));
+        assert_eq!(super::snap_side_at(600, 400, 1200, 800, 76), None);
+        assert_eq!(super::snap_side_at(60, 30, 1200, 800, 76), None); // in der Leiste
     }
 
     #[test]

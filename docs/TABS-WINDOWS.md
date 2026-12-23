@@ -40,7 +40,9 @@ Zwei Tabs gleichzeitig im selben Fenster: der aktive Tab plus ein zweiter, angeh
 - **Layout:** `Browser::layout()` berechnet zwei Rects (halbe Fläche minus 2px Trennlinie) und setzt
   Bounds/Sichtbarkeit beider Webviews. Andere Tabs bleiben versteckt.
 - **Bedienung:** Rechtsklick auf einen Tab → Split links/rechts/oben/unten, bzw. Split beenden.
-  Der Tab-Strip markiert beide Tabs mit Akzent-Rahmen und Split-Icon (`tab.split`).
+  Alternativ den Tab in die Seitenfläche ziehen und nahe einem Rand loslassen (Drag-to-Snap,
+  20%-Zone, wie Windows-Snapping). Der Tab-Strip markiert beide Tabs mit Akzent-Rahmen und
+  Split-Icon (`tab.split`).
 - **Rollen:** Beim Aktivieren des zweiten Tabs tauschen die Rollen (Seite spiegelt sich), statt den
   Split zu schließen. Tab schließen/neu → Split endet.
 - **Grenze:** v1 nur im Hauptfenster; der angeheftete Tab ist klickbar, die Adressleiste zeigt den
