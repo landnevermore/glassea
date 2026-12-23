@@ -1314,6 +1314,10 @@ impl Browser {
         let half_w = w / 2;
         let half_h = content_h / 2;
         let (primary, secondary) = match split.as_ref().map(|(_, s)| s.as_str()) {
+            None => (
+                pane(0, top, w, content_h),
+                pane(0, top, 0, 0),
+            ),
             Some("left") => (
                 pane(half_w + gap, top, w - half_w - gap, content_h),
                 pane(0, top, half_w.saturating_sub(gap), content_h),
