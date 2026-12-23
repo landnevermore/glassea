@@ -87,6 +87,32 @@ addEventListener('mousemove', (e) => {
   try { window.ipc && window.ipc.postMessage('shelfhot'); } catch (_) {}
 }, { passive: true });
 
+// Split-Griff: Akzentlinie mit Punkten am Rand der Fläche, ein-/ausgeblendet von Rust
+// (die Trennlinie selbst ist ein natives Fensterstück, hier wird nur daneben gezeichnet).
+window.__glasseaSplit = (side, on, color) => {
+  let el = document.getElementById('__glassea_split');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = '__glassea_split';
+    el.setAttribute('aria-hidden', 'true');
+    document.documentElement.appendChild(el);
+  }
+  if (!on) { el.style.display = 'none'; return; }
+  const vertical = side === 'left' || side === 'right';
+  Object.assign(el.style, {
+    position: 'fixed', zIndex: '2147483646', pointerEvents: 'none', display: 'block',
+    background: color || '#60cdff', borderRadius: '3px', boxShadow: '0 0 10px rgba(0,0,0,.45)',
+    backgroundImage: 'repeating-linear-gradient(' + (vertical ? '0deg' : '90deg') +
+      ', rgba(255,255,255,.85) 0 3px, transparent 3px 9px)',
+    top: vertical ? '0' : side === 'bottom' ? 'auto' : '0',
+    bottom: vertical ? '0' : side === 'bottom' ? '0' : 'auto',
+    left: vertical ? (side === 'right' ? 'auto' : '0') : '0',
+    right: vertical ? (side === 'right' ? '0' : 'auto') : '0',
+    width: vertical ? '5px' : 'auto',
+    height: vertical ? 'auto' : '5px',
+  });
+};
+
 // Oberste sichtbare Seitenfarbe an die Leiste melden: sie setzt die Seite oben fort.
 const topColor = () => {
   // Was berührt die oberste Kante? Erste deckende Hintergrundfarbe des Elements dort.
@@ -760,6 +786,7 @@ struct Browser {
     split: Option<(u64, String)>,
     split_pos: f64,      // Trennlinie 0..1 (von links/oben)
     split_drag: bool,    // Trennlinie wird gerade gezogen
+    split_hover: bool,   // Cursor auf der Trennlinie (Akzent-Griff sichtbar)
     split_cursor: (f64, f64), // letzte Cursorposition (Physisch, Fenster-lokal)
     chrome_shown: bool,
     uspace: bool,            // User-Space-Panel offen -> Chrome-Webview deckt das ganze Fenster
@@ -1548,7 +1575,7 @@ impl Browser {
             }
             self.tabs.push(tab);
             self.active = id;
-            self.split = None;
+            self.clear_split();
         }
         self.layout();
         self.raise_chrome();
@@ -2026,7 +2053,8 @@ impl Browser {
                 }
             }
             "cc:splitclose" => {
-                if self.split.take().is_some() {
+                if self.split.is_some() {
+                    self.clear_split();
                     self.layout();
                     self.push_tabs();
                     self.focus_active();
@@ -2187,7 +2215,7 @@ impl Browser {
                 let was_split = self.split.as_ref().map(|(sec, _)| *sec == id).unwrap_or(false);
                 self.tabs.remove(idx);
                 if was_active || was_split {
-                    self.split = None;
+                    self.clear_split();
                 }
                 if self.tabs.is_empty() {
                     // Mit offenen Nebenfenstern bleibt die App am Leben -> Hauptfenster neu starten.
@@ -2788,6 +2816,21 @@ impl Browser {
     /// Maus bewegt: während des Ziehens die Trennlinie verschieben.
     fn split_cursor_moved(&mut self, x: f64, y: f64) {
         self.split_cursor = (x, y);
+        // Hover an der Trennlinie: Akzent-Griff in beiden Flächen ein-/ausblenden.
+        match self.split_divider() {
+            Some((vertical, at)) => {
+                let near = if vertical { (x - at).abs() <= 8.0 } else { (y - at).abs() <= 8.0 };
+                if near != self.split_hover {
+                    self.split_hover = near;
+                    self.split_handle(near);
+                }
+            }
+            None => {
+                if self.split_hover {
+                    self.hide_split_handles();
+                }
+            }
+        }
         if !self.split_drag {
             return;
         }
@@ -2824,6 +2867,47 @@ impl Browser {
                 }
             }
             self.save_profile();
+        }
+    }
+
+    /// Akzent-Griff an der Trennlinie in beiden Flächen ein-/ausblenden.
+    fn split_handle(&mut self, on: bool) {
+        let Some((sec, side)) = self.split.clone() else { return };
+        if sec == self.active || !self.tabs.iter().any(|t| t.id == sec) {
+            return;
+        }
+        // Seite des Griffs je Fläche: der Griff liegt immer an der Trennlinie.
+        let (a_side, b_side) = match side.as_str() {
+            "left" => ("left", "right"),
+            "top" => ("top", "bottom"),
+            "bottom" => ("bottom", "top"),
+            _ => ("right", "left"),
+        };
+        let accent = self.accent.clone();
+        for (id, s) in [(self.active, a_side), (sec, b_side)] {
+            if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
+                let _ = t.webview.evaluate_script(&format!(
+                    "window.__glasseaSplit && window.__glasseaSplit({}, {}, {});",
+                    js_str(s),
+                    on,
+                    js_str(&accent)
+                ));
+            }
+        }
+    }
+
+    fn hide_split_handles(&mut self) {
+        for t in &self.tabs {
+            let _ = t.webview.evaluate_script("window.__glasseaSplit && window.__glasseaSplit('left', false);");
+        }
+        self.split_hover = false;
+    }
+
+    /// Split beenden: Griffe ausblenden und State löschen.
+    fn clear_split(&mut self) {
+        if self.split.is_some() {
+            self.hide_split_handles();
+            self.split = None;
         }
     }
 
@@ -2973,6 +3057,7 @@ impl Browser {
             // Den aktiven Tab erneut anklicken darf den Split nicht beenden.
             if id != self.active {
                 if let Some((sec, side)) = self.split.take() {
+                    self.hide_split_handles();
                     if id == sec {
                         let other = match side.as_str() {
                             "left" => "right",
@@ -4462,6 +4547,7 @@ fn main() -> wry::Result<()> {
         split: None,
         split_pos: 0.5,
         split_drag: false,
+        split_hover: false,
         split_cursor: (0.0, 0.0),
         chrome_shown: true,
         uspace: false,
