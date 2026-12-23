@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use tao::dpi::{PhysicalPosition, PhysicalSize, Position, Size};
-use tao::event::{ElementState, Event, MouseButton, WindowEvent};
+use tao::event::{Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy, EventLoopWindowTarget};
 use tao::window::{Window, WindowBuilder};
 use wry::{
@@ -77,8 +77,7 @@ window.addEventListener('keydown', (e) => {
   if (m) { e.preventDefault(); e.stopImmediatePropagation(); window.ipc.postMessage(m); }
 }, true);
 
-// Lesezeichen-Shelf: Maus am unteren Rand melden. Rust entscheidet, ob diese Fläche
-// wirklich am Fensterboden liegt (in Split-View liegt die obere Fläche an der Trennlinie).
+// Lesezeichen-Shelf: Maus am unteren Rand der Seitenfläche melden.
 let __shelfHot = 0;
 addEventListener('mousemove', (e) => {
   const now = Date.now();
@@ -87,31 +86,6 @@ addEventListener('mousemove', (e) => {
   try { window.ipc && window.ipc.postMessage('shelfhot'); } catch (_) {}
 }, { passive: true });
 
-// Split-Griff: Akzentlinie mit Punkten am Rand der Fläche, ein-/ausgeblendet von Rust
-// (die Trennlinie selbst ist ein natives Fensterstück, hier wird nur daneben gezeichnet).
-window.__glasseaSplit = (side, on, color) => {
-  let el = document.getElementById('__glassea_split');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = '__glassea_split';
-    el.setAttribute('aria-hidden', 'true');
-    document.documentElement.appendChild(el);
-  }
-  if (!on) { el.style.display = 'none'; return; }
-  const vertical = side === 'left' || side === 'right';
-  Object.assign(el.style, {
-    position: 'fixed', zIndex: '2147483646', pointerEvents: 'none', display: 'block',
-    background: color || '#60cdff', borderRadius: '3px', boxShadow: '0 0 10px rgba(0,0,0,.45)',
-    backgroundImage: 'repeating-linear-gradient(' + (vertical ? '0deg' : '90deg') +
-      ', rgba(255,255,255,.85) 0 3px, transparent 3px 9px)',
-    top: vertical ? '0' : side === 'bottom' ? 'auto' : '0',
-    bottom: vertical ? '0' : side === 'bottom' ? '0' : 'auto',
-    left: vertical ? (side === 'right' ? 'auto' : '0') : '0',
-    right: vertical ? (side === 'right' ? '0' : 'auto') : '0',
-    width: vertical ? '5px' : 'auto',
-    height: vertical ? 'auto' : '5px',
-  });
-};
 
 // Oberste sichtbare Seitenfarbe an die Leiste melden: sie setzt die Seite oben fort.
 const topColor = () => {
@@ -631,7 +605,7 @@ impl SubWindow {
             return;
         }
         self.tabs_dirty = false;
-        let list = self.tabs.iter().map(|t| tab_json(t, "")).collect::<Vec<_>>().join(",");
+        let list = self.tabs.iter().map(|t| tab_json(t)).collect::<Vec<_>>().join(",");
         let _ = self.chrome.evaluate_script(&format!(
             "window.profox && profox.setTabs([{list}], {}, {}, [{groups}]);",
             self.active, CHROME_H
@@ -640,17 +614,16 @@ impl SubWindow {
 }
 
 /// Tab als JSON für die Tab-Leiste (chrome.html: setTabs).
-fn tab_json(t: &Tab, split: &str) -> String {
+fn tab_json(t: &Tab) -> String {
     format!(
-        "{{\"id\":{},\"title\":{},\"url\":{},\"icon\":{},\"light\":{},\"bg\":{},\"gid\":{},\"split\":{}}}",
+        "{{\"id\":{},\"title\":{},\"url\":{},\"icon\":{},\"light\":{},\"bg\":{},\"gid\":{}}}",
         t.id,
         js_str(&t.title),
         js_str(&t.url),
         js_str(&t.favicon),
         t.light,
         js_str(&t.bg),
-        t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into()),
-        js_str(split)
+        t.group.map(|g| g.to_string()).unwrap_or_else(|| "null".into())
     )
 }
 
@@ -687,35 +660,6 @@ fn cursor_pos() -> Option<(i32, i32)> {
 #[cfg(not(windows))]
 fn cursor_pos() -> Option<(i32, i32)> {
     None
-}
-
-/// Split-Verhältnis aus dem Profil (Zahl oder String, 15–85 %).
-fn split_pos_from(profile: &serde_json::Value) -> f64 {
-    let v = profile.get("settings").and_then(|s| s.get("splitpos"));
-    let n = v
-        .and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|s| s.parse::<f64>().ok())))
-        .unwrap_or(0.5);
-    n.clamp(0.15, 0.85)
-}
-
-/// Split-Seite aus der Cursorposition im Fenster (fensterlokal, physische Pixel):
-/// nur innerhalb einer 20%-Zone am Rand, sonst None. Oben zählt erst unter der Leiste.
-fn snap_side_at(lx: i32, ly: i32, w: i32, h: i32, bar: i32) -> Option<&'static str> {
-    if w <= 0 || h <= bar || lx < 0 || ly < bar || lx >= w || ly >= h {
-        return None;
-    }
-    let zone = 0.2;
-    let cands = [
-        ("left", lx as f64 / w as f64),
-        ("right", (w - lx) as f64 / w as f64),
-        ("top", (ly - bar) as f64 / (h - bar) as f64),
-        ("bottom", (h - ly) as f64 / (h - bar) as f64),
-    ];
-    cands
-        .into_iter()
-        .filter(|(_, dist)| *dist < zone)
-        .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
-        .map(|(side, _)| side)
 }
 
 /// Top-Level-HWND unter einem Bildschirmpunkt: Webview-Kinder bis zum Wurzelfenster hochlaufen.
@@ -782,12 +726,6 @@ struct Browser {
     pin_busy: bool,              // PIN-Prüfung läuft gerade im Thread
     accent: String,
     peek: bool,
-    /// Splitscreen im Hauptfenster: (zweiter Tab, Seite: left|right|top|bottom).
-    split: Option<(u64, String)>,
-    split_pos: f64,      // Trennlinie 0..1 (von links/oben)
-    split_drag: bool,    // Trennlinie wird gerade gezogen
-    split_hover: bool,   // Cursor auf der Trennlinie (Akzent-Griff sichtbar)
-    split_cursor: (f64, f64), // letzte Cursorposition (Physisch, Fenster-lokal)
     chrome_shown: bool,
     uspace: bool,            // User-Space-Panel offen -> Chrome-Webview deckt das ganze Fenster
     bar_menu: bool,          // Kontextmenü der Lesezeichenleiste offen -> Leiste expandiert
@@ -847,27 +785,6 @@ fn accent_color() -> Option<String> {
     let n = u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()?;
     Some(format!("#{:02x}{:02x}{:02x}", (n >> 16) & 0xff, (n >> 8) & 0xff, n & 0xff))
 }
-
-
-/// Maus-Capture für das Ziehen der Split-Trennlinie (hält Events beim Hauptfenster).#[cfg(windows)]
-fn mouse_capture(window: &Window, on: bool) {
-    use tao::platform::windows::WindowExtWindows;
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn SetCapture(hwnd: isize) -> isize;
-        fn ReleaseCapture() -> i32;
-    }
-    let hwnd = window.hwnd();
-    unsafe {
-        if on {
-            SetCapture(hwnd);
-        } else {
-            ReleaseCapture();
-        }
-    }
-}
-#[cfg(not(windows))]
-fn mouse_capture(_window: &Window, _on: bool) {}
 
 /// Setzt ein DWM-Window-Attribut (u32-Wert) über dwmapi.
 #[cfg(windows)]
@@ -1363,60 +1280,15 @@ impl Browser {
             bar
         };
         let content_h = h.saturating_sub(top);
-        // Splitscreen: aktiver Tab plus ein zweiter Tab, nebeneinander oder übereinander.
-        // Ungültige Paare (Tab geschlossen/aktiv) werden hier nur ignoriert.
-        let split = self
-            .split
-            .clone()
-            .filter(|(sec, _)| *sec != self.active && self.tabs.iter().any(|t| t.id == *sec));
-        let pane = |x: u32, y: u32, pw: u32, ph: u32| Rect {
-            position: Position::Physical(PhysicalPosition::new(x as i32, y as i32)),
-            size: Size::Physical(PhysicalSize::new(pw, ph)),
-        };
-        let gap = (6.0 * scale) as u32; // sichtbare Trennlinie zwischen den beiden Flächen (auch Greifzone)
-        let pos = self.split_pos.clamp(0.15, 0.85);
-        let mid_w = (w as f64 * pos) as u32;
-        let mid_h = (content_h as f64 * pos) as u32;
-        let (primary, secondary) = match split.as_ref().map(|(_, s)| s.as_str()) {
-            None => (
-                pane(0, top, w, content_h),
-                pane(0, top, 0, 0),
-            ),
-            Some("left") => (
-                pane(mid_w + gap, top, w - mid_w - gap, content_h),
-                pane(0, top, mid_w.saturating_sub(gap), content_h),
-            ),
-            Some("top") => (
-                pane(0, top + mid_h + gap, w, content_h - mid_h - gap),
-                pane(0, top, w, mid_h.saturating_sub(gap)),
-            ),
-            Some("bottom") => (
-                pane(0, top, w, mid_h.saturating_sub(gap)),
-                pane(0, top + mid_h + gap, w, content_h - mid_h - gap),
-            ),
-            // "right" ist der Standard, wenn keine gültige Seite gesetzt ist.
-            _ => (
-                pane(0, top, mid_w.saturating_sub(gap), content_h),
-                pane(mid_w + gap, top, w - mid_w - gap, content_h),
-            ),
-        };
         for t in &self.tabs {
-            let bounds = if t.id == self.active {
-                Some(primary.clone())
-            } else if split.as_ref().map(|(sec, _)| *sec == t.id).unwrap_or(false) {
-                Some(secondary.clone())
-            } else {
-                None
-            };
-            match bounds {
-                Some(r) => {
-                    let _ = t.webview.set_bounds(r);
-                    let _ = t.webview.set_visible(true);
-                }
-                None => {
-                    let _ = t.webview.set_visible(false);
-                }
+            // Versteckte Tabs brauchen keine Bounds: beim Aktivieren layoutet activate() neu.
+            if t.id == self.active {
+                let _ = t.webview.set_bounds(Rect {
+                    position: Position::Physical(PhysicalPosition::new(0, top as i32)),
+                    size: Size::Physical(PhysicalSize::new(w, content_h)),
+                });
             }
+            let _ = t.webview.set_visible(t.id == self.active);
         }
         // Content-Webviews werden nach der Chrome-Webview erzeugt und liegen im
         // Z-Order darüber -> Chrome-Leiste nach jedem Layout wieder nach oben.
@@ -1494,19 +1366,7 @@ impl Browser {
             return;
         }
         self.tabs_dirty = false;
-        let list = self
-            .tabs
-            .iter()
-            .map(|t| {
-                let side = match &self.split {
-                    Some((sec, side)) if *sec == t.id => side.as_str(),
-                    Some(_) if t.id == self.active => "primary",
-                    _ => "",
-                };
-                tab_json(t, side)
-            })
-            .collect::<Vec<_>>()
-            .join(",");
+        let list = self.tabs.iter().map(tab_json).collect::<Vec<_>>().join(",");
         let groups = self.groups_json();
         let _ = self.chrome.evaluate_script(&format!(
             "window.profox && profox.setTabs([{list}], {}, {}, [{groups}]);",
@@ -1568,7 +1428,6 @@ impl Browser {
             }
             self.tabs.push(tab);
             self.active = id;
-            self.clear_split();
         }
         self.layout();
         self.raise_chrome();
@@ -2027,32 +1886,6 @@ impl Browser {
                 let _ = std::fs::create_dir_all(&dir);
                 let _ = crate::hidden(std::process::Command::new("explorer")).arg(&dir).spawn();
             }
-            // Splitscreen: zweiten Tab neben den aktiven legen (left/right/top/bottom).
-            "cc:splitset" => {
-                let mut it = arg.split_whitespace();
-                let id = it.next().and_then(|v| v.parse::<u64>().ok());
-                let side = it.next().unwrap_or("right");
-                let valid = matches!(side, "left" | "right" | "top" | "bottom");
-                match id {
-                    Some(id) if valid && id != self.active && self.tabs.iter().any(|t| t.id == id) => {
-                        self.split = Some((id, side.to_string()));
-                        if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
-                            let _ = t.webview.set_memory_usage_level(wry::MemoryUsageLevel::Normal);
-                        }
-                        self.layout();
-                        self.push_tabs();
-                    }
-                    _ => self.toast("error", "Split", "Nur ein anderer Tab kann angeheftet werden"),
-                }
-            }
-            "cc:splitclose" => {
-                if self.split.is_some() {
-                    self.clear_split();
-                    self.layout();
-                    self.push_tabs();
-                    self.focus_active();
-                }
-            }
             "cc:extremove" => {
                 // Nur direkte Unterordner des Extensions-Ordners, nie Pfade mit Trennern.
                 let folder = arg.trim();
@@ -2204,12 +2037,7 @@ impl Browser {
         match self.tab_owner(id) {
             Some(0) => {
                 let Some(idx) = self.tabs.iter().position(|t| t.id == id) else { return };
-                let was_active = self.active == id;
-                let was_split = self.split.as_ref().map(|(sec, _)| *sec == id).unwrap_or(false);
                 self.tabs.remove(idx);
-                if was_active || was_split {
-                    self.clear_split();
-                }
                 if self.tabs.is_empty() {
                     // Mit offenen Nebenfenstern bleibt die App am Leben -> Hauptfenster neu starten.
                     if self.windows.is_empty() {
@@ -2766,153 +2594,9 @@ impl Browser {
         // dnd.js liefert CSS-px; GetCursorPos ist physikalisch und exakt.
         let pt = cursor_pos().unwrap_or(((sx as f64 * scale) as i32, (sy as f64 * scale) as i32));
         match self.window_index_at(pt.0, pt.1) {
-            Some(t) if t == src => {
-                // Im eigenen Fenster über der Seitenfläche losgelassen: an den Rand = Split (Windows-Snap).
-                if src == 0 && tab_id != self.active {
-                    if let Some(side) = self.snap_side(pt.0, pt.1) {
-                        self.split = Some((tab_id, side.to_string()));
-                        if let Some(t) = self.tabs.iter().find(|t| t.id == tab_id) {
-                            let _ = t.webview.set_memory_usage_level(wry::MemoryUsageLevel::Normal);
-                        }
-                        self.layout();
-                        self.push_tabs();
-                    }
-                }
-            }
+            Some(t) if t == src => {} // im eigenen Fenster losgelassen
             Some(t) => self.merge_tab(tab_id, t),
             None => self.tear_off(elwt, tab_id, (pt.0 - 80, pt.1 - 12)),
-        }
-    }
-
-    /// Split-Seite für einen Drop im Hauptfenster: nahe Rand (20%-Zone) der nächstgelegene.
-    fn snap_side(&self, x: i32, y: i32) -> Option<&'static str> {
-        let pos = self.window.outer_position().ok()?;
-        let (w, h, scale) = self.size();
-        snap_side_at(x - pos.x, y - pos.y, w as i32, h as i32, (CHROME_H * scale) as i32)
-    }
-
-    /// Position der Split-Trennlinie (Fenster-Pixel): (vertikal?, Koordinate).
-    fn split_divider(&self) -> Option<(bool, f64)> {
-        let (sec, side) = self.split.as_ref()?;
-        if *sec == self.active || !self.tabs.iter().any(|t| t.id == *sec) {
-            return None;
-        }
-        let (w, h, scale) = self.size();
-        let bar = (CHROME_H * scale) as f64;
-        let pos = self.split_pos.clamp(0.15, 0.85);
-        match side.as_str() {
-            "top" | "bottom" => Some((false, bar + (h as f64 - bar) * pos)),
-            _ => Some((true, w as f64 * pos)),
-        }
-    }
-
-    /// Maus bewegt: während des Ziehens die Trennlinie verschieben.
-    fn split_cursor_moved(&mut self, x: f64, y: f64) {
-        self.split_cursor = (x, y);
-        // Hover an der Trennlinie: Akzent-Griff in beiden Flächen ein-/ausblenden.
-        match self.split_divider() {
-            Some((vertical, at)) => {
-                let near = if vertical { (x - at).abs() <= 8.0 } else { (y - at).abs() <= 8.0 };
-                if near != self.split_hover {
-                    self.split_hover = near;
-                    self.split_handle(near);
-                }
-            }
-            None => {
-                if self.split_hover {
-                    self.hide_split_handles();
-                }
-            }
-        }
-        if !self.split_drag {
-            return;
-        }
-        let (w, h, scale) = self.size();
-        let bar = (CHROME_H * scale) as f64;
-        let pos = match self.split.as_ref().map(|(_, s)| s.as_str()) {
-            Some("top") | Some("bottom") => (y - bar) / (h as f64 - bar).max(1.0),
-            _ => x / w.max(1) as f64,
-        };
-        self.split_pos = pos.clamp(0.15, 0.85);
-        self.layout();
-    }
-
-    /// Maustaste gedrückt: nahe der Trennlinie beginnt das Ziehen (mit Maus-Capture).
-    fn split_press(&mut self) {
-        let Some((vertical, at)) = self.split_divider() else { return };
-        let (x, y) = self.split_cursor;
-        let near = if vertical { (x - at).abs() <= 8.0 } else { (y - at).abs() <= 8.0 };
-        if near {
-            self.split_drag = true;
-            mouse_capture(&self.window, true);
-        }
-    }
-
-    fn split_release(&mut self) {
-        if self.split_drag {
-            self.split_drag = false;
-            mouse_capture(&self.window, false);
-            // Verhältnis merken: beim nächsten Start steht die Trennlinie wieder dort.
-            if let Some(o) = self.profile.as_object_mut() {
-                let s = o.entry("settings").or_insert_with(|| serde_json::json!({}));
-                if let Some(so) = s.as_object_mut() {
-                    so.insert("splitpos".into(), serde_json::json!(format!("{:.4}", self.split_pos)));
-                }
-            }
-            self.save_profile();
-        }
-    }
-
-    /// Akzent-Griff an der Trennlinie in beiden Flächen ein-/ausblenden.
-    fn split_handle(&mut self, on: bool) {
-        let Some((sec, side)) = self.split.clone() else { return };
-        if sec == self.active || !self.tabs.iter().any(|t| t.id == sec) {
-            return;
-        }
-        // Seite des Griffs je Fläche: der Griff liegt immer an der Trennlinie.
-        let (a_side, b_side) = match side.as_str() {
-            "left" => ("left", "right"),
-            "top" => ("top", "bottom"),
-            "bottom" => ("bottom", "top"),
-            _ => ("right", "left"),
-        };
-        let accent = self.accent.clone();
-        for (id, s) in [(self.active, a_side), (sec, b_side)] {
-            if let Some(t) = self.tabs.iter().find(|t| t.id == id) {
-                let _ = t.webview.evaluate_script(&format!(
-                    "window.__glasseaSplit && window.__glasseaSplit({}, {}, {});",
-                    js_str(s),
-                    on,
-                    js_str(&accent)
-                ));
-            }
-        }
-    }
-
-    fn hide_split_handles(&mut self) {
-        for t in &self.tabs {
-            let _ = t.webview.evaluate_script("window.__glasseaSplit && window.__glasseaSplit('left', false);");
-        }
-        self.split_hover = false;
-    }
-
-    /// Split beenden: Griffe ausblenden und State löschen.
-    fn clear_split(&mut self) {
-        if self.split.is_some() {
-            self.hide_split_handles();
-            self.split = None;
-        }
-    }
-
-    /// Liegt die Fläche dieses Tabs am unteren Fensterrand? In Split-View oben/unten nur die untere.
-    fn pane_at_window_bottom(&self, id: u64) -> bool {
-        match &self.split {
-            Some((sec, side)) if *sec != self.active && self.tabs.iter().any(|t| t.id == *sec) => match side.as_str() {
-                "top" => id != *sec,   // aktiver Tab liegt unten
-                "bottom" => id == *sec, // zweiter Tab liegt unten
-                _ => true,             // links/rechts: beide Flächen reichen bis unten
-            },
-            _ => true,
         }
     }
 
@@ -3046,27 +2730,10 @@ impl Browser {
 
     fn activate(&mut self, id: u64) {
         if self.tabs.iter().any(|t| t.id == id) {
-            // Split offen: den anderen Tab aktivieren tauscht die Rollen statt den Split zu schließen.
-            // Den aktiven Tab erneut anklicken darf den Split nicht beenden.
-            if id != self.active {
-                if let Some((sec, side)) = self.split.take() {
-                    self.hide_split_handles();
-                    if id == sec {
-                        let other = match side.as_str() {
-                            "left" => "right",
-                            "right" => "left",
-                            "top" => "bottom",
-                            _ => "top",
-                        };
-                        self.split = Some((self.active, other.to_string()));
-                    }
-                }
-            }
             self.active = id;
-            // Speicher: sichtbare Tabs (aktiv + Split) laufen auf Normal, alle anderen auf Low.
+            // Speicher: nur der aktive Tab läuft auf Normal, alle anderen auf Low.
             for t in &self.tabs {
-                let visible = t.id == id || self.split.as_ref().map(|(s, _)| *s == t.id).unwrap_or(false);
-                let _ = t.webview.set_memory_usage_level(if visible {
+                let _ = t.webview.set_memory_usage_level(if t.id == id {
                     wry::MemoryUsageLevel::Normal
                 } else {
                     wry::MemoryUsageLevel::Low
@@ -4218,8 +3885,8 @@ impl Browser {
                 self.start_cfg = v;
             }
             "shelfhot" => {
-                // Nur die Fläche am unteren Fensterrand öffnet das Shelf – nicht die Split-Trennlinie.
-                if w == 0 && !self.uspace && self.pane_at_window_bottom(id) {
+                // Unterer Rand der Seitenfläche (nur Hauptfenster).
+                if w == 0 && !self.uspace {
                     self.open_shelf();
                 }
             }
@@ -4354,10 +4021,7 @@ impl Browser {
             }
             "shelfopen" => {
                 // Unterer Rand: Lesezeichen-Shelf über die volle Fensterbreite.
-                // Bei aktivem Split entscheidet die Seiten-Meldung 'shelfhot', welche Fläche am Boden liegt.
-                if self.split.is_none() {
-                    self.open_shelf();
-                }
+                self.open_shelf();
             }
             _ if msg.starts_with("opennewtab ") => {
                 // Nur echte Web-URLs - keine javascript:/data:-Injection über das Kontextmenü.
@@ -4537,11 +4201,6 @@ fn main() -> wry::Result<()> {
         pin_busy: false,
         accent,
         peek: false,
-        split: None,
-        split_pos: 0.5,
-        split_drag: false,
-        split_hover: false,
-        split_cursor: (0.0, 0.0),
         chrome_shown: true,
         uspace: false,
         bar_menu: false,
@@ -4558,8 +4217,6 @@ fn main() -> wry::Result<()> {
         last_layout: (init_size.width, init_size.height, init_scale),
         last_maximized: init_maximized,
     };
-    // Gemerktes Split-Verhältnis aus dem Profil übernehmen.
-    browser.split_pos = split_pos_from(&browser.profile);
     browser.layout();
     browser.push_tabs();
     browser.flush_tabs();
@@ -4631,22 +4288,6 @@ fn main() -> wry::Result<()> {
                     if key != w.last_layout {
                         w.last_layout = key;
                         w.layout();
-                    }
-                }
-            }
-            // Trennlinie im Split: Position merken, beim Ziehen mit Maus-Capture verschieben.
-            Event::WindowEvent { window_id, event: WindowEvent::CursorMoved { position, .. }, .. } => {
-                if window_id == browser.window.id() {
-                    browser.split_cursor_moved(position.x, position.y);
-                }
-            }
-            Event::WindowEvent { window_id,
-                event: WindowEvent::MouseInput { state, button: MouseButton::Left, .. }, .. } => {
-                if window_id == browser.window.id() {
-                    match state {
-                        ElementState::Pressed => browser.split_press(),
-                        ElementState::Released => browser.split_release(),
-                        _ => {}
                     }
                 }
             }
@@ -4890,26 +4531,6 @@ mod tests {
         assert_eq!(super::extensions::folder_name("uBlock Origin").as_deref(), Some("uBlock Origin"));
         assert_eq!(super::extensions::folder_name("a/b:c").as_deref(), Some("a_b_c"));
         assert_eq!(super::extensions::folder_name("..."), None);
-    }
-
-    #[test]
-    fn snap_side_picks_nearest_edge_zone() {
-        // Fenster 1200x800, Leiste 76px: nur die 20%-Zonen am Rand snapen.
-        assert_eq!(super::snap_side_at(60, 400, 1200, 800, 76), Some("left"));
-        assert_eq!(super::snap_side_at(1140, 400, 1200, 800, 76), Some("right"));
-        assert_eq!(super::snap_side_at(600, 780, 1200, 800, 76), Some("bottom"));
-        assert_eq!(super::snap_side_at(600, 100, 1200, 800, 76), Some("top"));
-        assert_eq!(super::snap_side_at(600, 400, 1200, 800, 76), None);
-        assert_eq!(super::snap_side_at(60, 30, 1200, 800, 76), None); // in der Leiste
-    }
-
-    #[test]
-    fn split_pos_reads_profile_and_clamps() {
-        let p = |v: serde_json::Value| serde_json::json!({ "settings": { "splitpos": v } });
-        assert_eq!(super::split_pos_from(&p(serde_json::json!("0.3"))), 0.3);
-        assert_eq!(super::split_pos_from(&p(serde_json::json!(0.7))), 0.7);
-        assert_eq!(super::split_pos_from(&p(serde_json::json!("0.01"))), 0.15);
-        assert_eq!(super::split_pos_from(&serde_json::json!({})), 0.5);
     }
 
     #[test]
