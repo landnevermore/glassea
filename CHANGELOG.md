@@ -5,6 +5,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follo
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-23
+
+### Fixed
+- Die Windows-Suche öffnete die PWA-Verknüpfung statt des Browsers: eine mitgegebene URL gewinnt jetzt über `--app`.
+
 ## [0.6.0] - 2026-12-23
 
 ### Security
