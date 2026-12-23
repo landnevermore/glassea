@@ -957,6 +957,84 @@ fn extensions_registered() -> bool {
     let prefs = data_dir().join("webview").join("EBWebView").join("Default").join("Secure Preferences");
     extensions::all_registered(&dir, &prefs)
 }
+/// Desktop- und Startmenü-Verknüpfung einer Web-App.
+fn app_shortcut_paths(app: &pwa::App) -> Vec<PathBuf> {
+    let name = extensions::folder_name(&app.name).unwrap_or_else(|| "App".into());
+    let mut out = Vec::new();
+    if let Ok(p) = std::env::var("USERPROFILE") {
+        out.push(PathBuf::from(p).join("Desktop").join(format!("{name}.lnk")));
+    }
+    if let Ok(p) = std::env::var("APPDATA") {
+        out.push(
+            PathBuf::from(p)
+                .join("Microsoft")
+                .join("Windows")
+                .join("Start Menu")
+                .join("Programs")
+                .join("Glassea")
+                .join(format!("{name}.lnk")),
+        );
+    }
+    out
+}
+
+/// Icon einer Web-App als .ico unter profox-data/apps/<id> ablegen (Data-URL oder HTTP).
+fn app_icon_file(app: &pwa::App) -> Option<PathBuf> {
+    let dir = data_dir().join("apps").join(extensions::folder_name(&app.id)?);
+    let ico = dir.join("icon.ico");
+    if ico.exists() {
+        return Some(ico);
+    }
+    let bytes = if app.icon.starts_with("data:") {
+        pwa::decode_data_url(&app.icon)?.1
+    } else if app.icon.starts_with("http") {
+        use std::io::Read;
+        let mut b = Vec::new();
+        ureq::get(&app.icon).call().ok()?.into_reader().read_to_end(&mut b).ok()?;
+        b
+    } else {
+        return None;
+    };
+    let ico_bytes = if bytes.starts_with(b"\x89PNG") {
+        pwa::png_to_ico(&bytes)?
+    } else if bytes.starts_with(&[0, 0, 1, 0]) {
+        bytes // schon ein ICO
+    } else {
+        return None; // SVG & Co. können keine ICO-Datei werden
+    };
+    std::fs::create_dir_all(&dir).ok()?;
+    std::fs::write(&ico, ico_bytes).ok()?;
+    Some(ico)
+}
+
+/// .lnk schreiben: Ziel glassea.exe --app <id>, mit Icon und Beschreibung.
+fn write_app_shortcut(app: &pwa::App, lnk: &std::path::Path, icon: Option<&std::path::Path>) -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    if let Some(dir) = lnk.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    // PowerShell-Einfachstrings: ' wird verdoppelt.
+    let esc = |s: &str| s.replace('\'', "''");
+    let icon_cmd = icon
+        .map(|i| format!("$s.IconLocation='{}';", esc(&i.to_string_lossy())))
+        .unwrap_or_default();
+    let ps = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');\
+         $s.TargetPath='{}';$s.Arguments='--app {}';$s.WorkingDirectory='{}';$s.Description='{}';{}$s.Save()",
+        esc(&lnk.to_string_lossy()),
+        esc(&exe.to_string_lossy()),
+        esc(&app.id),
+        esc(&exe.parent().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()),
+        esc(&app.name),
+        icon_cmd
+    );
+    crate::hidden(std::process::Command::new("powershell"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
 /// Installierte Extensions (Unterordner von profox-data\extensions) mit Manifest-Daten.
 fn extensions_list() -> Vec<serde_json::Value> {
     let mut out: Vec<serde_json::Value> = std::fs::read_dir(data_dir().join("extensions"))
@@ -1721,11 +1799,38 @@ impl Browser {
             "cc:appremove" => {
                 let id = arg.trim();
                 let name = self.pwa.get(id).map(|a| a.name.clone()).unwrap_or_else(|| id.to_string());
+                if let Some(app) = self.pwa.get(id).cloned() {
+                    // Verknüpfungen und App-Daten mit entfernen.
+                    for lnk in app_shortcut_paths(&app) {
+                        let _ = std::fs::remove_file(&lnk);
+                    }
+                    if let Some(dir) = extensions::folder_name(&app.id) {
+                        let _ = std::fs::remove_dir_all(data_dir().join("apps").join(dir));
+                    }
+                }
                 if self.pwa.remove(id) {
                     self.pwa.save();
                     self.uspace_view = Some("apps".into());
                     self.show_user_space();
                     self.toast("info", "App entfernt", &name);
+                }
+            }
+            // Desktop-/Startmenü-Verknüpfung einer Web-App anlegen.
+            "cc:appshortcut" => {
+                let mut it = arg.split_whitespace();
+                let id = it.next().unwrap_or("");
+                let target = it.next().unwrap_or("desktop");
+                let Some(app) = self.pwa.get(id).cloned() else { return };
+                let paths = app_shortcut_paths(&app);
+                let lnk = if target == "start" { paths.get(1) } else { paths.get(0) };
+                if let Some(lnk) = lnk {
+                    let icon = app_icon_file(&app);
+                    if write_app_shortcut(&app, lnk, icon.as_deref()) {
+                        self.toast("success", "App", &format!("{}: {}", app.name,
+                            if target == "start" { "Startmenü" } else { "Desktop" }));
+                    } else {
+                        self.toast("error", "App", "Verknüpfung fehlgeschlagen");
+                    }
                 }
             }
             "cc:navnewtab" => {
@@ -4240,8 +4345,13 @@ fn main() -> wry::Result<()> {
     browser.flush_tabs();
     browser.push_bookmarks();
 
-    // Aufruf aus der Windows-Suche/Shell: URL direkt öffnen, freien Begriff suchen.
-    if let Some(arg) = std::env::args().skip(1).find(|a| !a.starts_with('-') && !a.trim().is_empty()) {
+    // Start aus einer Desktop-/Startmenü-Verknüpfung: --app <id> öffnet die Web-App im App-Modus.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let app_id = args.iter().position(|a| a == "--app").and_then(|i| args.get(i + 1)).cloned();
+    if let Some(id) = app_id {
+        browser.open_app(&id);
+    } else if let Some(arg) = args.iter().find(|a| !a.starts_with('-') && !a.trim().is_empty()) {
+        // Aufruf aus der Windows-Suche/Shell: URL direkt öffnen, freien Begriff suchen.
         let arg = arg.trim().to_string();
         let url = if arg.contains("://") {
             arg

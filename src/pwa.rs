@@ -302,6 +302,56 @@ impl Store {
     }
 }
 
+/// Data-URL (`data:image/png;base64,...`) in MIME-Typ und Bytes zerlegen.
+pub fn decode_data_url(url: &str) -> Option<(String, Vec<u8>)> {
+    let rest = url.strip_prefix("data:")?;
+    let (head, payload) = rest.split_once(',')?;
+    let mut parts = head.split(';');
+    let mime = parts.next().unwrap_or("").to_string();
+    let bytes = if parts.any(|p| p.eq_ignore_ascii_case("base64")) {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.decode(payload.trim()).ok()?
+    } else {
+        percent_decode(payload)
+    };
+    Some((mime, bytes))
+}
+
+/// Minimales Prozent-Dekodieren für seltene nicht-base64 Data-URLs.
+fn percent_decode(s: &str) -> Vec<u8> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Ok(v) = u8::from_str_radix(&String::from_utf8_lossy(&b[i + 1..i + 3]), 16) {
+                out.push(v);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    out
+}
+
+/// PNG-Bytes in einen ICO-Container packen (Windows akzeptiert PNG-Frames in ICO-Dateien).
+pub fn png_to_ico(png: &[u8]) -> Option<Vec<u8>> {
+    if png.get(..8)? != b"\x89PNG\r\n\x1a\n" {
+        return None;
+    }
+    let mut out = Vec::with_capacity(png.len() + 22);
+    out.extend_from_slice(&[0, 0, 1, 0, 1, 0]); // ICONDIR: 1 Icon
+    out.extend_from_slice(&[0, 0, 0, 0]); // 256x256, Farbanzahl, reserviert
+    out.extend_from_slice(&1u16.to_le_bytes()); // planes
+    out.extend_from_slice(&32u16.to_le_bytes()); // bits
+    out.extend_from_slice(&(png.len() as u32).to_le_bytes());
+    out.extend_from_slice(&22u32.to_le_bytes());
+    out.extend_from_slice(png);
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -354,8 +404,22 @@ mod tests {
     }
 
     #[test]
-    fn store_upsert_and_remove() {
-        let p = std::env::temp_dir().join("glassea-pwa-test.json");
+    fn decodes_data_url_and_wraps_png_as_ico() {
+        let (mime, bytes) = decode_data_url("data:image/png;base64,iVBORw0KGgo=").unwrap();
+        assert_eq!(mime, "image/png");
+        assert_eq!(bytes, b"\x89PNG\r\n\x1a\n");
+        assert!(decode_data_url("https://ex.com/i.png").is_none());
+
+        let png = b"\x89PNG\r\n\x1a\nrest".to_vec();
+        let ico = png_to_ico(&png).unwrap();
+        assert_eq!(&ico[..6], &[0, 0, 1, 0, 1, 0]);
+        assert_eq!(u32::from_le_bytes(ico[14..18].try_into().unwrap()) as usize, png.len());
+        assert_eq!(&ico[22..], &png[..]);
+        assert!(png_to_ico(b"nope").is_none());
+    }
+
+    #[test]
+    fn store_upsert_and_remove() {        let p = std::env::temp_dir().join("glassea-pwa-test.json");
         let _ = std::fs::remove_file(&p);
         let mut s = Store::load(&p);
         let app = App { id: "x".into(), name: "X".into(), ..Default::default() };

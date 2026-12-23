@@ -1619,7 +1619,10 @@
       apps.forEach((a) => {
         const del = vBtn('Entfernen', () => confirmBtn(del, 'Wirklich entfernen?', () => post('cc:appremove ' + a.id)));
         vRow(a.name || a.start_url, a.start_url,
-          [vBtn('Öffnen', () => { closeUspace(); post('cc:appopen ' + a.id); }), del]);
+          [vBtn('Öffnen', () => { closeUspace(); post('cc:appopen ' + a.id); }),
+           vBtn('Desktop', () => post('cc:appshortcut ' + a.id + ' desktop')),
+           vBtn('Startmenü', () => post('cc:appshortcut ' + a.id + ' start')),
+           del]);
       });
     });
     const openWidgets = () => openView('Widgets', () => {

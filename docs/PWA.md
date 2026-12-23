@@ -8,7 +8,10 @@ Ziel: PWAs getrennt behandeln, an die Taskleiste heften, Favicon zuverlässig sp
 
 - `src/pwa.rs`: Store installierter Apps (`profox-data/pwa.json`), Manifest-Erkennung, App-Modus mit eigener Titelleiste.
 - Installieren über „Als App installieren“ (User Space / Kontextmenü), Entfernen in der Apps-View.
-- Kein Taskleisten-Pinning, kein gespeichertes Icon außer dem Manifest-Wert, kein Devkit.
+- **Desktop-/Startmenü-Verknüpfungen:** In der Apps-View pro App „Desktop“ oder „Startmenü“ – die
+  `.lnk` startet `glassea.exe --app <id>` mit gespeichertem Icon (`profox-data/apps/<id>/icon.ico`,
+  aus Data-URL oder HTTP-Icon als PNG→ICO). Entfernen löscht Verknüpfungen und App-Daten mit.
+- Noch offen: AppUserModelID in der Verknüpfung, Icon-Aktualisierung, Devkit.
 
 ## Getrennte Behandlung
 
