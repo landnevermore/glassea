@@ -23,7 +23,7 @@ use wry::{
     WebViewBuilderExtWindows, WebViewExtWindows,
 };
 
-const CHROME_H: f64 = 86.0; // Tab-Zeile (46, inkl. Schattenzone) + Such-Zeile (40)
+const CHROME_H: f64 = 76.0; // Tab-Zeile (36) + Such-Zeile (40)
 const SHADOW_PAD: f64 = 8.0; // transparente Zone unter der Leiste, damit Schatten nicht abgeschnitten werden
 const APP_CONTROLS_W: f64 = 152.0; // rechte Zone der App-Titelleiste: User-Space-Button + Fenster-Buttons
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
