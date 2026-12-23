@@ -1380,7 +1380,7 @@ impl Browser {
             position: Position::Physical(PhysicalPosition::new(x as i32, y as i32)),
             size: Size::Physical(PhysicalSize::new(pw, ph)),
         };
-        let gap = (10.0 * scale) as u32; // sichtbare Trennlinie zwischen den beiden Flächen (auch Greifzone)
+        let gap = (6.0 * scale) as u32; // sichtbare Trennlinie zwischen den beiden Flächen (auch Greifzone)
         let pos = self.split_pos.clamp(0.15, 0.85);
         let mid_w = (w as f64 * pos) as u32;
         let mid_h = (content_h as f64 * pos) as u32;
