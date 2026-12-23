@@ -1558,6 +1558,13 @@
             display: '-webkit-box', WebkitLineClamp: '2', WebkitBoxOrient: 'vertical', overflow: 'hidden' },
             e.description));
         }
+        if (e.options || e.managed) {
+          const bits = [];
+          if (e.options) bits.push('Options-Seite (in WebView2 nicht erreichbar)');
+          if (e.managed) bits.push(e.managed + ' Policy-Felder (nur per Enterprise-Policy)');
+          card.append(mk('div', { color: C.sub, fontSize: U.FS_META, lineHeight: '1.5' },
+            'Einstellungen: ' + bits.join(' · ')));
+        }
         const acts = mk('div', { display: 'flex', gap: '10px', flexWrap: 'wrap' });
         const del = vBtn('Entfernen', () => confirmBtn(del, 'Wirklich entfernen?', () => post('cc:extremove ' + (e.folder || e.name))));
         acts.append(del);

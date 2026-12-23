@@ -968,8 +968,10 @@ fn extensions_list() -> Vec<serde_json::Value> {
             let folder = e.file_name().to_string_lossy().into_owned();
             let (name, description, version, mv) = extensions::describe(&e.path())
                 .unwrap_or_else(|| (folder.clone(), String::new(), "?".into(), 0));
+            let (options, managed) = extensions::settings_info(&e.path());
             serde_json::json!({ "name": name, "description": description, "version": version,
-                "mv": mv, "folder": folder, "icon": extensions::icon_data_url(&e.path()).unwrap_or_default() })
+                "mv": mv, "folder": folder, "icon": extensions::icon_data_url(&e.path()).unwrap_or_default(),
+                "options": options, "managed": managed })
         })
         .collect();
     out.sort_by_key(|v| v["name"].as_str().unwrap_or("").to_lowercase());

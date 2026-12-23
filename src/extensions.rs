@@ -64,6 +64,21 @@ pub fn describe(dir: &Path) -> Option<(String, String, String, u64)> {
     Some((localize("name"), localize("description"), version, mv))
 }
 
+/// Hat die Extension eine Options-Seite bzw. per Enterprise-Policy verwaltbare Einstellungen?
+/// (options-Seite, Anzahl der managed-storage-Felder)
+pub fn settings_info(dir: &Path) -> (bool, usize) {
+    let Ok(raw) = std::fs::read_to_string(dir.join("manifest.json")) else { return (false, 0) };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) else { return (false, 0) };
+    let options = !v["options_ui"].is_null() || !v["options_page"].is_null();
+    let managed = v["storage"]["managed_schema"]
+        .as_str()
+        .and_then(|p| std::fs::read_to_string(dir.join(p)).ok())
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|s| s["properties"].as_object().map(|o| o.len()))
+        .unwrap_or(0);
+    (options, managed)
+}
+
 /// Icon der Extension als Data-URL: die Leisten-Webview darf keine lokalen Dateien laden.
 pub fn icon_data_url(dir: &Path) -> Option<String> {
     let raw = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
