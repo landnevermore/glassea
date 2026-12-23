@@ -43,12 +43,10 @@
   #appident { display: none; align-items: center; gap: 8px; flex: 1; min-width: 0; padding-left: 4px; }
   #appident img { width: 16px; height: 16px; border-radius: 4px; flex: none; }
   #appident .an { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
-  #appident .aexit { border: 0; background: none; color: var(--muted); width: 24px; height: 24px;
     border-radius: 6px; cursor: pointer; display: grid; place-items: center; flex: none; }
-  #appident .aexit:hover { background: var(--layer); color: var(--text); }
   :root.appmode #appident { display: flex; }
   :root.appmode.overlay #appident { display: none; }
-  :root.appmode #tabs, :root.appmode #newtab, :root.appmode #searchrow { display: none; }
+  :root.appmode #tabs, :root.appmode #newtab, :root.appmode #searchrow, :root.appmode #ccbtn { display: none; }
   :root.appmode #tabrow { padding: 0 6px 0 10px; }
   :root.appmode #tabrow .wbtn, :root.appmode #tabrow .btn { color: var(--app-fg, var(--muted)); }
   :root.appmode #closewin:hover { color: #fff; }
@@ -227,7 +225,6 @@
   <div id="appident">
     <img id="appicon" alt="">
     <span class="an" id="appname"></span>
-    <button class="aexit" id="appexit" title="Im Browser öffnen" aria-label="Im Browser öffnen"><svg class="icon"><use href="#i-external"/></svg></button>
   </div>
   <div id="tabs" role="tablist"></div>
   <button id="newtab" title="Neuer Tab (Ctrl+T)" aria-label="Neuer Tab"><svg class="icon"><use href="#i-plus"/></svg></button>
@@ -699,7 +696,11 @@
     document.body.append(box);
     barMenuEl = box;
   };
-  $('#ccwrap').addEventListener('contextmenu', (ev) => { ev.stopPropagation(); quickMenu(ev); });
+  $('#ccwrap').addEventListener('contextmenu', (ev) => {
+    ev.stopPropagation();
+    if (document.documentElement.classList.contains('appmode')) return; // Apps haben keinen User Space
+    quickMenu(ev);
+  });
 
   // Downloads in der Leiste: Pill im User-Space-Button + Quickview-Panel (Firefox-Stil).
   let dlActive = 0, dlList = [], dlPanelEl = null, dlExpanded = false;
@@ -833,7 +834,8 @@
   let dlLastPct = -1;
   const renderDlPill = () => {
     const q = $('#dlq');
-    q.hidden = dlActive <= 0 && !dlDone;
+    // In App-Fenstern (standalone) nur laufende Downloads zeigen, kein Nachleuchten.
+    q.hidden = dlActive <= 0 && (!dlDone || document.documentElement.classList.contains('appmode'));
     if (dlActive <= 0 && !dlDone) {
       dlLastPct = -1;
       return;
@@ -3683,7 +3685,6 @@
   $('#min').onclick = () => send('min');
   $('#max').onclick = () => send('maxtoggle');
   $('#closewin').onclick = () => send('closewin');
-  $('#appexit').onclick = () => send('appexit');
 
   // Frameloses Fenster: Ziehen auf leerem Leistenbereich, Doppelklick = Maximieren
   let lastDown = 0;

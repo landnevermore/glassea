@@ -556,6 +556,7 @@ struct SubWindow {
     tabs_dirty: bool,
     uspace: bool, // Chrome deckt das ganze Fenster (Kontextmenü der Leiste braucht Platz)
     bar_menu: bool,
+    app: Option<pwa::App>, // gesetzt = App-Fenster (Titelleiste statt Browser-Leiste)
     last_layout: (u32, u32, f64),
     window: Window,
 }
@@ -566,19 +567,32 @@ impl SubWindow {
         (s.width, s.height, self.window.scale_factor())
     }
 
-    /// Gleiche Geometrie wie Browser::layout – ohne App-Modus/User-Space-Daten des Hauptfensters.
+    /// Gleiche Geometrie wie Browser::layout – im App-Modus als Titelleiste der Web-App.
     fn layout(&self) {
         let (w, h, scale) = self.size();
         let bar = (CHROME_H * scale) as u32;
         let fullscreen = self.window.fullscreen().is_some();
-        let ch = if self.uspace || self.bar_menu { h } else { bar + (SHADOW_PAD * scale) as u32 };
+        let app = self.app.as_ref();
+        let ch = if self.uspace || self.bar_menu {
+            h
+        } else if app.is_some() {
+            (32.0 * scale) as u32
+        } else {
+            bar + (SHADOW_PAD * scale) as u32
+        };
         let _ = self.chrome.set_bounds(Rect {
             position: Position::Physical(PhysicalPosition::new(0, 0)),
             size: Size::Physical(PhysicalSize::new(w, ch)),
         });
         let _ = self.chrome.set_visible(true);
-        // Fullscreen: Seite full-bleed, Leiste liegt darüber.
-        let top = if fullscreen { 0 } else { bar };
+        // Fullscreen: Seite full-bleed, Leiste liegt darüber. App: Inhalt unter der Titelleiste.
+        let top = if fullscreen {
+            0
+        } else if app.is_some() {
+            ch
+        } else {
+            bar
+        };
         let content_h = h.saturating_sub(top);
         for t in &self.tabs {
             if t.id == self.active {
@@ -588,6 +602,23 @@ impl SubWindow {
                 });
             }
             let _ = t.webview.set_visible(t.id == self.active);
+        }
+        // Leiste wird im App-Fenster zur Titelleiste der Web-App (Name, Icon, kein Browser-Chrome).
+        match app {
+            Some(a) => {
+                let data = serde_json::json!({
+                    "name": a.name,
+                    "icon": a.icon,
+                    "background": if a.background_color.is_empty() { &a.theme_color } else { &a.background_color },
+                    "color": "",
+                    "overlay": false,
+                    "height": 32.0,
+                });
+                let _ = self.chrome.evaluate_script(&format!("profox.setAppMode({data});"));
+            }
+            None => {
+                let _ = self.chrome.evaluate_script("profox.setAppMode(null);");
+            }
         }
         self.raise_chrome();
     }
@@ -740,7 +771,8 @@ struct Browser {
     tabs_dirty: bool, // Tab-Leiste neu schieben – gesammelt, einmal pro Event-Loop-Runde
     star_cache: Option<(String, bool)>, // Stern-Zustand je aktiver URL statt Baum-Walk je Titel-Event
     last_layout: (u32, u32, f64), // zuletzt gelayoutete Größe + Skalierung (Resize-Events kommen im Rudel)
-    last_maximized: bool, // Maximiert-Zustand – Caption-Stile nur bei Wechsel neu setzen
+    last_maximized: bool,
+    standalone: bool, // per --app gestartet: nur das App-Fenster ist sichtbar // Maximiert-Zustand – Caption-Stile nur bei Wechsel neu setzen
 }
 
 /// Hintergrund einer Seiten-Webview (RGBA für WebView2 + CSS-Farbe fürs Ausblenden).
@@ -1522,39 +1554,35 @@ impl Browser {
         self.focus_active();
     }
 
-    /// Installierte Web-App in einem App-Tab öffnen.
-    fn open_app(&mut self, id: &str) {
+    /// Installierte Web-App in einem eigenen App-Fenster öffnen: fühlt sich standalone an,
+    /// dahinter steckt weiter Glassea (gleiches Profil, gleiche Leiste in App-Modus).
+    fn open_app(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, id: &str) {
         let Some(app) = self.pwa.get(id).cloned() else { return };
         self.close_user_space();
-        let tab_id = self.next_id;
-        self.next_id += 1;
-        // Frühes Init-Script: navigator.windowControlsOverlay + CSS-Variablen stehen
-        // der App schon vor ihrem ersten Script zur Verfügung (echtes WCO liefert das auch).
-        let (w, _, scale) = self.size();
-        let geom = serde_json::json!({
-            "x": 0,
-            "y": 0,
-            "width": (w as f64 / scale - APP_CONTROLS_W).max(0.0),
-            "height": pwa::Titlebar::default().height,
-            "visible": app.overlay(),
-            "color": "",
-        });
-        let boot = format!("window.__glasseaBoot = {geom};");
-        let built = {
-            let Self { window, ctx, proxy, downloads, .. } = self;
-            build_tab(window, ctx, tab_id, proxy, downloads, "", &boot, true).ok()
-        };
-        let Some(mut tab) = built else { return };
-        tab.app = Some(app.clone());
-        tab.title = app.name.clone();
-        tab.url = app.start_url.clone();
-        let _ = tab.webview.load_url(&app.start_url);
-        self.tabs.push(tab);
-        self.active = tab_id;
-        self.layout();
-        self.raise_chrome();
-        self.push_tabs();
-        self.focus_active();
+        // Schon offen: Fenster nach vorn holen statt ein zweites zu öffnen.
+        if let Some(i) = self
+            .windows
+            .iter()
+            .position(|w| w.app.as_ref().map(|a| a.id == app.id).unwrap_or(false))
+        {
+            let _ = self.windows[i].window.set_focus();
+            self.focus_active_in(i + 1);
+            return;
+        }
+        let n = self.windows.len() as i32;
+        let Some(w) = self.spawn_window(elwt, (180 + n * 40, 140 + n * 40), None) else { return };
+        self.windows[w].app = Some(app.clone());
+        let _ = self.windows[w].window.set_title(&app.name);
+        let Some(tab_id) = self.open_tab_in(w + 1, &app.start_url, false, None) else { return };
+        if let Some(win) = self.windows.get_mut(w) {
+            if let Some(t) = win.tabs.iter_mut().find(|t| t.id == tab_id) {
+                t.app = Some(app);
+                t.title = t.app.as_ref().map(|a| a.name.clone()).unwrap_or_default();
+            }
+            win.layout();
+            win.push_tabs();
+        }
+        self.focus_active_in(w + 1);
     }
 
     /// App-Modus des aktiven Tabs beenden – der Tab bleibt als normaler Browser-Tab.
@@ -1789,12 +1817,12 @@ impl Browser {
         self.push_downloads();
     }
 
-    fn handle_cc(&mut self, msg: &str, cf: &mut ControlFlow) {
+    fn handle_cc(&mut self, elwt: &EventLoopWindowTarget<UserEvent>, msg: &str, cf: &mut ControlFlow) {
         let (cmd, arg) = msg.split_once(' ').unwrap_or((msg, ""));
         match cmd {
             "cc:newtab" => self.new_tab(),
             "cc:home" => self.show_start(),
-            "cc:appopen" => self.open_app(arg.trim()),
+            "cc:appopen" => self.open_app(elwt, arg.trim()),
             "cc:installcurrent" => self.install_pwa(self.active),
             "cc:appremove" => {
                 let id = arg.trim();
@@ -2451,7 +2479,8 @@ impl Browser {
             self.windows.remove(idx);
         }
         // Kein Nebenfenster mehr: Hauptfenster wieder zeigen, falls es versteckt war.
-        if self.windows.is_empty() {
+        // Ausnahme: standalone gestartete Apps - dort beendet der Aufrufer den Prozess.
+        if self.windows.is_empty() && !self.standalone {
             self.window.set_visible(true);
             if self.tabs.is_empty() {
                 self.new_tab();
@@ -2529,6 +2558,7 @@ impl Browser {
             tabs_dirty: true,
             uspace: false,
             bar_menu: false,
+            app: None,
             last_layout: (s.width, s.height, scale),
             window,
         });
@@ -2788,6 +2818,10 @@ impl Browser {
                 }
                 if cmd == "closewin" {
                     self.close_window(w - 1);
+                    // Standalone gestartete App: letztes App-Fenster zu = Prozess beenden.
+                    if self.standalone && self.windows.is_empty() {
+                        *cf = ControlFlow::Exit;
+                    }
                 }
                 return;
             }
@@ -3881,6 +3915,10 @@ impl Browser {
             }
             "focusurl" => self.focus_url(),
             "commandcenter" => {
+                // In App-Tabs gibt es keinen User Space (standalone-Gefühl).
+                if self.tabs.iter().find(|t| t.id == self.active).map(|t| t.app.is_some()).unwrap_or(false) {
+                    return;
+                }
                 self.peek = false;
                 self.show_user_space();
             }
@@ -3977,7 +4015,7 @@ impl Browser {
                 self.show_user_space();
             }
             "appexit" => self.exit_app(),
-            _ if cmd.starts_with("cc:") => self.handle_cc(msg, cf),
+            _ if cmd.starts_with("cc:") => self.handle_cc(elwt, msg, cf),
             _ => {}
         }
     }
@@ -4010,6 +4048,10 @@ impl Browser {
                 }
             }
             "commandcenter" => {
+                // In App-Fenstern gibt es keinen User Space (standalone-Gefuehl).
+                if w > 0 && self.windows.get(w - 1).map(|x| x.app.is_some()).unwrap_or(false) {
+                    return;
+                }
                 self.peek = false;
                 self.show_user_space();
             }
@@ -4339,6 +4381,7 @@ fn main() -> wry::Result<()> {
         star_cache: None,
         last_layout: (init_size.width, init_size.height, init_scale),
         last_maximized: init_maximized,
+        standalone: false,
     };
     browser.layout();
     browser.push_tabs();
@@ -4349,7 +4392,10 @@ fn main() -> wry::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let app_id = args.iter().position(|a| a == "--app").and_then(|i| args.get(i + 1)).cloned();
     if let Some(id) = app_id {
-        browser.open_app(&id);
+        browser.open_app(&event_loop, &id);
+        // Standalone: nur das App-Fenster zeigen - es fühlt sich wie eine eigene App an.
+        browser.standalone = true;
+        browser.window.set_visible(false);
     } else if let Some(arg) = args.iter().find(|a| !a.starts_with('-') && !a.trim().is_empty()) {
         // Aufruf aus der Windows-Suche/Shell: URL direkt öffnen, freien Begriff suchen.
         let arg = arg.trim().to_string();
@@ -4392,6 +4438,9 @@ fn main() -> wry::Result<()> {
                     *cf = ControlFlow::Exit;
                 } else if let Some(i) = browser.windows.iter().position(|w| w.window.id() == window_id) {
                     browser.close_window(i);
+                    if browser.standalone && browser.windows.is_empty() {
+                        *cf = ControlFlow::Exit;
+                    }
                 }
             }
             Event::WindowEvent { window_id, event: WindowEvent::Resized(size), .. } => {
