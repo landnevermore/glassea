@@ -708,6 +708,34 @@ fn set_app_user_model_id(id: &str) {
 #[cfg(not(windows))]
 fn set_app_user_model_id(_id: &str) {}
 
+/// Fenster-Icon aus einer .ico-Datei setzen (für Web-App-Fenster: das Icon der App selbst).
+#[cfg(windows)]
+fn apply_window_icon_from_file(window: &Window, ico: &std::path::Path) {
+    use tao::platform::windows::WindowExtWindows;
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn LoadImageW(inst: isize, name: *const u16, kind: u32, cx: i32, cy: i32, flags: u32) -> isize;
+        fn SendMessageW(hwnd: isize, msg: u32, wp: usize, lp: isize) -> isize;
+    }
+    const IMAGE_ICON: u32 = 1;
+    const LR_LOADFROMFILE: u32 = 0x10;
+    const WM_SETICON: u32 = 0x0080;
+    let wide: Vec<u16> = ico.to_string_lossy().encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let big = LoadImageW(0, wide.as_ptr(), IMAGE_ICON, 32, 32, LR_LOADFROMFILE);
+        let small = LoadImageW(0, wide.as_ptr(), IMAGE_ICON, 16, 16, LR_LOADFROMFILE);
+        let hwnd = window.hwnd();
+        if big != 0 {
+            SendMessageW(hwnd, WM_SETICON, 1, big); // ICON_BIG: Taskbar/Alt+Tab
+        }
+        if small != 0 {
+            SendMessageW(hwnd, WM_SETICON, 0, small); // ICON_SMALL: Titelleiste
+        }
+    }
+}
+#[cfg(not(windows))]
+fn apply_window_icon_from_file(_window: &Window, _ico: &std::path::Path) {}
+
 /// Top-Level-HWND unter einem Bildschirmpunkt: Webview-Kinder bis zum Wurzelfenster hochlaufen.
 #[cfg(windows)]
 fn root_window_at(x: i32, y: i32) -> Option<isize> {
@@ -1588,6 +1616,10 @@ impl Browser {
         let Some(w) = self.spawn_window(elwt, (180 + n * 40, 140 + n * 40), None) else { return };
         self.windows[w].app = Some(app.clone());
         let _ = self.windows[w].window.set_title(&app.name);
+        // Eigenes Icon der Web-App im Fenster (Taskbar/Titelleiste), nicht das Glassea-Logo.
+        if let Some(ico) = app_icon_file(&app) {
+            apply_window_icon_from_file(&self.windows[w].window, &ico);
+        }
         let Some(tab_id) = self.open_tab_in(w + 1, &app.start_url, false, None) else { return };
         if let Some(win) = self.windows.get_mut(w) {
             if let Some(t) = win.tabs.iter_mut().find(|t| t.id == tab_id) {
