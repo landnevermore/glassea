@@ -33,8 +33,9 @@
     stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* Eine Leiste: Island-Tabs · Nav-Icons · Quick Actions */
-  #tabrow { display: flex; align-items: center; height: 36px; padding: 4px 8px 0; gap: 4px; }
-  #tabs { display: flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; height: 32px;
+  #tabrow { display: flex; align-items: center; height: 46px; padding: 4px 8px 0; gap: 4px; }
+  /* Höhe inkl. Schattenzone: der Scroller clippt sonst den Tab-Schatten an der Toolleiste. */
+  #tabs { display: flex; align-items: flex-start; gap: 5px; flex: 0 1 auto; min-width: 0; height: 42px;
     overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   #tabs::-webkit-scrollbar { height: 0; }
   /* App-Modus: Leiste wird zur Titelleiste der installierten Web-App. */
@@ -270,7 +271,7 @@
 <script>__WIDGETS__</script>
 <script>__DND__</script><script>
   let tabs = [], active = 0, groups = [];
-  let barH = 76; // Höhe der sichtbaren Leiste in CSS-px (kommt mit setTabs)
+  let barH = 86; // Höhe der sichtbaren Leiste in CSS-px (kommt mit setTabs)
   // Leistenfarbe nur bis zur Leistenhöhe malen – darunter transparent, damit Schatten
   // (z. B. unter der Adressleiste auf weißen Seiten) nicht am Webview-Rand abgeschnitten werden.
   const applyBarBg = (bg) => {
@@ -984,13 +985,13 @@
     const FONT = '"Montserrat","Segoe UI",system-ui,sans-serif';
     // TV-Skala: ein Satz Größen für den ganzen User Space – Desktop ist kein Compact-Fallback.
     const U = {
-      W: 'min(1800px, 96vw)', H: 'min(1100px, calc(100vh - ' + ((data.barH || 76) + 48) + 'px))',
+      W: 'min(1800px, 96vw)', H: 'min(1100px, calc(100vh - ' + ((data.barH || 86) + 48) + 'px))',
       RAIL: '220px', ROW: '56px', ICO: '48px', CARD: '260px',
       FS: '16px', FS_META: '14px', FS_TITLE: '30px',
       GAP: '16px', R: '12px',
     };
 
-    const back = mk('div', { position: 'fixed', top: ((data.barH || 76)) + 'px', left: '0', right: '0', bottom: '0',
+    const back = mk('div', { position: 'fixed', top: ((data.barH || 86)) + 'px', left: '0', right: '0', bottom: '0',
       zIndex: '2147483647', background: 'rgba(0,0,0,.45)',
       display: 'flex', alignItems: 'center', justifyContent: 'center', font: '16px ' + FONT,
       opacity: '0', transition: REDUCE ? 'none' : 'opacity .18s ' + EASE });
