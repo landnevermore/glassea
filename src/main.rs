@@ -1277,15 +1277,9 @@ fn build_tab(
             NewWindowResponse::Deny
         });
     // Interne Seiten mit Passwörtern (Login-Manager) laufen ohne Extensions.
-    // Der Extensions-Pfad muss auch hier gesetzt sein, sonst laufen Content-Scripts
-    // (z. B. Adblocker) in normalen Tabs gar nicht.
-    let builder = if extensions {
-        builder
-            .with_browser_extensions_enabled(true)
-            .with_extensions_path(data_dir().join("extensions"))
-    } else {
-        builder
-    };
+    // Der Pfad wird nur einmal profilweit geladen (Chrome-Leiste): AddBrowserExtension
+    // pro Tab-Webview ließe Extensions wie AdBlock endlos ihre Werbe-Tabs öffnen.
+    let builder = if extensions { builder.with_browser_extensions_enabled(true) } else { builder };
     let webview = builder.with_html(start_html).build_as_child(window)?;
     downloads::attach(&webview, Arc::clone(downloads), proxy.clone());
     attach_favicon(&webview, id, proxy.clone());
