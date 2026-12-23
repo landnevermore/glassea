@@ -4506,17 +4506,23 @@ fn main() -> wry::Result<()> {
     // Start aus einer Desktop-/Startmenü-Verknüpfung: --app <id> öffnet die Web-App im App-Modus.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let app_id = args.iter().position(|a| a == "--app").and_then(|i| args.get(i + 1)).cloned();
-    if let Some(id) = app_id {
+    // Die Windows-Suche hängt ihre Such-URL mit an: dann gewinnt der Browser, auch wenn
+    // versehentlich die PWA-Verknüpfung getroffen wurde.
+    let page_arg = args
+        .iter()
+        .find(|a| !a.starts_with('-') && app_id.as_deref() != Some(a.as_str()) && !a.trim().is_empty())
+        .cloned();
+    if let (Some(id), None) = (&app_id, &page_arg) {
         // Eigene Taskbar-Gruppe pro Web-App - sonst hängt sie am Glassea-Browser-Icon.
         set_app_user_model_id(&format!(
             "Glassea.App.{}",
-            extensions::folder_name(&id).unwrap_or_else(|| "app".into())
+            extensions::folder_name(id).unwrap_or_else(|| "app".into())
         ));
-        browser.open_app(&event_loop, &id);
+        browser.open_app(&event_loop, id);
         // Standalone: nur das App-Fenster zeigen - es fühlt sich wie eine eigene App an.
         browser.standalone = true;
         browser.window.set_visible(false);
-    } else if let Some(arg) = args.iter().find(|a| !a.starts_with('-') && !a.trim().is_empty()) {
+    } else if let Some(arg) = page_arg {
         // Aufruf aus der Windows-Suche/Shell: URL direkt öffnen, freien Begriff suchen.
         let arg = arg.trim().to_string();
         let url = if arg.contains("://") {
