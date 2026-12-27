@@ -559,7 +559,8 @@
   const storeGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const storeSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
   // Rechtsklick auf die Workspace-Pill blendet den Switcher aus (persistiert in der Leisten-Webview).
-  let wsSwitcherOff = storeGet('profox.wsSwitcher') === '0';
+  // Standard: aus – nur wenn explizit eingeschaltet ('1') wird die Pill gezeigt.
+  let wsSwitcherOff = storeGet('profox.wsSwitcher') !== '1';
   // Gespeicherte Icon-Größe anwenden (Einstellungen -> Darstellung).
   try {
     const isz = Number(storeGet('profox.iconscale') || '1');
@@ -1568,6 +1569,8 @@
       document.documentElement.classList.remove('uopen');
       send('uspaceclose');
     }
+    // Pill nach dem Schließen ausblenden (der fertige Download gilt als gesehen).
+    renderDlPill();
   };
   const dlOutside = (e) => {
     if (!dlPanelEl || dlPanelEl.contains(e.target) || e.target.closest('#ccbtn') || e.target.closest('#dlq')) return;
@@ -1606,7 +1609,10 @@
     if (dlDoneShown) {
       const card = mk('div', { padding: '10px 12px', margin: '6px 0', borderRadius: '10px',
         border: '1px solid ' + T.stroke, display: 'flex', alignItems: 'center', gap: '10px',
-        minWidth: '0', cursor: 'pointer' });
+        minWidth: '0', cursor: 'pointer',
+        transition: REDUCE ? 'none' : 'background .15s ease, transform .15s ease' });
+      card.onmouseenter = () => { card.style.background = T.hover; card.style.transform = 'translateY(-1px)'; };
+      card.onmouseleave = () => { card.style.background = 'none'; card.style.transform = ''; };
       card.title = 'Datei öffnen';
       card.onclick = () => { const id = dlDoneShownId; closeDlPanel(); if (id) send('cc:dlopen ' + id); };
       card.append(dlIcon(),
@@ -1624,7 +1630,10 @@
       const auto = dlAuto.has(d.id);
       const card = mk('div', { padding: '10px 12px', margin: '6px 0', borderRadius: '10px',
         border: '1px solid ' + (auto ? 'var(--accent)' : T.stroke), cursor: 'pointer',
-        display: 'flex', flexDirection: 'column', gap: '8px' });
+        display: 'flex', flexDirection: 'column', gap: '8px',
+        transition: REDUCE ? 'none' : 'background .15s ease, transform .15s ease' });
+      card.onmouseenter = () => { card.style.background = T.hover; card.style.transform = 'translateY(-1px)'; };
+      card.onmouseleave = () => { card.style.background = 'none'; card.style.transform = ''; };
       // Klick auf den Eintrag = nach dem Download öffnen (nochmal klicken schaltet ab).
       card.title = auto ? 'Öffnet nach dem Download – Klick schaltet ab' : 'Klick: nach dem Download öffnen';
       card.onclick = () => { if (auto) dlAuto.delete(d.id); else dlAuto.add(d.id); fillDlPanel(); };
@@ -1664,23 +1673,26 @@
   };
   const toggleDlPanel = () => {
     if (dlPanelEl) { closeDlPanel(); return; }
+    // Pill-Position VOR dem Ausblenden merken: danach ist ihr Rect 0 und das Panel
+    // würde außerhalb des Fensters positioniert.
+    const pillRect = $('#dlq').getBoundingClientRect();
     // Ansehen zählt als gesehen: der fertige Download bleibt nur bis zum Öffnen als Icon.
     dlDoneShown = dlDone;
     dlDoneShownId = dlDoneId;
     dlDone = '';
     dlDoneId = 0;
-    renderDlPill();
     const T = panelTheme();
     const box = document.createElement('div');
     box.id = '__profox_dlq';
     Object.assign(box.style, { position: 'fixed', zIndex: '2147483647', width: 'min(390px, 92vw)',
+      minWidth: '320px', minHeight: '160px',
       maxWidth: 'calc(100vw - 16px)', padding: '10px', borderRadius: '12px',
       border: '1px solid ' + T.stroke, background: popBg(T.bg), color: T.fg,
       boxShadow: '0 12px 32px rgba(0,0,0,.45)',
       font: '13px "Montserrat","Segoe UI",system-ui,sans-serif' });
     document.body.append(box);
     dlPanelEl = box;
-    const r = $('#dlq').getBoundingClientRect();
+    const r = pillRect;
     box.style.right = Math.max(8, innerWidth - r.right) + 'px';
     const top = r.bottom + 8;
     box.style.top = top + 'px';
@@ -1697,12 +1709,15 @@
     }
     document.addEventListener('mousedown', dlOutside, true);
     document.addEventListener('keydown', dlKeys, true);
+    // Erst nach dem Panel-Aufbau: Pill bleibt sichtbar, solange das Popover offen ist.
+    renderDlPill();
   };
   let dlLastPct = -1;
   const renderDlPill = () => {
     const q = $('#dlq');
     // In App-Fenstern (standalone) nur laufende Downloads zeigen, kein Nachleuchten.
-    q.hidden = dlActive <= 0 && (!dlDone || document.documentElement.classList.contains('appmode'));
+    // Solange das Popover offen ist, bleibt die Pill sichtbar.
+    q.hidden = dlActive <= 0 && (!dlDone || document.documentElement.classList.contains('appmode')) && !dlPanelEl;
     if (dlActive <= 0 && !dlDone) {
       dlLastPct = -1;
       return;
@@ -2746,6 +2761,9 @@
       row(...[['info', 'Info'], ['success', 'Erfolg'], ['error', 'Fehler'], ['download', 'Download'], ['key', 'Passwort']]
         .map(([k, l]) => vBtn(l, () => window.profox.toast(k, 'Test: ' + l,
           'Test-Toast um ' + new Date().toLocaleTimeString('de-DE')))));
+      group('Downloads');
+      row(vBtn('Download abschließen (Test)', () => post('cc:dltest')),
+        vBtn('Download-Popover öffnen', () => { const q = $('#dlq'); if (q && !q.hidden) q.click(); }));
       group('Panels');
       row(...[['Lesezeichen', openBookmarks], ['Apps', openApps], ['Passwörter', openCredentials],
         ['Downloads', openDownloads], ['Extensions', openExtensions],

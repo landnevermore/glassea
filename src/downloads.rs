@@ -232,6 +232,33 @@ impl Downloads {
         self.list.iter().filter(|d| d.state == "progress").count()
     }
 
+    /// Test-Eintrag fürs Dev-Menü: abgeschlossener Download ohne echte Datei (wird nie gespeichert).
+    pub fn add_test(&mut self) -> (u32, String) {
+        self.next_id += 1;
+        let id = self.next_id;
+        let name = "glassea-test-download.zip".to_string();
+        self.list.insert(0, Download {
+            id,
+            url: "https://example.com/glassea-test-download.zip".into(),
+            path: format!("C:\\Users\\Test\\Downloads\\{name}"),
+            total: 1024 * 1024,
+            received: 1024 * 1024,
+            state: "done",
+            paused: false,
+            can_resume: false,
+            speed: 0.0,
+            started: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|x| x.as_secs())
+                .unwrap_or(0),
+            op: None,
+            last_bytes: 0,
+            last_time: Instant::now(),
+            private: false,
+        });
+        (id, name)
+    }
+
     /// Downloads privater Fenster aus der Liste entfernen (letztes privates Fenster zu).
     pub fn clear_private(&mut self) {
         self.list.retain(|d| !d.private);

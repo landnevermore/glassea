@@ -5873,6 +5873,12 @@ impl Browser {
                     self.show_user_space();
                 }
             }
+            "cc:dltest" => {
+                // Dev-Menü: abgeschlossenen Test-Download anlegen (nie gespeichert) und den
+                // normalen DownloadDone-Pfad auslösen – so lässt sich Pill + Popover testen.
+                let (id, name) = self.downloads.lock().unwrap().add_test();
+                let _ = self.proxy.send_event(UserEvent::DownloadDone(id, name, "done", false));
+            }
             _ if cmd.starts_with("cc:dl") => {
                 self.run_download_cmd(&msg[3..]);
                 // Offene Downloads-View mit frischem Stand neu rendern.
