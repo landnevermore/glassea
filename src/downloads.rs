@@ -34,6 +34,7 @@ pub struct Download {
     op: Option<ICoreWebView2DownloadOperation>,
     last_bytes: u64,
     last_time: Instant,
+    private: bool, // aus einem privaten Fenster: wird nie gespeichert, verschwindet beim Schließen
 }
 
 /// Abgeschlossener Download, wie er in downloads.json steht.
@@ -55,6 +56,9 @@ pub struct Downloads {
     next_id: u32,
     path: Option<PathBuf>,
 }
+
+/// Obergrenze der gespeicherten/öffentlich gepushten Download-Liste.
+const SAVED_MAX: usize = 50;
 
 // Die WebView2-Getter sind Out-Parameter-Methoden (HRESULT-Stil) und alle unsafe.
 
@@ -106,6 +110,16 @@ pub(crate) fn open(path: &str, reveal: bool) {
     }
 }
 
+// Neueste zuerst, unbekannte Zeitstempel (0) ganz nach unten; Gleichstand nach ID.
+fn sort_list(list: &mut [Download]) {
+    list.sort_by(|a, b| match (a.started, b.started) {
+        (0, 0) => b.id.cmp(&a.id),
+        (0, _) => std::cmp::Ordering::Greater,
+        (_, 0) => std::cmp::Ordering::Less,
+        (x, y) => y.cmp(&x).then(b.id.cmp(&a.id)),
+    });
+}
+
 impl Downloads {
     /// Lädt die gespeicherten abgeschlossenen Downloads; neue IDs starten über den alten.
     pub fn load(path: PathBuf) -> Downloads {
@@ -121,7 +135,7 @@ impl Downloads {
             Err(_) => Vec::new(),
         };
         let mut next_id = 0;
-        let list = saved
+        let mut list: Vec<Download> = saved
             .into_iter()
             .map(|s| {
                 next_id = next_id.max(s.id);
@@ -139,19 +153,21 @@ impl Downloads {
                     op: None,
                     last_bytes: 0,
                     last_time: Instant::now(),
+                    private: false,
                 }
             })
             .collect();
+        sort_list(&mut list);
         Downloads { list, next_id, path: Some(path) }
     }
 
-    /// Nur fertige Downloads sichern, die letzten 50.
+    /// Nur fertige Downloads sichern, die letzten 50. Private Fenster hinterlassen nichts.
     fn save(&self) {
         let Some(path) = &self.path else { return };
         let mut done: Vec<Saved> = self
             .list
             .iter()
-            .filter(|d| d.state != "progress")
+            .filter(|d| d.state != "progress" && !d.private)
             .map(|d| Saved {
                 id: d.id,
                 url: d.url.clone(),
@@ -162,28 +178,44 @@ impl Downloads {
                 state: d.state.to_string(),
             })
             .collect();
-        if done.len() > 50 {
-            done.drain(..done.len() - 50);
-        }
+        // Neueste oben – die ältesten fallen raus.
+        done.truncate(SAVED_MAX);
         if let Ok(json) = serde_json::to_string_pretty(&done) {
             let _ = crate::write_atomic(path, json.as_bytes());
         }
     }
 
-    pub fn json(&self) -> String {
-        self.json_where(|_| true)
+    /// Öffentliche Ansicht für Chrome-Quickview/User Space: Downloads privater Fenster
+    /// tauchen dort nie auf (Name/URL/Pfad bleiben privat); max. `SAVED_MAX` wie gespeichert.
+    pub fn json_public(&self) -> String {
+        self.json_where_limited(|d| !d.private, Some(SAVED_MAX))
     }
 
-    /// Nur laufende/pausierte Downloads für die Quickview in der Leiste.
-    pub fn active_json(&self) -> String {
-        self.json_where(|d| d.state == "progress")
+    /// Nur laufende/pausierte öffentliche Downloads für die Quickview in der Leiste.
+    pub fn active_public(&self) -> String {
+        self.json_where(|d| !d.private && d.state == "progress")
+    }
+
+    /// Anzahl laufender öffentlicher Downloads (ohne private Fenster).
+    pub fn active_public_count(&self) -> usize {
+        self.list.iter().filter(|d| d.state == "progress" && !d.private).count()
+    }
+
+    /// Gehört der Download (noch) zu einem privaten Fenster?
+    pub fn is_private(&self, id: u32) -> bool {
+        self.list.iter().find(|d| d.id == id).map(|d| d.private).unwrap_or(false)
     }
 
     fn json_where(&self, keep: impl Fn(&Download) -> bool) -> String {
+        self.json_where_limited(keep, None)
+    }
+
+    fn json_where_limited(&self, keep: impl Fn(&Download) -> bool, max: Option<usize>) -> String {
         let arr: Vec<serde_json::Value> = self
             .list
             .iter()
             .filter(|d| keep(d))
+            .take(max.unwrap_or(usize::MAX))
             .map(|d| {
                 serde_json::json!({
                     "id": d.id, "url": d.url, "path": d.path,
@@ -200,7 +232,26 @@ impl Downloads {
         self.list.iter().filter(|d| d.state == "progress").count()
     }
 
+    /// Downloads privater Fenster aus der Liste entfernen (letztes privates Fenster zu).
+    pub fn clear_private(&mut self) {
+        self.list.retain(|d| !d.private);
+    }
+
+    /// Gespeicherte Download-Liste leeren (Dateien auf der Platte bleiben).
+    pub fn clear(&mut self) {
+        self.list.clear();
+        self.save();
+    }
+
     pub fn command(&mut self, cmd: &str, id: u32) {
+        if cmd == "delete" {
+            // Nur aus der Liste entfernen – die Datei bleibt unangetastet.
+            if let Some(i) = self.list.iter().position(|d| d.id == id && d.state != "progress") {
+                self.list.remove(i);
+                self.save();
+            }
+            return;
+        }
         let Some(d) = self.list.iter_mut().find(|d| d.id == id) else { return };
         match cmd {
             "pause" if d.state == "progress" => {
@@ -233,8 +284,13 @@ impl Downloads {
     }
 }
 
-pub fn attach(webview: &WebView, downloads: Arc<Mutex<Downloads>>, proxy: EventLoopProxy<UserEvent>) {
-    if let Err(e) = attach_inner(webview, downloads, proxy) {
+pub fn attach(
+    webview: &WebView,
+    downloads: Arc<Mutex<Downloads>>,
+    proxy: EventLoopProxy<UserEvent>,
+    private: bool,
+) {
+    if let Err(e) = attach_inner(webview, downloads, proxy, private) {
         eprintln!("download-manager: {e:?}");
     }
 }
@@ -243,6 +299,7 @@ fn attach_inner(
     webview: &WebView,
     downloads: Arc<Mutex<Downloads>>,
     proxy: EventLoopProxy<UserEvent>,
+    private: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     // DownloadStarting lebt auf ICoreWebView2_4, nicht auf der Basis-Schnittstelle.
     let core: ICoreWebView2_4 = webview.webview().cast()?;
@@ -258,7 +315,7 @@ fn attach_inner(
             let mut d = downloads.lock().unwrap();
             d.next_id += 1;
             let id = d.next_id;
-            d.list.push(Download {
+            d.list.insert(0, Download {
                 id,
                 url,
                 path,
@@ -275,6 +332,7 @@ fn attach_inner(
                 op: Some(op.clone()),
                 last_bytes: 0,
                 last_time: Instant::now(),
+                private,
             });
             id
         };
@@ -330,15 +388,15 @@ fn attach_inner(
                                 .file_name()
                                 .map(|f| f.to_string_lossy().to_string())
                                 .unwrap_or_else(|| e.url.clone());
-                            done = Some((e.id, name, e.state));
+                            done = Some((e.id, name, e.state, e.private));
                         }
                     }
                     if done.is_some() {
                         d.save();
                     }
                     drop(d);
-                    if let Some((id, name, st)) = done {
-                        let _ = proxy_c.send_event(UserEvent::DownloadDone(id, name, st));
+                    if let Some((id, name, st, private)) = done {
+                        let _ = proxy_c.send_event(UserEvent::DownloadDone(id, name, st, private));
                     }
                 }
             }
@@ -382,13 +440,95 @@ mod tests {
             op: None,
             last_bytes: 0,
             last_time: Instant::now(),
+            private: false,
         });
         d.save();
         let re = Downloads::load(p.clone());
         assert_eq!(re.list.len(), 1);
         assert_eq!(re.list[0].state, "done");
         assert_eq!(re.next_id, 3); // neue Downloads bekommen keine kollidierenden IDs
-        assert!(re.json().contains("a.zip"));
+        assert!(re.json_public().contains("a.zip"));
         let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn private_downloads_are_not_saved() {
+        let p = std::env::temp_dir().join("profox-downloads-private-test.json");
+        let _ = std::fs::remove_file(&p);
+        let mut d = Downloads::load(p.clone());
+        d.next_id = 1;
+        d.list.push(Download {
+            id: 1,
+            url: "https://ex.com/secret.zip".into(),
+            path: "C:\\tmp\\secret.zip".into(),
+            total: 10,
+            received: 10,
+            state: "done",
+            paused: false,
+            can_resume: false,
+            speed: 0.0,
+            started: 0,
+            op: None,
+            last_bytes: 0,
+            last_time: Instant::now(),
+            private: true,
+        });
+        d.save();
+        // Nie auf Platte: nach dem Reload ist nichts da.
+        assert!(Downloads::load(p.clone()).list.is_empty());
+        // Und beim Schließen des Fensters verschwindet der Eintrag aus der Liste.
+        d.clear_private();
+        assert!(d.list.is_empty());
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn public_views_never_leak_private_downloads() {
+        let mk = |id: u32, url: &str, state: &'static str, private: bool| Download {
+            id, url: url.into(), path: format!("C:\\tmp\\{id}.zip"), total: 10, received: 10,
+            state, paused: false, can_resume: false, speed: 0.0, started: id as u64,
+            op: None, last_bytes: 0, last_time: Instant::now(), private,
+        };
+        let p = std::env::temp_dir().join("profox-downloads-public-test.json");
+        let _ = std::fs::remove_file(&p);
+        let mut d = Downloads::load(p.clone());
+        d.list.push(mk(1, "https://ex.com/public.zip", "done", false));
+        d.list.push(mk(2, "https://ex.com/secret.zip", "done", true));
+        d.list.push(mk(3, "https://ex.com/live-public.zip", "progress", false));
+        d.list.push(mk(4, "https://ex.com/live-secret.zip", "progress", true));
+        let public = d.json_public();
+        assert!(public.contains("public.zip"));
+        assert!(public.contains("live-public.zip"));
+        assert!(!public.contains("secret.zip"), "private Namen/URLs/Pfade nie in der öffentlichen Ansicht");
+        assert!(!public.contains("C:\\\\tmp\\\\2.zip"));
+        let active = d.active_public();
+        assert!(active.contains("live-public.zip"));
+        assert!(!active.contains("live-secret.zip"));
+        assert_eq!(d.active_public_count(), 1);
+        assert!(d.is_private(2));
+        assert!(d.is_private(4));
+        assert!(!d.is_private(1));
+        assert!(!d.is_private(1) && !d.is_private(3));
+        // Öffentliche Ansicht kappt auf SAVED_MAX (50) Einträge.
+        for i in 10..70u32 {
+            d.list.push(mk(i, "https://ex.com/many.zip", "done", false));
+        }
+        assert_eq!(d.json_public().matches("\"id\"").count(), super::SAVED_MAX);
+        // Private Einträge sind auch im rohen JSON nur über die interne Liste erreichbar.
+        assert!(d.list.iter().any(|x| x.private && x.url.contains("secret.zip")));
+        let _ = std::fs::remove_file(&p);
+    }
+
+    #[test]
+    fn newest_first_and_unknown_last() {
+        let mk = |id: u32, started: u64| Download {
+            id, url: String::new(), path: String::new(), total: 0, received: 0, state: "done",
+            paused: false, can_resume: false, speed: 0.0, started, op: None, last_bytes: 0,
+            last_time: Instant::now(), private: false,
+        };
+        let mut list = vec![mk(1, 100), mk(2, 0), mk(3, 300), mk(4, 0)];
+        sort_list(&mut list);
+        let ids: Vec<u32> = list.iter().map(|d| d.id).collect();
+        assert_eq!(ids, vec![3, 1, 4, 2]); // neueste zuerst, unbekannte (0) zuletzt
     }
 }

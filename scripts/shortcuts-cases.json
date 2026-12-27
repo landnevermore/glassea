@@ -1,0 +1,61 @@
+{
+  "combos": [
+    ["Ctrl+T", "Ctrl+T"],
+    ["ctrl+shift+t", "Ctrl+Shift+T"],
+    ["Shift+Ctrl+A", "Ctrl+Shift+A"],
+    ["Ctrl++", "Ctrl+="],
+    ["Ctrl+=", "Ctrl+="],
+    ["Ctrl+Shift+=", "Ctrl+Shift+="],
+    ["Ctrl+Shift+!", "Ctrl+Shift+!"],
+    ["Ctrl+Alt+Ä", "Ctrl+Alt+Ä"],
+    ["Ctrl+ü", "Ctrl+Ü"],
+    ["Ctrl+Ö", "Ctrl+Ö"],
+    [" Alt+Shift+S ", "Alt+Shift+S"],
+    ["Ctrl+Alt+R", "Ctrl+Alt+R"],
+    ["F5", "F5"],
+    ["F11", "F11"],
+    [" Ctrl+Shift+P ", "Ctrl+Shift+P"],
+    ["Ctrl+Meta+T", null],
+    ["T", null],
+    ["Ctrl", null],
+    ["Ctrl+Alt", null],
+    ["", null]
+  ],
+  "events": [
+    [{ "key": "t", "ctrlKey": true }, "Ctrl+T"],
+    [{ "key": "A", "ctrlKey": true, "shiftKey": true }, "Ctrl+Shift+A"],
+    [{ "key": "+", "ctrlKey": true, "shiftKey": true }, "Ctrl+Shift+="],
+    [{ "key": "=", "ctrlKey": true, "shiftKey": true }, "Ctrl+Shift+="],
+    [{ "key": "=", "ctrlKey": true }, "Ctrl+="],
+    [{ "key": "!", "ctrlKey": true, "shiftKey": true }, "Ctrl+Shift+!"],
+    [{ "key": "ä", "ctrlKey": true, "altKey": true }, "Ctrl+Alt+Ä"],
+    [{ "key": "ArrowUp", "shiftKey": true }, "Shift+ArrowUp"],
+    [{ "key": "F5" }, "F5"],
+    [{ "key": "s", "altKey": true, "shiftKey": true }, "Alt+Shift+S"],
+    [{ "key": "r", "ctrlKey": true, "altKey": true }, "Ctrl+Alt+R"],
+    [{ "key": "t", "ctrlKey": true, "metaKey": true }, ""],
+    [{ "key": "t", "metaKey": true }, ""],
+    [{ "key": "Control", "ctrlKey": true }, ""],
+    [{ "key": "t" }, ""]
+  ],
+  "blocked": [
+    "Ctrl+C", "Ctrl+V", "Ctrl+X", "Ctrl+A", "Ctrl+Y", "Alt+F4", "F12", "Shift+Tab", "Shift+ArrowUp"
+  ],
+  "blockedOk": [
+    "Ctrl+T", "F1", "F5", "F11", "Ctrl+W", "Ctrl+Shift+!", "Ctrl+Alt+R"
+  ],
+  "reserved": ["F5", "F11", "Ctrl+W"],
+  "reservedOk": ["Ctrl+T", "Ctrl+R", "F12"],
+  "gestures": [
+    { "points": [], "want": [] },
+    { "points": [[0, 0], [5, 4]], "want": [] },
+    { "points": [[100, 100], [90, 100], [80, 100]], "want": ["left"] },
+    { "points": [[100, 100], [120, 100]], "want": ["right"] },
+    { "points": [[100, 100], [100, 80]], "want": ["up"] },
+    { "points": [[100, 100], [100, 120]], "want": ["down"] },
+    { "points": [[100, 100], [160, 100], [220, 100]], "want": ["right"] },
+    { "points": [[100, 100], [100, 140], [100, 180], [100, 140], [100, 100]], "want": ["down", "up"] },
+    { "points": [[200, 100], [160, 100], [120, 100], [120, 60], [120, 20]], "want": ["left", "up"] },
+    { "points": [[100, 100], [120, 100], [100, 100]], "want": [] }
+  ]
+}

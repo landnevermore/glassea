@@ -1,0 +1,8 @@
+{
+  "view.settings": "Settings",
+  "settings.search": "Search settings…",
+  "settings.language": "Language",
+  "settings.uiLanguage": "UI language",
+  "settings.uiLanguage.sub": "German / English – restart required",
+  "lang.saved": "Language saved – restart required"
+}

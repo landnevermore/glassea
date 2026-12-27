@@ -24,6 +24,43 @@ jobs:
             exit 1
           fi
       - run: cargo build --release
+      # Authenticode-Signatur über SignPath Foundation (kostenlos für OSS).
+      # Einrichtung: Repo-Variablen SIGNPATH_ORG_ID, SIGNPATH_PROJECT_SLUG,
+      # SIGNPATH_SIGNING_POLICY, SIGNPATH_ARTIFACT_CONFIG + Secret SIGNPATH_API_TOKEN.
+      # Ohne diese Variablen werden die Schritte übersprungen (Release bleibt sonst heil).
+      - name: Upload unsigned exe
+        if: startsWith(github.ref, 'refs/tags/') && vars.SIGNPATH_ORG_ID != ''
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: glassea-unsigned
+          path: target/release/glassea.exe
+      - name: Sign via SignPath
+        if: startsWith(github.ref, 'refs/tags/') && vars.SIGNPATH_ORG_ID != ''
+        uses: signpath/github-action-submit-signing-request@v1
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORG_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG }}
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: target/release
+      # WICHTIG: erst nach der Authenticode-Signatur – sie verändert die exe.
+      - name: Sign exe (Ed25519 update signature)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          SIGNING_KEY: ${{ secrets.GLASSEA_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "::error::Secret GLASSEA_SIGNING_KEY fehlt - kein unsigniertes Release."
+            exit 1
+          fi
+          printf '%s\n' "$SIGNING_KEY" > key.pem
+          openssl pkeyutl -sign -inkey key.pem -rawin -in target/release/glassea.exe | base64 -w0 > glassea.exe.sig
+          rm -f key.pem
       - name: Release notes from CHANGELOG
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -38,5 +75,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="${{ github.ref_name }}"
-          gh release create "$tag" target/release/glassea.exe --title "$tag" --notes-file notes.md \
-            || gh release upload "$tag" target/release/glassea.exe --clobber
+          gh release create "$tag" target/release/glassea.exe glassea.exe.sig --title "$tag" --notes-file notes.md \
+            || gh release upload "$tag" target/release/glassea.exe glassea.exe.sig --clobber

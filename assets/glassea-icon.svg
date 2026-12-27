@@ -1,27 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
-    <linearGradient id="a" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#7fe3ff"/>
-      <stop offset=".5" stop-color="#2f8fe6"/>
-      <stop offset="1" stop-color="#7b6cff"/>
+    <linearGradient id="w" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".5" stop-color="#60cdff"/>
+      <stop offset="1" stop-color="#60cdff" stop-opacity=".55"/>
     </linearGradient>
-    <linearGradient id="b" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".7"/>
-      <stop offset=".55" stop-color="#9feaff" stop-opacity=".35"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity=".1"/>
-    </linearGradient>
-    <linearGradient id="c" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffffff" stop-opacity=".45"/>
-      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
-    </linearGradient>
+    <clipPath id="c"><circle cx="128" cy="128" r="104"/></clipPath>
   </defs>
-  <!-- nur Wellen: von hinten (weich) nach vorn (deckend) gestapelt -->
-  <path d="M0 96 C 36 66, 76 126, 124 96 S 210 66, 256 88 L 256 256 L 0 256 Z" fill="url(#b)" opacity=".35"/>
-  <path d="M0 124 C 40 94, 84 154, 132 124 S 216 92, 256 116 L 256 256 L 0 256 Z" fill="url(#a)" opacity=".5"/>
-  <path d="M0 152 C 44 122, 88 182, 136 152 S 220 120, 256 144 L 256 256 L 0 256 Z" fill="url(#c)" opacity=".45"/>
-  <path d="M0 180 C 48 150, 92 210, 140 180 S 224 148, 256 172 L 256 256 L 0 256 Z" fill="url(#a)" opacity=".75"/>
-  <path d="M0 210 C 52 180, 96 240, 144 210 S 228 178, 256 202 L 256 256 L 0 256 Z" fill="url(#b)" opacity=".55"/>
-  <!-- Glanzkanten auf den Kämmen -->
-  <path d="M0 124 C 40 94, 84 154, 132 124 S 216 92, 256 116" fill="none" stroke="#ffffff" stroke-opacity=".3" stroke-width="2"/>
-  <path d="M0 180 C 48 150, 92 210, 140 180 S 224 148, 256 172" fill="none" stroke="#bfe9ff" stroke-opacity=".25" stroke-width="2"/>
+  <!-- Minimal-Marke: Globus-Ring + zwei kräftige Wellen – erkennbar bis 16 px -->
+  <circle cx="128" cy="128" r="104" fill="none" stroke="#ffffff" stroke-width="12"/>
+  <g clip-path="url(#c)">
+    <path d="M0 120 C 36 96, 72 144, 104 120 S 168 96, 200 120 S 232 144, 256 120 L 256 256 L 0 256 Z"
+          fill="url(#w)" opacity=".85"/>
+    <path d="M0 176 C 40 152, 80 200, 112 176 S 176 152, 208 176 S 240 200, 256 176 L 256 256 L 0 256 Z"
+          fill="url(#w)" opacity=".55"/>
+  </g>
+  <path d="M24 128 H232" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="6"/>
+  <ellipse cx="128" cy="128" rx="52" ry="104" fill="none" stroke="#ffffff" stroke-opacity=".3" stroke-width="6"/>
 </svg>

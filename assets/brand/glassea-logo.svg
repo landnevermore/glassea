@@ -1,26 +1,20 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- Glassea Logo: Glaswellen im Globus (Marke der Glas-Familie) -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
   <defs>
     <linearGradient id="w" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#fff" stop-opacity=".95"/>
-      <stop offset=".55" stop-color="#60cdff"/>
-      <stop offset="1" stop-color="#60cdff" stop-opacity=".5"/>
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".5" stop-color="#60cdff"/>
+      <stop offset="1" stop-color="#60cdff" stop-opacity=".55"/>
     </linearGradient>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#fff" stop-opacity=".55"/>
-      <stop offset="1" stop-color="#fff" stop-opacity=".1"/>
-    </linearGradient>
-    <clipPath id="c"><circle cx="32" cy="32" r="26"/></clipPath>
+    <clipPath id="c"><circle cx="128" cy="128" r="104"/></clipPath>
   </defs>
-  <circle cx="32" cy="32" r="26" fill="url(#g)" opacity=".25"/>
+  <!-- Minimal-Marke: Globus-Ring + zwei kräftige Wellen – erkennbar bis 16 px -->
+  <circle cx="128" cy="128" r="104" fill="none" stroke="#ffffff" stroke-width="12"/>
   <g clip-path="url(#c)">
-    <path d="M0 26 C 9 18, 19 34, 31 26 S 53 18, 64 24 L 64 64 L 0 64 Z" fill="url(#g)" opacity=".5"/>
-    <path d="M0 34 C 10 26, 21 42, 33 34 S 54 26, 64 32 L 64 64 L 0 64 Z" fill="url(#w)" opacity=".7"/>
-    <path d="M0 44 C 11 36, 22 52, 34 44 S 55 36, 64 42 L 64 64 L 0 64 Z" fill="url(#g)" opacity=".55"/>
-    <path d="M0 54 C 12 46, 24 62, 36 54 S 56 46, 64 52 L 64 64 L 0 64 Z" fill="url(#w)" opacity=".85"/>
+    <path d="M0 120 C 36 96, 72 144, 104 120 S 168 96, 200 120 S 232 144, 256 120 L 256 256 L 0 256 Z"
+          fill="url(#w)" opacity=".85"/>
+    <path d="M0 176 C 40 152, 80 200, 112 176 S 176 152, 208 176 S 240 200, 256 176 L 256 256 L 0 256 Z"
+          fill="url(#w)" opacity=".55"/>
   </g>
-  <ellipse cx="32" cy="32" rx="13" ry="26" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.2"/>
-  <ellipse cx="32" cy="32" rx="26" ry="10" fill="none" stroke="#fff" stroke-opacity=".3" stroke-width="1"/>
-  <path d="M6 32 H58" fill="none" stroke="#fff" stroke-opacity=".4" stroke-width="1.2"/>
-  <circle cx="32" cy="32" r="26" fill="none" stroke="#fff" stroke-opacity=".9" stroke-width="2"/>
+  <path d="M24 128 H232" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="6"/>
+  <ellipse cx="128" cy="128" rx="52" ry="104" fill="none" stroke="#ffffff" stroke-opacity=".3" stroke-width="6"/>
 </svg>

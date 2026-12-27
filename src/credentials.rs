@@ -274,7 +274,7 @@ pub fn import_firefox(profile: &Path) -> Result<Vec<Login>, String> {
 // --- Store (DPAPI-geschützt) ----------------------------------------------
 
 #[cfg(windows)]
-fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
+pub(crate) fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{
         CryptProtectData, CryptUnprotectData, CRYPT_INTEGER_BLOB,
@@ -298,8 +298,58 @@ fn dpapi(data: &[u8], encrypt: bool) -> Option<Vec<u8>> {
 
 // PROFOX ist auf WebView2/Windows ausgelegt: ohne DPAPI wird nichts im Klartext gespeichert.
 #[cfg(not(windows))]
-fn dpapi(_data: &[u8], _encrypt: bool) -> Option<Vec<u8>> {
+pub(crate) fn dpapi(_data: &[u8], _encrypt: bool) -> Option<Vec<u8>> {
     None
+}
+
+// --- Adress-Profil (DPAPI wie der Passwort-Store) --------------------------
+
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct Address {
+    pub first: String,
+    pub last: String,
+    pub email: String,
+    pub phone: String,
+    pub street: String,
+    pub zip: String,
+    pub city: String,
+    pub country: String,
+}
+
+impl Address {
+    pub fn is_empty(&self) -> bool {
+        [&self.first, &self.last, &self.email, &self.phone, &self.street, &self.zip, &self.city, &self.country]
+            .iter()
+            .all(|s| s.is_empty())
+    }
+}
+
+pub fn load_address(path: &Path) -> Result<Address, String> {
+    if !path.exists() {
+        return Ok(Address::default());
+    }
+    let blob = std::fs::read(path).map_err(|e| format!("Adress-Profil lesen: {e}"))?;
+    let mut plain = dpapi(&blob, false).ok_or("Adress-Profil entschlüsseln fehlgeschlagen (DPAPI)")?;
+    let parsed = serde_json::from_slice::<Address>(&plain);
+    plain.zeroize();
+    parsed.map_err(|e| format!("Adress-Profil parsen: {e}"))
+}
+
+pub fn save_address(path: &Path, addr: &Address) -> Result<(), String> {
+    let mut json = serde_json::to_vec(addr).map_err(|e| format!("Adress-Profil serialisieren: {e}"))?;
+    let blob = dpapi(&json, true);
+    json.zeroize();
+    let Some(blob) = blob else { return Err("Adress-Profil verschlüsseln fehlgeschlagen (DPAPI)".into()) };
+    // Atomar wie der Passwort-Store.
+    let tmp = path.with_extension("dat.tmp");
+    if let Err(e) = std::fs::write(&tmp, &blob) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("Adress-Profil schreiben: {e}"));
+    }
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("Adress-Profil ersetzen: {e}")
+    })
 }
 
 pub fn load_store(path: &Path) -> Result<Vec<Login>, String> {
@@ -705,6 +755,32 @@ mod tests {
         let no_scheme = "url,username,password\nc.de,u,p\n";
         assert_eq!(import_csv(no_scheme).unwrap()[0].origin, "https://c.de");
         assert!(import_csv("foo,bar\n1,2\n").is_err());
+    }
+
+    #[test]
+    fn address_json_roundtrip() {
+        let a = Address {
+            first: "Ada".into(), last: "Lovelace".into(), email: "ada@example.com".into(),
+            phone: "+49 123".into(), street: "Hauptstr. 1".into(), zip: "10115".into(),
+            city: "Berlin".into(), country: "Deutschland".into(),
+        };
+        let s = serde_json::to_string(&a).unwrap();
+        let back: Address = serde_json::from_str(&s).unwrap();
+        assert_eq!((back.first.as_str(), back.zip.as_str(), back.city.as_str()), ("Ada", "10115", "Berlin"));
+        assert!(!back.is_empty());
+        assert!(Address::default().is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn address_dpapi_store_roundtrip() {
+        let p = std::env::temp_dir().join(format!("profox-addr-test-{}.dat", std::process::id()));
+        let _ = std::fs::remove_file(&p);
+        let mut a = Address::default();
+        a.city = "Hamburg".into();
+        save_address(&p, &a).unwrap();
+        assert_eq!(load_address(&p).unwrap().city, "Hamburg");
+        let _ = std::fs::remove_file(&p);
     }
 
     fn hex(s: &str) -> Vec<u8> {

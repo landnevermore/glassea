@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1c1b22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<title>Glassea Demo</title>
+<style>
+  :root{
+    --bg:#1c1b22; --text:#fff; --accent:#60cdff; --accent-text:#000;
+    --surface:#26252e; --surface-2:#302f3a; --muted:#a9a8b4; --border:#3a3944;
+  }
+  @media (prefers-color-scheme: light){
+    :root{ --bg:#f3f3f3; --text:#1a1a1a; --accent:#0067c0; --accent-text:#fff;
+           --surface:#fff; --surface-2:#e9e9ee; --muted:#5f5f6a; --border:#dcdce2; }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:var(--bg); color:var(--text);
+    font-family:Montserrat,system-ui,-apple-system,"Segoe UI",sans-serif;
+    display:flex; flex-direction:column; min-height:100dvh;
+    padding-top:env(safe-area-inset-top);
+  }
+  .ico{width:22px; height:22px; display:block}
+  main{flex:1; overflow-y:auto; padding:8px 16px 150px}
+  main [hidden]{display:none}
+  h1{font-size:26px; font-weight:600; margin:12px 0 4px}
+  h2{font-size:15px; font-weight:600; margin:18px 0 10px; display:flex; justify-content:space-between}
+  h2 a{color:var(--accent); font-size:13px; font-weight:400; text-decoration:none}
+  .sub{color:var(--muted); font-size:14px; margin:0 0 18px}
+  .cards{display:flex; gap:12px; overflow-x:auto; padding-bottom:4px; scroll-snap-type:x mandatory}
+  .card{
+    flex:0 0 140px; min-height:96px; border-radius:16px; scroll-snap-align:start;
+    background:var(--surface); padding:12px; display:flex; flex-direction:column;
+    justify-content:space-between; border:1px solid transparent; font-size:13px;
+  }
+  .card.sel{border-color:var(--accent)}
+  .card b{display:block; font-weight:600}
+  .card small{color:var(--muted); font-size:11px}
+  .dot{width:10px; height:10px; border-radius:50%; background:var(--accent)}
+  .tabs-list{display:flex; flex-direction:column; gap:10px}
+  .tab{display:flex; align-items:center; gap:12px; background:var(--surface); border-radius:14px; padding:14px}
+  .fav{width:30px; height:30px; border-radius:8px; background:var(--surface-2); display:grid; place-items:center; font-size:13px; font-weight:600; color:var(--accent)}
+  .tab b{font-size:14px; display:block}
+  .tab small{color:var(--muted); font-size:12px}
+  .setting{display:flex; justify-content:space-between; gap:12px; padding:14px 4px; border-bottom:1px solid var(--border); font-size:14px}
+  .setting span:last-child{color:var(--muted); text-align:right}
+  .install{
+    display:none; width:100%; margin-top:18px; padding:13px; border:none; border-radius:14px;
+    background:var(--accent); color:var(--accent-text); font:inherit; font-weight:600; cursor:pointer;
+  }
+  .install.show{display:block}
+  .note{margin-top:14px; padding:12px; border:1px dashed var(--border); border-radius:12px; font-size:12px; color:var(--muted)}
+
+  /* Untere Leiste: Suchzeile + Navigation */
+  .bottom{
+    position:fixed; left:0; right:0; bottom:0; display:flex; flex-direction:column; gap:8px;
+    padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+    background:linear-gradient(to top, var(--bg) 60%, transparent);
+  }
+  .searchrow{display:flex; align-items:center; gap:6px}
+  .pill{
+    display:flex; align-items:center; gap:2px; padding:4px;
+    background:var(--surface); border:1px solid var(--border); border-radius:999px;
+  }
+  .pill button{
+    width:38px; height:38px; display:grid; place-items:center; border:none; border-radius:50%;
+    background:none; color:var(--text); cursor:pointer;
+  }
+  .pill button:active{background:var(--surface-2)}
+  .pill button.accent{color:var(--accent)}
+  .searchbox{
+    flex:1; display:none; align-items:center; gap:6px; padding:4px 4px 4px 14px;
+    background:var(--surface); border:1px solid var(--accent); border-radius:999px;
+  }
+  .searchbox input{
+    flex:1; min-width:0; background:none; border:none; outline:none; color:var(--text);
+    font:inherit; font-size:14px;
+  }
+  .searchbox input::placeholder{color:var(--muted)}
+  .searchbox button{
+    width:38px; height:38px; display:grid; place-items:center; border:none; border-radius:50%;
+    background:none; color:var(--muted); cursor:pointer;
+  }
+  .searchrow.open .pill{display:none}
+  .searchrow.open .searchbox{display:flex}
+
+  nav{
+    display:flex; justify-content:space-around; padding:4px;
+    background:var(--surface); border:1px solid var(--border); border-radius:20px;
+  }
+  nav button{
+    flex:1; background:none; border:none; color:var(--muted); font:inherit; font-size:11px;
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+    padding:8px 6px; border-radius:14px; cursor:pointer;
+  }
+  nav button.on{color:var(--accent); background:var(--surface-2)}
+  nav button .ico{width:20px; height:20px}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-forward" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" fill="currentColor"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-tabs" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 5V3h14v14h-2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm9.4 4a9.4 9.4 0 0 0-.1-1.3l2-1.6-2-3.4-2.4 1a9 9 0 0 0-2.2-1.3L16.3 3h-4.6L11.3 5.4a9 9 0 0 0-2.2 1.3l-2.4-1-2 3.4 2 1.6a9.4 9.4 0 0 0 0 2.6l-2 1.6 2 3.4 2.4-1a9 9 0 0 0 2.2 1.3l.4 2.4h4.6l.4-2.4a9 9 0 0 0 2.2-1.3l2.4 1 2-3.4-2-1.6c.1-.4.1-.9.1-1.3z"/></symbol>
+</svg>
+
+<main>
+  <section id="s-home">
+    <h1>Guten Abend</h1>
+    <p class="sub">Wo willst du weiter?</p>
+    <h2>Weiter <a href="#">Alle</a></h2>
+    <div class="cards">
+      <div class="card sel"><span class="dot"></span><b>Glassea Docs</b><small>zuletzt vor 2 Min</small></div>
+      <div class="card"><span class="dot"></span><b>YouTube</b><small>vor 1 Std</small></div>
+      <div class="card"><span class="dot"></span><b>GitHub</b><small>gestern</small></div>
+    </div>
+    <h2>Lesezeichen <a href="#">Mehr</a></h2>
+    <div class="cards">
+      <div class="card"><span class="dot"></span><b>Rust Book</b></div>
+      <div class="card"><span class="dot"></span><b>MDN</b></div>
+      <div class="card"><span class="dot"></span><b>Reddit</b></div>
+    </div>
+  </section>
+
+  <section id="s-tabs" hidden>
+    <h1 style="font-size:22px">Tabs</h1>
+    <p class="sub">3 offen, 1 privat</p>
+    <div class="tabs-list">
+      <div class="tab"><div class="fav">R</div><div><b>doc.rust-lang.org</b><small>Rust Book</small></div></div>
+      <div class="tab"><div class="fav">Y</div><div><b>youtube.com</b><small>Video angehalten</small></div></div>
+      <div class="tab"><div class="fav">G</div><div><b>Privater Tab</b><small>github.com</small></div></div>
+    </div>
+  </section>
+
+  <section id="s-settings" hidden>
+    <h1 style="font-size:22px">Einstellungen</h1>
+    <p class="sub">Glassea Demo</p>
+    <div class="setting"><span>Startseite</span><span>TV-Shell</span></div>
+    <div class="setting"><span>Suchmaschine</span><span>DuckDuckGo</span></div>
+    <div class="setting"><span>Privater Modus</span><span>Aus</span></div>
+    <div class="setting"><span>Updates</span><span>Aktuell</span></div>
+    <button class="install" id="install">Glassea installieren</button>
+    <div class="note" id="note">
+      Demo-Modus: Diese PWA zeigt nur die Oberfläche. Echte Tabs, Downloads und
+      Einstellungen kommen mit der installierten App.
+    </div>
+  </section>
+</main>
+
+<div class="bottom">
+  <div class="searchrow" id="searchrow">
+    <div class="pill">
+      <button aria-label="Zurück"><svg class="ico"><use href="#i-back"/></svg></button>
+      <button aria-label="Vorwärts"><svg class="ico"><use href="#i-forward"/></svg></button>
+      <button aria-label="Startseite" data-go="home"><svg class="ico"><use href="#i-home"/></svg></button>
+      <button class="accent" aria-label="Suchen" id="open-search"><svg class="ico"><use href="#i-search"/></svg></button>
+    </div>
+    <div class="searchbox">
+      <input id="url" type="text" aria-label="Adresse und Suche" placeholder="Suchen oder Adresse eingeben" autocomplete="off" spellcheck="false">
+      <button aria-label="Schließen" id="close-search"><svg class="ico"><use href="#i-close"/></svg></button>
+    </div>
+  </div>
+
+  <nav>
+    <button class="on" data-t="home"><svg class="ico"><use href="#i-home"/></svg>Start</button>
+    <button data-t="tabs"><svg class="ico"><use href="#i-tabs"/></svg>Tabs</button>
+    <button data-t="settings"><svg class="ico"><use href="#i-gear"/></svg>Mehr</button>
+  </nav>
+</div>
+
+<script>
+  const show = (t) => {
+    document.querySelectorAll('nav button').forEach((x) => x.classList.toggle('on', x.dataset.t === t));
+    document.querySelectorAll('main section').forEach((s) => { s.hidden = s.id !== 's-' + t; });
+    document.querySelector('main').scrollTop = 0;
+  };
+  document.querySelectorAll('nav button, [data-go]').forEach((b) => b.addEventListener('click', () => show(b.dataset.t || b.dataset.go)));
+
+  // Adress-/Suchleiste: standardmäßig nur das Such-Icon, öffnet sich auf Druck.
+  const row = document.getElementById('searchrow');
+  const input = document.getElementById('url');
+  document.getElementById('open-search').addEventListener('click', () => {
+    row.classList.add('open');
+    input.focus();
+  });
+  const close = () => row.classList.remove('open');
+  document.getElementById('close-search').addEventListener('click', close);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === 'Escape') close(); });
+
+  // Install-Prompt (Chrome/Edge/Android). iOS zeigt stattdessen den Hinweis.
+  let deferred = null;
+  const install = document.getElementById('install');
+  const note = document.getElementById('note');
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; install.classList.add('show'); });
+  install.addEventListener('click', async () => {
+    if (!deferred) return;
+    deferred.prompt();
+    await deferred.userChoice;
+    deferred = null;
+    install.classList.remove('show');
+  });
+  if (window.navigator.standalone || matchMedia('(display-mode: standalone)').matches) {
+    note.textContent = 'Glassea läuft als installierte App.';
+  } else if (/iphone|ipad|ipod/i.test(navigator.userAgent)) {
+    note.textContent = 'Zum Installieren auf iOS: Teilen-Symbol antippen, dann „Zum Home-Bildschirm“.';
+  }
+
+  // Service Worker: nur im sicheren Kontext (HTTPS oder localhost).
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+</script>
+</body>
+</html>

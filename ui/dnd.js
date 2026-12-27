@@ -28,8 +28,10 @@ const dndSpringTick = () => {
 function stdDnd(el, opt) {
   const src = opt.handle || el;
   const keys = opt.keys || el;
+  // Achse kann fest ('x'/'y') oder eine Funktion sein.
+  const axisOf = () => (typeof opt.axis === 'function' ? opt.axis() : opt.axis);
   if (!opt.keys && !el.hasAttribute('tabindex') && !/^(A|BUTTON)$/.test(el.tagName)) el.tabIndex = 0;
-  keys.setAttribute('aria-keyshortcuts', opt.axis === 'y' ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
+  keys.setAttribute('aria-keyshortcuts', axisOf() === 'y' ? 'Alt+ArrowUp Alt+ArrowDown' : 'Alt+ArrowLeft Alt+ArrowRight');
   el.__dnd = { type: opt.type, id: opt.id, get: opt.get, set: opt.set, apply: opt.apply, onSwap: opt.onSwap };
   if (!dndByType.has(opt.type)) dndByType.set(opt.type, new Set());
   dndByType.get(opt.type).add(el);
@@ -50,8 +52,8 @@ function stdDnd(el, opt) {
   keys.addEventListener('keydown', (ev) => {
     if (ev.target.matches && ev.target.matches('input, textarea, select')) return;
     if (!ev.altKey && !plainArrows) return;
-    const back = opt.axis === 'y' ? ev.key === 'ArrowUp' : ev.key === 'ArrowLeft';
-    const fwd = opt.axis === 'y' ? ev.key === 'ArrowDown' : ev.key === 'ArrowRight';
+    const back = axisOf() === 'y' ? ev.key === 'ArrowUp' : ev.key === 'ArrowLeft';
+    const fwd = axisOf() === 'y' ? ev.key === 'ArrowDown' : ev.key === 'ArrowRight';
     if (!back && !fwd) return;
     ev.preventDefault(); ev.stopPropagation();
     if (move(fwd ? 1 : -1)) {
@@ -138,18 +140,24 @@ function stdDnd(el, opt) {
       dndLine.style.display = 'none';
       if (hit) hit.append(dndLine);
     }
-    // Auto-Scroll nahe dem Rand: Scroller wird einmal beim Drag-Start bestimmt.
+    // Auto-Scroll nahe dem Rand des Scroll-Containers (nicht des Fensters).
     const edge = 60, max = 14;
     const sc = dnd.scroller;
-    if (e.clientY < edge) sc.scrollTop -= (edge - e.clientY) / edge * max;
-    else if (e.clientY > innerHeight - edge) sc.scrollTop += (e.clientY - (innerHeight - edge)) / edge * max;
+    const sr = sc.getBoundingClientRect();
+    const scTop = sc === document.scrollingElement || sc === document.documentElement ? 0 : sr.top;
+    const scBot = sc === document.scrollingElement || sc === document.documentElement ? innerHeight : sr.bottom;
+    if (e.clientY < scTop + edge) sc.scrollTop -= (scTop + edge - e.clientY) / edge * max;
+    else if (e.clientY > scBot - edge) sc.scrollTop += (e.clientY - (scBot - edge)) / edge * max;
     if (!hit) return;
     const r = hit.getBoundingClientRect();
-    const p = opt.axis === 'y' ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
+    const axis = axisOf();
+    const p = axis === 'y' ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width;
     dnd.pos = p < 0.3 ? 'before' : p > 0.7 ? 'after' : 'swap';
-    dndLine.className = 'dropline' + (opt.axis === 'y' ? ' h' : '');
+    dndLine.className = 'dropline' + (axis === 'y' ? ' h' : '');
     dndLine.style.display = dnd.pos === 'swap' ? 'none' : 'block';
-    if (opt.axis === 'y') {
+    // Alle vier Kanten zurücksetzen: beim Achsenwechsel bleiben sonst alte Inline-Werte stehen.
+    dndLine.style.left = dndLine.style.right = dndLine.style.top = dndLine.style.bottom = '';
+    if (axis === 'y') {
       dndLine.style.top = dnd.pos === 'before' ? '0' : 'auto';
       dndLine.style.bottom = dnd.pos === 'after' ? '0' : 'auto';
     } else {

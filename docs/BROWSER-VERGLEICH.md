@@ -73,8 +73,8 @@ Stand: 23.12.2026 · Quellen: StatCounter (11/2026), eylenburg.github.io/browser
 | Tab-Stapel / Tab-Inseln | Vivaldi, Opera | – |
 | Tab-Schlafen / Memory Saver | Edge, Chrome, Firefox | – |
 | Tab-Suche | alle großen | – |
-| Split View | Edge, Vivaldi, Zen, Opera | – |
-| Workspaces / Spaces | Edge, Vivaldi, Opera, Zen | – |
+| Split View | Edge, Vivaldi, Zen, Opera | ✓ (2 Panes, Alt+Shift+S / Tab-Rechtsklick, `cc:split`) |
+| Workspaces / Spaces | Edge, Vivaldi, Opera, Zen | ✓ (Standard + bis zu 49 eigene; eigene Tabs/Sitzung/Farbe + eigenes WebView2-Profil: getrennte Cookies/Logins, `workspaces.json`, `webview-ws-<id>`) |
 | Tear-off / Merge zwischen Fenstern | Firefox, Chrome | ✓ (Code vorhanden) |
 | Sitzung wiederherstellen / zuletzt geschlossen | alle großen | – |
 | Audio-Indikator / Tab stummschalten | alle großen | – |
@@ -89,13 +89,13 @@ Stand: 23.12.2026 · Quellen: StatCounter (11/2026), eylenburg.github.io/browser
 | Find-in-Page | alle | – |
 | Zoom-Steuerung | alle | – |
 | Drucken / PDF-Export | alle | – |
-| Reader-Modus | Firefox, Safari, Edge | – |
-| Übersetzen | Chrome, Edge, Firefox (lokal), Safari | – |
-| Screenshot / Page Capture | Firefox, Edge | – |
-| PiP / Media-Keys | alle großen | – |
+| Reader-Modus | Firefox, Safari, Edge | ✓ (Overlay in der Seite, Ctrl+Alt+R / Tab-Rechtsklick / Kommandopalette, Schriftgröße A−/A+, Esc) |
+| Übersetzen | Chrome, Edge, Firefox (lokal), Safari | ✓ (Web-Dienst in neuem Tab über `uebersetzer_url`, Default Google Translate; Reader-/Auswahltext per `{text}` oder Zwischenablage) |
+| Screenshot / Page Capture | Firefox, Edge | ✓ (WebView2 `CapturePreview` PNG, Ctrl+Shift+S/Tab-Rechtsklick/Palette, Downloads, 1/500 ms & 5/Min. pro Tab) |
+| PiP / Media-Keys | alle großen | ✓ (Media-Keys als DOM-`keydown`-Listener v0 mit OSD; Hardware-Media-Tasten in WebView2 nicht live verifiziert, siehe `docs/SAFETY.md`) |
 | Link-Vorschau (Peek/Glance) | Zen, Dia, Safari | – |
 | Seiten-Quelltext / DevTools | alle großen | – |
-| Bild-in-Bild für Videos | alle | – |
+| Bild-in-Bild für Videos | alle | ✓ (`view.pip`/Tab-Menü, `requestPictureInPicture`, Start-/intern gesperrt) |
 
 ### Privacy & Sicherheit
 | Feature | Wer hat's | Glassea |
@@ -111,8 +111,9 @@ Stand: 23.12.2026 · Quellen: StatCounter (11/2026), eylenburg.github.io/browser
 | Passwort-Manager | alle (integriert oder extern) | ✓ (aber Audit: Start-Load fehlt → reparieren) |
 | Passkeys | Chrome, Edge, Firefox, Safari, Zen | – |
 | Autofill Adressen/Karten | Chrome, Edge, Firefox, Safari | – |
-| Sync (E2E) / Konto | alle großen | – |
-| Externer Passwort-Manager (Bitwarden …) | E / ERweiterung in allen | E |
+| Sync (E2E) / Konto | alle großen | - |
+| Datei-Sync (JSON-Bundle, ohne Konto) | kein Standard (E2E-Sync bei allen Großen) | ✓ (Lesezeichen, Workspaces ohne Tabs, Startseiten-Einstellungen ohne Suchverlauf, Whitelist-Settings; keine Secrets; 20 MiB; `.corrupt`; 27.12.2026) |
+| Externer Passwort-Manager (Bitwarden …) | E / Erweiterung in allen | ✓ (Bitwarden-CLI `bw`, Login-Menü-Abschnitt, Master-Passwort-Dialog, Session nur im Speicher, v0 ohne Extension-API) |
 
 ### Daten & Organisation
 | Feature | Wer hat's | Glassea |
@@ -142,12 +143,12 @@ Stand: 23.12.2026 · Quellen: StatCounter (11/2026), eylenburg.github.io/browser
 |---|---|---|
 | Chrome-Web-Store-Extensions | Chrome, Edge, Brave, Opera, Vivaldi, Dia | ✓ |
 | Firefox-Add-Ons | Firefox, Zen | – (anderer Kern) |
-| UserScripts / Custom CSS | E / Vivaldi / Zen (Boosts) | – |
-| Themes / Theme-Store | alle | ✓ Hell/Dunkel (Tokens) |
+| UserScripts / Custom CSS | E / Vivaldi / Zen (Boosts) | ✓ (Userscripts, User-CSS, App-Theme; v0 lokale Dateien) |
+| Themes / Theme-Store | alle | ✓ Hell/Dunkel (Tokens) + Custom Theme (`profox-data\theme.css`) + Akzent-Override |
 | Toolbar-Anpassung | Vivaldi, Firefox, Edge | – |
-| Command Palette | Chrome, Edge, Vivaldi, Zen | ✓ (User Space Ctrl+K) |
-| Maus-Gesten | Vivaldi, Opera, Edge | – |
-| Shortcut-Editor | Chrome, Edge, Vivaldi | – |
+| Command Palette | Chrome, Edge, Vivaldi, Zen | ✓ (User Space Ctrl+K; Quick Commands mit Fuzzy-Suche, Gruppen, Highlighting, zuletzt verwendet; private Palette im privaten Fenster ohne Profil-Befehle) |
+| Maus-Gesten | Vivaldi, Opera, Edge | ✓ (Rechtsklick-Ziehen in Seiten: links Zurück, rechts Vorwärts, hoch Neuer Tab, runter Tab schließen; SVG-Pfad-Overlay, konfigurierbar im Shortcut-Editor; v1 nur Einzelrichtungen) |
+| Shortcut-Editor | Chrome, Edge, Vivaldi | ✓ (User-Space-View „Shortcuts": zentrale Tabelle, Aufnahme mit Konflikt-Warnung, bestätigte Resets, Gesten-Mapping; Overrides in `profile.json` → `settings.shortcuts`/`settings.gestures`) |
 | about:config / Flags | Firefox, Chrome | – |
 | Startseite anpassbar | alle, oft nur Themes | ✓✓ (WYSIWYG-Editor – Alleinstellung) |
 | User Space Shell (TV-first) | – | ✓✓ (Alleinstellung) |
@@ -158,14 +159,14 @@ Stand: 23.12.2026 · Quellen: StatCounter (11/2026), eylenburg.github.io/browser
 | Screenreader-Unterstützung | alle | teilweise (Audit: A11y-Fixes vorhanden) |
 | Tastaturnavigation | alle | teilweise (Audit: dnd.js Tastatur-Bug) |
 | High Contrast / erzwungene Farben | alle | – |
-| Reduced Motion | alle | ✓ (DnD respektiert es) |
+| Reduced Motion | alle | ✓ (DnD + Gesten-Overlay respektieren es) |
 | Zoom Text Only | Firefox | – |
 
 ## 4. Glassea-Gap-Liste (kurz)
 
 **Wir haben, was kaum ein anderer hat:** User Space als eigene TV-große Shell, WYSIWYG-Startseite auf Raster, BitTorrent-Downloads, WebView2-Ansatz (kleine exe), Chrome-Store-Extensions.
 
-**Was quasi jedem Browser fehlt bei uns:** Privater Modus, Find-in-Page, Zoom, Drucken/PDF, Adblock-Defaults, HTTPS-only, Clear-Data, Per-Site-Berechtigungen, Tab-Suche, Tab-Mute, Sitzungs-Restore, Passkeys, Autofill für Adressen, Sync, Reader, Übersetzen, Screenshot, PiP, vertikale Tabs, Split View, Workspaces, DevTools, Maus-Gesten, Shortcut-Editor.
+**Was quasi jedem Browser fehlt bei uns:** Privater Modus, Find-in-Page, Zoom, Drucken/PDF, Adblock-Defaults, HTTPS-only, Clear-Data, Per-Site-Berechtigungen, Tab-Suche, Tab-Mute, Sitzungs-Restore, Passkeys, Autofill für Adressen, Sync, Reader, Übersetzen, vertikale Tabs, Split View, Workspaces, DevTools.
 
 ## 5. Roadmap in Wellen
 
@@ -183,16 +184,16 @@ Alle 16 MUSS-Befunde aus `docs\AUDIT-2026-12-23.md`: Passwort-Store beim Start l
 7. Rechtschreibprüfung, erzwungene Farben (High Contrast)
 
 ### Welle 2 – Differenzierung (~6-10 Wochen)
-1. Vertikale Tabs + Tab-Schlafen + Archive (Zen-Vorbild)
-2. Split View + Sidebar-Panels
-3. Workspaces/Profile (Isolation pro Space)
-4. Reader-Modus + Übersetzen
-5. UserScripts + Custom CSS/Themes (Vivaldi/Zen-Boosts-Vorbild)
-6. Command Palette ausbauen (Quick Commands à la Vivaldi)
-7. Maus-Gesten + Shortcut-Editor
-8. PiP, Media-Keys, Screenshot
-9. Externe Passwort-Manager-Integration (Bitwarden-Autofill)
-10. Sync-Skeleton (eigenes Backend oder Datei-Sync) + Tab an Gerät senden
+1. Tab-Schlafen + Archive (Zen-Vorbild) ✓ umgesetzt 26.12.2026 (`archive.json`, `TAB_SLEEP_SECS = 300`; vertikale Tabs wurden am 27.12.2026 auf Nutzerentscheidung wieder komplett entfernt)
+2. Split View ✓ umgesetzt 26.12.2026 (2 Panes 50/50 per `cc:split`/Alt+Shift+S/Tab-Rechtsklick); Sidebar-Panels und User-Space-Widgets wurden am 27.12.2026 auf Nutzerentscheidung wieder komplett entfernt (Startseiten-Widgets bleiben)
+3. Workspaces/Profile (Isolation pro Space) ✓ umgesetzt 26.12.2026 (`profox-data/workspaces.json`, Umschalter links in der Tab-Zeile + User-Space-View „Workspaces", eigene Tabs/Sitzung/Farbe, eigenes WebView2-Profil pro Workspace: `webview-ws-<id>`, Standard `webview`, Leiste `webview-ui`; private Fenster unberührt; Wechsel bei offenen nicht-privaten Nebenfenstern gesperrt)
+4. Reader-Modus + Übersetzen ✓ umgesetzt 26.12.2026 (Reader-Overlay im Shadow DOM per Ctrl+Alt+R/Tab-Rechtsklick/Kommandopalette, heuristische Extraktion; Übersetzen als konfigurierbare URL-Vorlage `uebersetzer_url`, Default `https://translate.google.com/translate?sl=auto&tl=de&u={url}`, Platzhalter `{url}`/`{text}`)
+5. UserScripts + Custom CSS/Themes (Vivaldi/Zen-Boosts-Vorbild) ✓ umgesetzt 26.12.2026 (`profox-data\userscripts`, `profox-data\usercss`, `profox-data\theme.css`, User-Space-View „Userscripts“; lokale Dateien, max. 256 KiB, `.corrupt`-Sicherung)
+6. Command Palette ausbauen (Quick Commands à la Vivaldi) ✓ umgesetzt 26.12.2026 (zentrale Registry in `ui/chrome.html`, reine Fuzzy-/Sortierlogik in `ui/palette.js`, Node-Tests `scripts/test-palette.mjs`; private Palette `#__profox_palette` mit privater Flat-Optik, `palette_recent` per Allowlist gehärtet)
+7. Maus-Gesten + Shortcut-Editor ✓ umgesetzt 26.12.2026 (`src/shortcuts.rs`, `ui/shortcuts.js`, User-Space-View „Shortcuts"; `profile.json` → `settings.shortcuts`/`settings.gestures`; Rechtsklick-Ziehen mit SVG-Pfad-Overlay, v1 nur Einzelrichtungen)
+8. PiP, Media-Keys, Screenshot ✓ umgesetzt 26.12.2026 (Screenshot per WebView2 `CapturePreview`, Downloads-Toast mit Pfad/Kopieren/Ordner öffnen, Tab-Menü/Palette/Shortcut Ctrl+Shift+S, Rate-Limit 1/500 ms und 5/Min. pro Tab; Bild-in-Bild per `requestPictureInPicture`; Media-Key-Listener v0 mit OSD, `WM_APPCOMMAND`-Weiterleitung offen)
+9. Externe Passwort-Manager-Integration (Bitwarden-Autofill) ✓ v0 umgesetzt 26.12.2026 (`src/bitwarden.rs`, Bitwarden-CLI `bw`: Status/Entsperren/Liste, Session-Key nur im Speicher mit Zeroize, `settings.bitwarden`/`settings.bitwarden_path`, Master-Passwort-Dialog in der Leiste, Einträge im Login-Menü, Timeout 10 s; kein `bw` → „nicht verfügbar“)
+10. Sync-Skeleton (eigenes Backend oder Datei-Sync) → umgesetzt 27.12.2026 als Datei-Sync (kein Server, kein Tab-Versand): `settings.sync_dir`, `<sync_dir>\glassea-sync.json` (Bundle `version: 1` mit Lesezeichen, Workspaces ohne Tabs, Startseiten-Einstellungen ohne Suchverlauf, Whitelist-Settings), Merge per URL-Dedupe/fehlender Workspace-ID/ungesetzter lokaler Werte, max. 20 MiB, `.corrupt`-Sicherung, nur Hauptfenster (private Fenster ohne Sync-Zugriff); siehe `src/sync.rs` und `docs/SAFETY.md`
 
 ### Welle 3 – Große Wetten (Monate)
 1. E2E-Sync über eigenes Konto
@@ -200,7 +201,7 @@ Alle 16 MUSS-Befunde aus `docs\AUDIT-2026-12-23.md`: Passwort-Store beim Start l
 3. Tor-Modus / VPN-Option
 4. Mobile Companion (nur wenn Sync steht)
 5. Linux/macOS-Port (wry kann WKWebView – WebView2 ist Windows-only)
-6. Eigene Extension-API für User Space Widgets
+6. Eigene Extension-API für Startseiten-Widgets
 
 ### Bewusst weglassen (bis jemand fragt)
 Crypto-Wallet/BAT (Brave), Messenger-Sidebar (Opera), Mail-Client (Vivaldi), Gaming-Limiter (Opera GX), Boosts/Bookmarklets auf fremden Seiten.

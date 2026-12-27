@@ -16,6 +16,20 @@ Verhalten:
 Regel: neue sortierbare UI übernimmt dieses Muster, statt eigenes DnD zu erfinden.
 Geplante Engine-Ablösung (Pointer Events, Spring, FLIP): `docs/DND.md`.
 
+## Split View
+
+- **Split View:** Pro Fenster höchstens zwei Panes (Pane 0 links, Pane 1 rechts), je ein Tab.
+  Tabs behalten den Tab-Begriff und tragen `pane: 0|1`. Die beide Panes teilen sich die
+  Content-Fläche 50/50. Umschalten per `cc:split`, Alt+Shift+S oder Tab-Rechtsklick-Menü
+  („In geteilter Ansicht öffnen"). Startet mit dem zuletzt aktiven anderen Tab oder einem
+  neuen Tab in Pane 1.
+- **Aktive Pane:** Ein Klick in eine der beiden Seiten (Content-JS meldet `paneclick`) oder
+  ein Klick auf einen Tab in der Tab-Leiste macht deren Pane zur aktiven Pane.
+  Die Tab-Leiste zeigt alle Tabs und markiert bei Split jeden Tab mit „1"
+  (links) bzw. „2" (rechts); Adressleiste und Navigation gelten für den aktiven Tab der
+  aktiven Pane. Schließen des letzten Tabs einer Pane beendet den Split. Der Split-Zustand
+  wird nicht persistiert (private Fenster hinterlassen keine Spuren).
+
 ## Fokus
 
 - `:focus-visible` mit Akzent-Ring (`outline: 2px solid var(--accent); outline-offset: 2px`), nie `outline: none` ohne Ersatz.
@@ -25,3 +39,9 @@ Geplante Engine-Ablösung (Pointer Events, Spring, FLIP): `docs/DND.md`.
 
 - Fließtext ≥ 4,5:1, große Schrift ≥ 3:1.
 - Bediengrenzen und Fokus-Indikatoren ≥ 3:1 (`--control-border` für Formularrahmen).
+
+## Gradients
+
+- Dezent einsetzen für Tiefe: ein leichter Verlauf (z. B. `color-mix(text 4 %)` oben → transparent) auf Flächen wie Panels und Glas-Elementen.
+- Nicht übertreiben: keine bunten Verläufe als Flächenhintergrund, kein Verlaufstext, keine Verläufe auf zentralen Bedienelementen.
+- Referenz: Handlebar-Glas und Shields-Panel.

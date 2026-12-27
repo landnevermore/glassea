@@ -5,7 +5,12 @@ use std::path::{Path, PathBuf};
 
 pub const REPO: &str = "landnevermore/glassea";
 const ASSET: &str = "glassea.exe";
+const SIG_ASSET: &str = "glassea.exe.sig";
 const UA: &str = "Glassea-Updater";
+
+/// Ed25519-Public-Key der Release-Signatur (base64, 32 Bytes).
+/// Der private Schlüssel liegt nur außerhalb des Repos (CI-Secret `GLASSEA_SIGNING_KEY`).
+const RELEASE_PUBKEY: &str = "FlnwLramnL3Dwa7f8SPiJFUWcSztX1HQwfbtZwvQc90=";
 
 #[derive(Clone, Default)]
 pub struct State {
@@ -75,6 +80,29 @@ fn http_get(url: &str) -> Result<Vec<u8>, String> {
     Ok(buf)
 }
 
+fn release_key() -> Result<ed25519_dalek::VerifyingKey, String> {
+    use base64::Engine;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(RELEASE_PUBKEY)
+        .map_err(|_| "Release-Schlüssel ist kein base64".to_string())?;
+    let raw: [u8; 32] =
+        raw.try_into().map_err(|_| "Release-Schlüssel sind nicht 32 Bytes".to_string())?;
+    ed25519_dalek::VerifyingKey::from_bytes(&raw).map_err(|_| "Release-Schlüssel ungültig".to_string())
+}
+
+/// Prüft die Signatur der heruntergeladenen exe gegen den eingebetteten Schlüssel.
+fn verify_exe(exe: &[u8], sig_b64: &[u8], key: &ed25519_dalek::VerifyingKey) -> Result<(), String> {
+    use base64::Engine;
+    let sig_b64 = std::str::from_utf8(sig_b64).map_err(|_| "Update-Signatur unlesbar".to_string())?;
+    let sig = base64::engine::general_purpose::STANDARD
+        .decode(sig_b64.trim())
+        .map_err(|_| "Update-Signatur unlesbar".to_string())?;
+    let sig = ed25519_dalek::Signature::from_slice(&sig)
+        .map_err(|_| "Update-Signatur ungültig".to_string())?;
+    key.verify_strict(exe, &sig)
+        .map_err(|_| "Update-Signatur passt nicht zur heruntergeladenen exe".to_string())
+}
+
 /// Prüft GitHub auf eine neuere Version und lädt die exe nach `<data>/update`.
 /// `Ok((version, notes))` = Update bereit · `Err("")` = alles aktuell · `Err(text)` = Fehler.
 pub fn check_and_stage(data: &Path) -> Result<(String, String), String> {
@@ -85,15 +113,21 @@ pub fn check_and_stage(data: &Path) -> Result<(String, String), String> {
         return Err(String::new());
     }
     let notes = v["body"].as_str().unwrap_or("").to_string();
-    let url = v["assets"]
-        .as_array()
-        .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(ASSET)))
-        .and_then(|x| x["browser_download_url"].as_str())
-        .ok_or("Kein exe-Asset im Release")?;
-    let exe = http_get(url)?;
+    let asset_url = |name: &str| {
+        v["assets"]
+            .as_array()
+            .and_then(|a| a.iter().find(|x| x["name"].as_str() == Some(name)))
+            .and_then(|x| x["browser_download_url"].as_str())
+            .map(str::to_string)
+    };
+    let url = asset_url(ASSET).ok_or("Kein exe-Asset im Release")?;
+    let exe = http_get(&url)?;
     if exe.len() < 1_000_000 || !exe.starts_with(b"MZ") {
         return Err("Heruntergeladene Datei ist keine exe".into());
     }
+    let sig_url = asset_url(SIG_ASSET).ok_or("Release ohne Signatur – Update abgelehnt")?;
+    let sig = http_get(&sig_url)?;
+    verify_exe(&exe, &sig, &release_key()?)?;
     let dir = data.join("update");
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let tmp = dir.join("glassea.exe.new");
@@ -190,5 +224,33 @@ mod tests {
         let sec = super::changelog_for("0.2.0");
         assert!(sec.contains("Self-update"), "Abschnitt 0.2.0: {sec}");
         assert!(!sec.contains("## [0.1.0]"), "endet vor der nächsten Version");
+    }
+
+    #[test]
+    fn exe_signatur_geprueft() {
+        use base64::Engine;
+        use ed25519_dalek::Signer;
+        let key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let vk = key.verifying_key();
+        let exe = b"MZ-test-exe";
+        let sig = base64::engine::general_purpose::STANDARD.encode(key.sign(exe).to_bytes());
+        assert!(super::verify_exe(exe, sig.as_bytes(), &vk).is_ok());
+        assert!(super::verify_exe(b"MZ-manipuliert", sig.as_bytes(), &vk).is_err());
+        assert!(super::verify_exe(exe, b"kein base64!", &vk).is_err());
+    }
+
+    #[test]
+    fn eingebetteter_schluessel_ist_gueltig() {
+        assert!(super::release_key().is_ok());
+    }
+
+    #[test]
+    fn echte_release_signatur_verifiziert() {
+        // Mit dem Release-Schlüssel via `openssl pkeyutl -sign -rawin` signiert:
+        // beweist, dass die CI-Signatur zur eingebetteten Prüfung passt. Bei
+        // Schlüssel-Wechsel neu signieren.
+        let sig = "xslh6JBHe88eEDN+t7zzxRHlf9gl+InlHjEiwAFxsqZ3lI1bbD7VW8bE0Pyr+zHy/aw5NLW+TPftO3EhXom9Dw==";
+        let key = super::release_key().unwrap();
+        assert!(super::verify_exe(b"glassea-release-fixture", sig.as_bytes(), &key).is_ok());
     }
 }

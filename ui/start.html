@@ -388,6 +388,22 @@
     * { transition: none !important; }
     .track { scroll-behavior: auto; }
   }
+  /* Windows-Hochkontrast: Grundflächen/Text/Fokus auf Systemfarben, kein Glas. */
+  @media (forced-colors: active) {
+    *, *::before, *::after {
+      background-image: none !important; box-shadow: none !important;
+      backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+      border-color: ButtonBorder !important;
+    }
+    html, body, main, .widget, #q, #sugg, .panel, .ed-stage, .ed-palette, .ed-pop, .ed-fbody {
+      background: Canvas !important; color: CanvasText !important;
+    }
+    button { background: ButtonFace !important; color: ButtonText !important; border: 1px solid ButtonBorder !important; }
+    a { color: LinkText !important; }
+    input::placeholder { color: GrayText !important; }
+    :focus-visible, #q:focus-visible { outline: 2px solid Highlight !important; outline-offset: -2px !important; }
+    ::selection { background: Highlight !important; color: HighlightText !important; }
+  }
 </style>
 </head>
 <body>
@@ -400,6 +416,7 @@
 
   <section class="hero" data-section="hero">
     <div class="searchwrap">
+      <!-- Suchfeld: spellcheck aus (Adressen und Suchbegriffe sind keine Prosa). -->
       <input id="q" data-f placeholder="Suchen oder Adresse eingeben…" autofocus autocomplete="off" spellcheck="false"
         aria-label="Suchen oder Adresse eingeben" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list">
       <div id="sugg" role="listbox" aria-label="Suchvorschläge"></div>
@@ -410,7 +427,7 @@
     <div class="widget wx" id="wxCard" data-widget="wx">
       <button class="wxopen" type="button" data-f aria-label="Wetter und Ort einstellen"></button>
       <div class="lbl">Wetter <b id="wxCity">Berlin</b></div>
-      <div class="wxrow"><div class="wxicon" id="wxIcon">🌡️</div><div class="wxtemp" id="wxTemp">…°</div></div>
+      <div class="wxrow"><div class="wxicon" id="wxIcon"></div><div class="wxtemp" id="wxTemp">…°</div></div>
       <div class="wxfoot"><span class="wxdesc" id="wxDesc" aria-live="polite">Lade Wetter…</span><span class="wxrange" id="wxRange"></span><span class="wxprov" id="wxProvider"></span></div>
     </div>
     <div class="widget small" data-widget="popular">
@@ -427,10 +444,10 @@
     <div class="carhead">
       <h2>Nachrichten <span class="count" id="newsSrc" aria-live="polite">Quellen</span></h2>
       <div class="carctl">
-        <button class="gear" type="button" data-f id="newsAuto" aria-label="Nachrichten automatisch wechseln pausieren">⏸</button>
-        <button class="gear" type="button" data-f id="newsPrev" aria-label="Vorherige Nachrichten">‹</button>
-        <button class="gear" type="button" data-f id="newsNext" aria-label="Nächste Nachrichten">›</button>
-        <button class="gear" type="button" data-f id="newsCfg" aria-label="Nachrichtenquellen wählen">⚙</button>
+        <button class="gear" type="button" data-f id="newsAuto" aria-label="Nachrichten automatisch wechseln pausieren"></button>
+        <button class="gear" type="button" data-f id="newsPrev" aria-label="Vorherige Nachrichten"></button>
+        <button class="gear" type="button" data-f id="newsNext" aria-label="Nächste Nachrichten"></button>
+        <button class="gear" type="button" data-f id="newsCfg" aria-label="Nachrichtenquellen wählen"></button>
       </div>
     </div>
     <div class="track" id="newsTrack"></div>
@@ -456,14 +473,14 @@
   </div>
 </div>
 
-<button class="editbtn" type="button" id="editBtn" data-f aria-label="Startseite bearbeiten">✎</button>
+<button class="editbtn" type="button" id="editBtn" data-f aria-label="Startseite bearbeiten"></button>
 <div class="ed" id="ed" hidden role="dialog" aria-modal="true" aria-label="Startseiten-Editor">
   <div class="ed-bar">
     <strong>Startseite bearbeiten</strong>
     <span class="ed-tip">Vorlagen rechts wählen · Ziehen am Griff · Ecken zum Größe ändern · Pfeile bewegen · Shift+Pfeile skalieren · Entf löschen</span>
     <span class="ed-tools">
-      <button class="btn ghost" type="button" id="edUndo" disabled>↶ Zurück</button>
-      <button class="btn ghost" type="button" id="edRedo" disabled>↷ Vor</button>
+      <button class="btn ghost" type="button" id="edUndo" disabled>Zurück</button>
+      <button class="btn ghost" type="button" id="edRedo" disabled>Vor</button>
       <button class="btn ghost" type="button" id="edArrange">Anordnen</button>
     </span>
   </div>
@@ -525,6 +542,38 @@
   const openUrl = (u) => { location.href = /^https?:\/\//i.test(u) ? u : searchUrl(u); };
   /* Für hrefs aus Fremddaten (Feeds, Lesezeichen, Custom-Search): alles außer http(s) wird '#' . */
   const safeUrl = (u) => (/^https?:\/\//i.test(u || '') ? u : '#');
+  /* Eine Icon-Familie (Lucide-Stil) als Inline-SVG – keine Emojis im UI. */
+  const ICONS = {
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>',
+    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
+    cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>',
+    'cloud-sun': '<path d="M12 2v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="M20 12h2"/><path d="m19.07 4.93-1.41 1.41"/><path d="M15.947 12.65a4 4 0 0 0-5.925-4.128"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+    'cloud-rain': '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 14v6"/><path d="M8 14v6"/><path d="M12 16v6"/>',
+    'cloud-snow': '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M8 15h.01"/><path d="M8 19h.01"/><path d="M12 17h.01"/><path d="M12 21h.01"/><path d="M16 15h.01"/><path d="M16 19h.01"/>',
+    'cloud-lightning': '<path d="M6 16.326A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 .5 8.973"/><path d="m13 12-3 5h4l-3 5"/>',
+    fog: '<path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242"/><path d="M16 17H7"/><path d="M17 21H9"/>',
+    wind: '<path d="M12.8 19.6A2 2 0 1 0 14 16H2"/><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2"/><path d="M9.8 4.4A2 2 0 1 1 11 8H2"/>',
+    thermometer: '<path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/>',
+    snowflake: '<path d="M2 12h20"/><path d="M12 2v20"/><path d="m20 16-4-4 4-4"/><path d="m4 8 4 4-4 4"/><path d="m16 4-4 4-4-4"/><path d="m8 20 4-4 4 4"/>',
+    search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
+    gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    pencil: '<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/>',
+    undo: '<path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/>',
+    redo: '<path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/>',
+    copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+    pause: '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+    play: '<path d="M6 3l14 9-14 9z"/>',
+    'chevron-left': '<path d="m15 18-6-6 6-6"/>',
+    'chevron-right': '<path d="m9 18 6-6-6-6"/>',
+  };
+  const EICON = (name, size) => '<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="width:' + (size || 16) + 'px;height:' + (size || 16) + 'px;vertical-align:-2px">' + (ICONS[name] || ICONS.thermometer) + '</svg>';
+  /* Statische Buttons: Emojis raus, eine Icon-Familie rein */
+  [['newsAuto', 'pause'], ['newsPrev', 'chevron-left'], ['newsNext', 'chevron-right'], ['newsCfg', 'gear'], ['editBtn', 'pencil']]
+    .forEach(([id, ic]) => { const el = document.getElementById(id); if (el) el.innerHTML = EICON(ic); });
+  document.getElementById('edUndo').innerHTML = EICON('undo') + ' Zurück';
+  document.getElementById('edRedo').innerHTML = EICON('redo') + ' Vor';
 
   /* ---- Konfiguration: kommt aus profox-data/start.json (via Rust) ---- */
   const DEFAULTS = {
@@ -694,8 +743,8 @@
   function iconBox(kind, title, url) {
     const box = document.createElement('span');
     box.className = 'sgimg';
-    if (kind === 'Suche') { box.classList.add('plain'); box.textContent = '🔍'; return box; }
-    if (kind === 'Zuletzt') { box.classList.add('plain'); box.textContent = '🕘'; return box; }
+    if (kind === 'Suche') { box.classList.add('plain'); box.innerHTML = EICON('search'); return box; }
+    if (kind === 'Zuletzt') { box.classList.add('plain'); box.innerHTML = EICON('clock'); return box; }
     const host = hostOf(url);
     box.style.setProperty('--h', hueOf(title || host));
     box.textContent = (title || host || '?').trim().charAt(0).toUpperCase() || '?';
@@ -867,35 +916,35 @@
     metno: { name: 'MET Norway', note: 'norwegisches Wetterinstitut' },
     wttr: { name: 'wttr.in', note: 'schlicht · weltweit' },
   };
-  const WX_CODE = { 0: ['☀️', 'Klar'], 1: ['🌤️', 'Fast klar'], 2: ['⛅', 'Teils wolkig'], 3: ['☁️', 'Bewölkt'],
-    45: ['🌫️', 'Nebel'], 48: ['🌫️', 'Reifnebel'], 51: ['🌦️', 'Leichter Niesel'], 53: ['🌦️', 'Niesel'],
-    55: ['🌧️', 'Starker Niesel'], 56: ['🌧️', 'Gefr. Niesel'], 57: ['🌧️', 'Gefr. Niesel'], 61: ['🌧️', 'Leichter Regen'],
-    63: ['🌧️', 'Regen'], 65: ['🌧️', 'Starker Regen'], 66: ['🌧️', 'Gefr. Regen'], 67: ['🌧️', 'Gefr. Regen'],
-    71: ['🌨️', 'Leichter Schnee'], 73: ['🌨️', 'Schnee'], 75: ['❄️', 'Starker Schnee'], 77: ['🌨️', 'Schneegriesel'],
-    80: ['🌦️', 'Schauer'], 81: ['🌦️', 'Schauer'], 82: ['⛈️', 'Starke Schauer'], 85: ['🌨️', 'Schneeschauer'],
-    86: ['🌨️', 'Schneeschauer'], 95: ['⛈️', 'Gewitter'], 96: ['⛈️', 'Gewitter, Hagel'], 99: ['⛈️', 'Gewitter, Hagel'] };
+  const WX_CODE = { 0: ['sun', 'Klar'], 1: ['cloud-sun', 'Fast klar'], 2: ['cloud-sun', 'Teils wolkig'], 3: ['cloud', 'Bewölkt'],
+    45: ['fog', 'Nebel'], 48: ['fog', 'Reifnebel'], 51: ['cloud-rain', 'Leichter Niesel'], 53: ['cloud-rain', 'Niesel'],
+    55: ['cloud-rain', 'Starker Niesel'], 56: ['cloud-rain', 'Gefr. Niesel'], 57: ['cloud-rain', 'Gefr. Niesel'], 61: ['cloud-rain', 'Leichter Regen'],
+    63: ['cloud-rain', 'Regen'], 65: ['cloud-rain', 'Starker Regen'], 66: ['cloud-rain', 'Gefr. Regen'], 67: ['cloud-rain', 'Gefr. Regen'],
+    71: ['cloud-snow', 'Leichter Schnee'], 73: ['cloud-snow', 'Schnee'], 75: ['snowflake', 'Starker Schnee'], 77: ['cloud-snow', 'Schneegriesel'],
+    80: ['cloud-rain', 'Schauer'], 81: ['cloud-rain', 'Schauer'], 82: ['cloud-lightning', 'Starke Schauer'], 85: ['cloud-snow', 'Schneeschauer'],
+    86: ['cloud-snow', 'Schneeschauer'], 95: ['cloud-lightning', 'Gewitter'], 96: ['cloud-lightning', 'Gewitter, Hagel'], 99: ['cloud-lightning', 'Gewitter, Hagel'] };
   const getJson = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r.json(); };
 
   async function wxOpenMeteo(lat, lon) {
     const j = await getJson('https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
       '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1');
-    const [icon, label] = WX_CODE[j.current.weather_code] || ['🌡️', 'Wetter'];
+    const [icon, label] = WX_CODE[j.current.weather_code] || ['thermometer', 'Wetter'];
     return { temp: j.current.temperature_2m, min: j.daily.temperature_2m_min[0], max: j.daily.temperature_2m_max[0], icon, label };
   }
   async function wxBrightSky(lat, lon) {
     const j = await getJson('https://api.brightsky.dev/current_weather?lat=' + lat + '&lon=' + lon);
     const w = j.weather || {};
-    const map = { 'clear-day': '☀️', 'clear-night': '🌙', 'partly-cloudy-day': '⛅', 'partly-cloudy-night': '☁️',
-      cloudy: '☁️', fog: '🌫️', rain: '🌧️', snow: '🌨️', thunderstorm: '⛈️', wind: '💨', sleet: '🌨️', hail: '⛈️' };
-    return { temp: w.temperature, icon: map[w.icon] || '🌡️', label: w.condition || 'Wetter' };
+    const map = { 'clear-day': 'sun', 'clear-night': 'moon', 'partly-cloudy-day': 'cloud-sun', 'partly-cloudy-night': 'cloud',
+      cloudy: 'cloud', fog: 'fog', rain: 'cloud-rain', snow: 'cloud-snow', thunderstorm: 'cloud-lightning', wind: 'wind', sleet: 'cloud-snow', hail: 'cloud-lightning' };
+    return { temp: w.temperature, icon: map[w.icon] || 'thermometer', label: w.condition || 'Wetter' };
   }
   async function wxMetno(lat, lon) {
     const j = await getJson('https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=' + lat + '&lon=' + lon);
     const ts = j.properties.timeseries;
     const now = ts[0];
     const sym = (now.data.next_1_hours || now.data.next_6_hours || {}).summary?.symbol_code || '';
-    const icon = /thunder/.test(sym) ? '⛈️' : /snow/.test(sym) ? '🌨️' : /rain/.test(sym) ? '🌧️' : /fog/.test(sym) ? '🌫️'
-      : /partlycloudy/.test(sym) ? '⛅' : /cloudy/.test(sym) ? '☁️' : /clearsky/.test(sym) ? '☀️' : '🌡️';
+    const icon = /thunder/.test(sym) ? 'cloud-lightning' : /snow/.test(sym) ? 'cloud-snow' : /rain/.test(sym) ? 'cloud-rain' : /fog/.test(sym) ? 'fog'
+      : /partlycloudy/.test(sym) ? 'cloud-sun' : /cloudy/.test(sym) ? 'cloud' : /clearsky/.test(sym) ? 'sun' : 'thermometer';
     const label = /thunder/.test(sym) ? 'Gewitter' : /snow/.test(sym) ? 'Schnee' : /rain/.test(sym) ? 'Regen'
       : /fog/.test(sym) ? 'Nebel' : /partlycloudy/.test(sym) ? 'Teils wolkig' : /cloudy/.test(sym) ? 'Bewölkt'
       : /clearsky/.test(sym) ? 'Klar' : 'Wetter';
@@ -906,8 +955,8 @@
     const j = await getJson('https://wttr.in/' + lat + ',' + lon + '?format=j1');
     const c = j.current_condition[0], d = j.weather[0];
     const desc = c.weatherDesc?.[0]?.value || 'Wetter';
-    const icon = /sun|clear/i.test(desc) ? '☀️' : /rain|drizzle/i.test(desc) ? '🌧️' : /snow/i.test(desc) ? '🌨️'
-      : /thunder/i.test(desc) ? '⛈️' : /fog|mist/i.test(desc) ? '🌫️' : /cloud|overcast/i.test(desc) ? '☁️' : '🌡️';
+    const icon = /sun|clear/i.test(desc) ? 'sun' : /rain|drizzle/i.test(desc) ? 'cloud-rain' : /snow/i.test(desc) ? 'cloud-snow'
+      : /thunder/i.test(desc) ? 'cloud-lightning' : /fog|mist/i.test(desc) ? 'fog' : /cloud|overcast/i.test(desc) ? 'cloud' : 'thermometer';
     return { temp: +c.temp_C, min: +d.mintempC, max: +d.maxtempC, icon, label: desc };
   }
 
@@ -920,7 +969,7 @@
         : provider === 'metno' ? await wxMetno(lat, lon)
         : provider === 'wttr' ? await wxWttr(lat, lon)
         : await wxOpenMeteo(lat, lon);
-      $('wxIcon').textContent = w.icon;
+      $('wxIcon').innerHTML = EICON(w.icon, 26);
       $('wxTemp').textContent = Math.round(w.temp) + '°';
       $('wxDesc').textContent = w.label;
       $('wxRange').textContent = w.min != null && w.max != null
@@ -960,6 +1009,7 @@
   ];
 
   async function loadFeed(src) {
+    if (!/^https?:\/\//i.test(String(src && src.feed || '').trim())) throw new Error('Ungültige Feed-URL');
     const r = await fetch(src.feed);
     if (!r.ok) throw new Error(r.status);
     const doc = new DOMParser().parseFromString(await r.text(), 'text/xml');
@@ -1034,7 +1084,7 @@
   function setCarPaused(p) {
     carPaused = p;
     const b = $('newsAuto');
-    b.textContent = p ? '▶' : '⏸';
+    b.innerHTML = p ? EICON('play') : EICON('pause');
     b.setAttribute('aria-label', p ? 'Nachrichten automatisch wechseln fortsetzen' : 'Nachrichten automatisch wechseln pausieren');
     if (p) stopCar(); else startCar();
   }
@@ -1265,6 +1315,7 @@
       fitRows(list, SZ_ROWS[(list.parentElement && list.parentElement.dataset.sz) || 'm']);
     };
     if (!url) list.append(mk('p', 'empty', 'Feed-Adresse fehlt'));
+    else if (!/^https?:\/\//i.test(String(url).trim())) list.append(mk('p', 'empty', 'Nur http(s)-Feed-Adressen erlaubt'));
     else loadFeed({ name: (item.config && item.config.title) || 'RSS', feed: url })
       .then((items) => show(items)).catch(() => show([]));
     return island((item.config && item.config.title) || 'RSS', list);
@@ -1588,7 +1639,8 @@
     f.tabIndex = 0;
     const head = mk('div', 'ed-fhead');
     const btns = mk('span', 'ed-fbtns');
-    const bcfg = mk('button', '', '⚙'), bdup = mk('button', '', '⧉'), bdel = mk('button', '', '✕');
+    const bcfg = mk('button'), bdup = mk('button'), bdel = mk('button');
+    bcfg.innerHTML = EICON('gear'); bdup.innerHTML = EICON('copy'); bdel.innerHTML = EICON('x');
     bcfg.type = bdup.type = bdel.type = 'button';
     bcfg.title = 'Konfigurieren'; bcfg.setAttribute('aria-label', 'Widget konfigurieren');
     bdup.title = 'Duplizieren'; bdup.setAttribute('aria-label', 'Widget duplizieren');
@@ -1871,7 +1923,8 @@
         edState.layout = JSON.parse(JSON.stringify(list));
         placeFrames();
       });
-      const del = mk('button', 'btn ghost', '✕');
+      const del = mk('button', 'btn ghost');
+      del.innerHTML = EICON('x');
       del.type = 'button'; del.setAttribute('aria-label', 'Preset löschen');
       del.addEventListener('click', () => { delete CFG.presets[name]; saveCfg(); renderPalette(); });
       row.append(load, del);
